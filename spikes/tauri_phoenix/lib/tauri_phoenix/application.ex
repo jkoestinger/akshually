@@ -12,6 +12,7 @@ defmodule TauriPhoenix.Application do
       TauriPhoenixWeb.Telemetry,
       {DNSCluster, query: Application.get_env(:tauri_phoenix, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: TauriPhoenix.PubSub},
+      TauriPhoenix.LiveValue,
       # Start a worker by calling: TauriPhoenix.Worker.start_link(arg)
       # {TauriPhoenix.Worker, arg},
       # Start to serve requests, typically the last entry

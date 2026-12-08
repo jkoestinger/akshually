@@ -9,11 +9,15 @@ defmodule TauriPhoenixWeb.SpikeLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: :timer.send_interval(@tick_ms, :tick)
+    if connected?(socket) do
+      :timer.send_interval(@tick_ms, :tick)
+      TauriPhoenix.LiveValue.subscribe()
+    end
 
     {:ok,
      assign(socket,
        count: 0,
+       live_value: TauriPhoenix.LiveValue.get(),
        now: now(),
        notification: nil,
        otp: System.otp_release(),
@@ -26,6 +30,7 @@ defmodule TauriPhoenixWeb.SpikeLive do
 
   @impl true
   def handle_info(:tick, socket), do: {:noreply, assign(socket, now: now())}
+  def handle_info({:live_value, value}, socket), do: {:noreply, assign(socket, live_value: value)}
 
   @impl true
   def handle_event("add", %{"by" => by}, socket) do
@@ -56,6 +61,17 @@ defmodule TauriPhoenixWeb.SpikeLive do
             Spike for akshually#120. Everything below is rendered by the BEAM running as Tauri's sidecar.
           </p>
         </header>
+
+        <section class="space-y-3">
+          <h2 class="text-sm font-medium uppercase tracking-wide opacity-60">Live value</h2>
+          <p id="live-value" class="font-mono text-4xl font-semibold break-all">
+            {@live_value || "not set"}
+          </p>
+          <p class="text-sm opacity-70">
+            Set it from a terminal while this window is open:
+            <code class="font-mono">tauri_phoenix --update &lt;new value&gt;</code>
+          </p>
+        </section>
 
         <section class="space-y-3">
           <h2 class="text-sm font-medium uppercase tracking-wide opacity-60">LiveView event</h2>

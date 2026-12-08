@@ -102,6 +102,16 @@ fn send_channel_event(name: &str, payload: serde_json::Value) {
     send_channel_message(message.to_string());
 }
 
+// Spike (akshually#120): the native event that carries `--update <value>` to the backend,
+// where TauriPhoenix.LiveValue is subscribed to it.
+const UPDATE_EVENT: &str = "update";
+
+// The value after `--update` in a command line, if there is one.
+fn update_arg(args: &[String]) -> Option<String> {
+    let flag = args.iter().position(|arg| arg == "--update")?;
+    args.get(flag + 1).cloned()
+}
+
 fn main() {
     // A panic in setup or a callback otherwise ends the app with nothing in the
     // log — a packaged app has no terminal for the default hook to print to.
@@ -112,7 +122,13 @@ fn main() {
     }));
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Spike (akshually#120): `tauri_phoenix --update <value>` hands the value to
+            // the app that is already running, and leaves its window where it is.
+            if let Some(value) = update_arg(&args) {
+                send_channel_event(UPDATE_EVENT, serde_json::json!({"value": value}));
+                return;
+            }
             // Opening the app again brings the running one forward.
             show_main_window(app);
         }))
@@ -156,6 +172,12 @@ fn main() {
             Menu::with_items(handle, &[&app_menu, &edit_menu])
         })
         .setup(|app| {
+            // Spike: the menu above is for macOS's menu bar. On Linux and Windows it is a
+            // bar inside the window, which this app does not want.
+            #[cfg(not(target_os = "macos"))]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide_menu();
+            }
             let port = resolve_port();
             let handle = app.handle().clone();
             // Everything after this runs on a worker thread. `setup` runs on the
@@ -171,6 +193,12 @@ fn main() {
                 }
                 BACKEND_READY.store(true, Ordering::SeqCst);
                 start_channel(handle.clone());
+                // Spike: the app may itself have been started with `--update <value>`.
+                let args: Vec<String> = std::env::args().collect();
+                if let Some(value) = update_arg(&args) {
+                    wait_until(STARTUP_DEADLINE, || CHANNEL_TX.lock().map(|tx| tx.is_some()).unwrap_or(false));
+                    send_channel_event(UPDATE_EVENT, serde_json::json!({"value": value}));
+                }
             });
             Ok(())
         })
