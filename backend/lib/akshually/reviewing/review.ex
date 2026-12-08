@@ -29,6 +29,8 @@ defmodule Akshually.Reviewing.Review do
     update :give_verdict do
       description "Gives the Verdict. On local work only an approval exists."
       accept []
+      # AshSqlite can't run the validation below atomically (it has no `expr_error`).
+      require_atomic? false
       argument :verdict, :atom, allow_nil?: false, constraints: [one_of: [:approve]]
       validate attribute_equals(:verdict, nil), message: "this Review has its Verdict already"
       change set_attribute(:verdict, arg(:verdict))

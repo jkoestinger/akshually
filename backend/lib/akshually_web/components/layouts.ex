@@ -22,12 +22,14 @@ defmodule AkshuallyWeb.Layouts do
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
+  attr :wide, :boolean, default: false, doc: "room for a diff instead of a column of text"
+
   slot :inner_block, required: true
 
   def app(assigns) do
     ~H"""
     <main class="px-4 py-8 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
+      <div class={["space-y-4", !@wide && "mx-auto max-w-2xl"]}>
         {render_slot(@inner_block)}
       </div>
     </main>

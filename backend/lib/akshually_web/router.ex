@@ -13,6 +13,7 @@ defmodule AkshuallyWeb.Router do
   scope "/", AkshuallyWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", SessionLive.Index
+    live "/sessions/:id", SessionLive.Show
   end
 end
