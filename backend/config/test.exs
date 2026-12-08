@@ -9,12 +9,10 @@ config :ash,
   policies: [show_policy_breakdowns?: true],
   disable_async?: true
 
-# Configure your database
-#
-# The MIX_TEST_PARTITION environment variable can be used
-# to provide built-in test partitioning in CI environment.
-# Run `mix help test` for more information.
-config :akshually, Akshually.Repo, pool: Ecto.Adapters.SQL.Sandbox
+# The database is the real one, on its single connection, in the throwaway state
+# directory. There is no SQL sandbox: it can't run the migrations the application does at
+# start on one connection, and the socket's processes share the connection anyway. Tests
+# empty the tables instead (`Akshually.DataCase`).
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.

@@ -38,7 +38,7 @@ defmodule Akshually.StorageTest do
   test "the database is migrated by the time storage has started", %{tmp_dir: tmp} do
     {_pid, name} = storage = start_storage(tmp)
 
-    result = SQL.query!(name, "select count(*) from schema_migrations", [])
+    result = SQL.query!(name, "select count(*) from sessions", [])
 
     assert result.rows == [[0]]
     stop(storage)

@@ -1,0 +1,103 @@
+defmodule Akshually.Reviewing.Session do
+  @moduledoc """
+  A Session: one continuous sitting between the human and at most one agent, here the
+  Review of the local work on one branch of a repository.
+
+  Its Ending is how it ended, and only `approve` sets it. An ended Session stays the
+  agent's current one until the agent acknowledges its outcome, so a call that died before
+  printing it is told the outcome by the next `review` call.
+  """
+
+  use Ash.Resource,
+    otp_app: :akshually,
+    domain: Akshually.Reviewing,
+    data_layer: AshSqlite.DataLayer,
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias Akshually.Reviewing.Changes
+  alias Akshually.Reviewing.Review
+
+  sqlite do
+    table "sessions"
+    repo Akshually.Repo
+  end
+
+  actions do
+    defaults [:read]
+
+    read :get do
+      description "One Session by its id."
+      argument :id, :uuid, allow_nil?: false
+      get? true
+      filter expr(id == ^arg(:id))
+    end
+
+    read :current do
+      description "The Session the agent's next `review` call on this branch gets: not yet acknowledged."
+      argument :repo, :string, allow_nil?: false
+      argument :branch, :string, allow_nil?: false
+      get? true
+      filter expr(repo == ^arg(:repo) and branch == ^arg(:branch) and is_nil(acknowledged_at))
+      prepare build(sort: [inserted_at: :desc, id: :desc], limit: 1)
+    end
+
+    read :listed do
+      description "The Sessions the Window lists: every one the agent hasn't acknowledged the end of."
+      filter expr(is_nil(acknowledged_at))
+      prepare build(sort: [inserted_at: :asc, id: :asc])
+    end
+
+    create :open do
+      description "Opens the Session for the local work on `branch` of `repo`, with its one Review."
+      accept [:repo, :branch]
+      change Changes.OpenReview
+    end
+
+    update :approve do
+      description "The human's Verdict on local work: gives the Review its Verdict and ends the Session as Approved."
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      change set_attribute(:ending, :approved)
+      change Changes.GiveVerdict
+    end
+
+    update :acknowledge do
+      description "The agent got the outcome: the next `review` call opens a new Session."
+      require_atomic? false
+      validate present(:ending), message: "this Session hasn't ended"
+
+      validate attribute_equals(:acknowledged_at, nil),
+        message: "this Session's outcome was acknowledged already"
+
+      change set_attribute(:acknowledged_at, &DateTime.utc_now/0)
+    end
+  end
+
+  pub_sub do
+    module AkshuallyWeb.Endpoint
+    prefix "session"
+    # The Window shows Sessions without a reload: a page for one Session listens to
+    # "session:<id>", the list of them to "session:changed".
+    publish_all :update, [[:id, nil]], event: "changed"
+    publish_all :create, ["changed"], event: "changed"
+    publish_all :update, ["changed"], event: "changed"
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :repo, :string, allow_nil?: false, public?: true
+    attribute :branch, :string, allow_nil?: false, public?: true
+
+    # Set by `approve` and by nothing else.
+    attribute :ending, :atom, constraints: [one_of: [:approved]], public?: true
+    attribute :acknowledged_at, :utc_datetime_usec, public?: true
+
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
+  end
+
+  relationships do
+    has_many :reviews, Review
+  end
+end

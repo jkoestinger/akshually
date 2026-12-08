@@ -1,60 +1,21 @@
 defmodule Akshually.DataCase do
   @moduledoc """
-  This module defines the setup for tests requiring
-  access to the application's data layer.
+  The setup for tests that use the domain: the real database, emptied before each test.
 
-  You may define functions here to be used as helpers in
-  your tests.
-
-  Finally, if the test case interacts with the database,
-  we enable the SQL sandbox, so changes done to the database
-  are reverted at the end of every test. If you are using
-  PostgreSQL, you can even run database tests asynchronously
-  by setting `use Akshually.DataCase, async: true`, although
-  this option is not recommended for other databases.
+  Tests using it must not run async, since they share the one database.
   """
 
   use ExUnit.CaseTemplate
 
-  alias Ecto.Adapters.SQL.Sandbox
-
-  using do
-    quote do
-      alias Akshually.Repo
-
-      import Ecto
-      import Ecto.Changeset
-      import Ecto.Query
-      import Akshually.DataCase
-    end
-  end
-
-  setup tags do
-    Akshually.DataCase.setup_sandbox(tags)
+  setup do
+    Akshually.DataCase.empty_tables()
     :ok
   end
 
-  @doc """
-  Sets up the sandbox based on the test tags.
-  """
-  def setup_sandbox(tags) do
-    pid = Sandbox.start_owner!(Akshually.Repo, shared: not tags[:async])
-    on_exit(fn -> Sandbox.stop_owner(pid) end)
-  end
-
-  @doc """
-  A helper that transforms changeset errors into a map of messages.
-
-      assert {:error, changeset} = Accounts.create_user(%{password: "short"})
-      assert "password is too short" in errors_on(changeset).password
-      assert %{password: ["password is too short"]} = errors_on(changeset)
-
-  """
-  def errors_on(changeset) do
-    Ecto.Changeset.traverse_errors(changeset, fn {message, opts} ->
-      Regex.replace(~r"%{(\w+)}", message, fn _, key ->
-        opts |> Keyword.get(String.to_existing_atom(key), key) |> to_string()
-      end)
-    end)
+  @doc "Deletes every Session and Review."
+  @spec empty_tables() :: :ok
+  def empty_tables do
+    # Straight to the tables: the domain has no way to delete, and tests must start clean.
+    Enum.each(["reviews", "sessions"], &Akshually.Repo.query!("delete from #{&1}"))
   end
 end
