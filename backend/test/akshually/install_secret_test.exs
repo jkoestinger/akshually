@@ -31,16 +31,19 @@ defmodule Akshually.InstallSecretTest do
     assert Bitwise.band(File.stat!(Path.join(dir, file)).mode, 0o077) == 0
   end
 
-  test "a secret derived for one purpose differs from the secret and from other purposes", %{
-    tmp_dir: dir
-  } do
+  test "a derived secret differs from the secret", %{tmp_dir: dir} do
     secret = InstallSecret.fetch!(dir)
 
     refute InstallSecret.derive(secret, "a") == secret
+  end
+
+  test "secrets derived for different purposes differ", %{tmp_dir: dir} do
+    secret = InstallSecret.fetch!(dir)
+
     refute InstallSecret.derive(secret, "a") == InstallSecret.derive(secret, "b")
   end
 
-  test "an unreadable secret is reported with what to do about it", %{tmp_dir: dir} do
+  test "a stored secret that is too short is reported with what to do about it", %{tmp_dir: dir} do
     InstallSecret.fetch!(dir)
     [file] = File.ls!(dir)
     File.write!(Path.join(dir, file), "short")

@@ -25,7 +25,8 @@ defmodule Akshually.StateDir do
   @doc """
   Resolves the state directory from an environment map and an `:os.type/0` value.
 
-  An empty variable counts as unset, as it does for the Rust app.
+  An empty variable counts as unset. Never raises: with no `HOME` either, it is a directory
+  under the temp directory.
   """
   @spec resolve(%{optional(String.t()) => String.t()}, {atom(), atom()}) :: Path.t()
   def resolve(env, os) do
@@ -38,8 +39,10 @@ defmodule Akshually.StateDir do
   @doc """
   Creates `dir` and its parents when missing and returns it.
 
-  A directory this call creates is private to the user, since it will hold the Reviews'
-  database and the install secret. One that already exists keeps its permissions.
+  Only `dir` itself, when this call creates it, is made private to the user (mode 0700),
+  since it will hold the Reviews' database and the install secret. Missing parents get the
+  default permissions, and a `dir` that already exists keeps its own. The release's
+  `umask` (rel/env.sh.eex) keeps the files inside private either way.
   """
   @spec ensure!(Path.t()) :: Path.t()
   def ensure!(dir) do
@@ -51,18 +54,22 @@ defmodule Akshually.StateDir do
     dir
   end
 
-  defp platform_dir(env, {_, :darwin}) do
-    Path.join([home(env), "Library", "Application Support", "akshually"])
+  # Without a home directory the Rust app (through the `dirs` crate) ends up in the temp
+  # directory, so this does too, and the two keep agreeing on where the state is.
+  defp platform_dir(env, os) do
+    case present(env, "HOME") do
+      nil -> Path.join(present(env, "TMPDIR") || "/tmp", "akshually")
+      home -> under_home(env, home, os)
+    end
   end
 
-  defp platform_dir(env, _linux) do
-    base = absolute(env, "XDG_STATE_HOME") || Path.join([home(env), ".local", "state"])
+  defp under_home(_env, home, {_, :darwin}) do
+    Path.join([home, "Library", "Application Support", "akshually"])
+  end
+
+  defp under_home(env, home, _linux) do
+    base = absolute(env, "XDG_STATE_HOME") || Path.join([home, ".local", "state"])
     Path.join(base, "akshually")
-  end
-
-  defp home(env) do
-    present(env, "HOME") ||
-      raise "can't find the state directory: set AKSHUALLY_STATE_DIR or HOME"
   end
 
   # The XDG spec says a relative path is invalid and must be ignored, as the Rust app does.

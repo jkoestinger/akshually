@@ -7,6 +7,7 @@ defmodule Akshually.Application do
 
   @impl true
   def start(_type, _args) do
+    # The secret is written into the directory before storage starts, so it must exist now.
     state_dir = StateDir.ensure!(StateDir.path())
     secret = InstallSecret.fetch!(state_dir)
 

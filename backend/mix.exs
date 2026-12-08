@@ -93,9 +93,7 @@ defmodule Akshually.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "ecto.setup", "assets.setup", "assets.build"],
-      "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
-      "ecto.reset": ["ecto.drop", "ecto.setup"],
+      setup: ["deps.get", "assets.setup", "assets.build"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind akshually", "esbuild akshually"],
       "assets.deploy": [
@@ -110,8 +108,7 @@ defmodule Akshually.MixProject do
         "compile --warnings-as-errors",
         "credo --strict",
         "test --warnings-as-errors"
-      ],
-      "ash.setup": ["ash.setup", "run priv/repo/seeds.exs"]
+      ]
     ]
   end
 end

@@ -6,7 +6,6 @@
 
 # General application configuration
 import Config
-config :akshually, Akshually.Repo, timeout: 15_000, busy_timeout: 16_000, pool_size: 1
 
 # These enable behaviors that will become the default in the next major
 # version of Ash. Setting them now opts your application into the new
@@ -60,7 +59,6 @@ config :akshually,
 
 # Configure the endpoint
 config :akshually, AkshuallyWeb.Endpoint,
-  url: [host: "localhost"],
   # Plain HTTP on loopback only, in every env; see config/prod.exs and config/runtime.exs.
   http: [ip: {127, 0, 0, 1}],
   adapter: Bandit.PhoenixAdapter,

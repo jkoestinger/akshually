@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts the built release (no mix) against a throwaway state directory seeded with the old
 # app's files, and checks what a human relies on: it serves on loopback only, creates and
-# migrates its database, leaves the old files alone, and starts again.
+# migrates its database privately, leaves the old files alone, starts again, and leaves
+# no crash dump behind when it fails to start.
 #
 # Usage: test/release_smoke.sh [path to the release, default _build/prod/rel/akshually]
 set -euo pipefail
@@ -29,36 +30,38 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Polls until `url` answers, or fails after `timeout` seconds. No bare sleeps to synchronise.
-wait_for() {
-  local url="$1" timeout="${2:-60}" deadline
-  deadline=$((SECONDS + timeout))
-  until curl --silent --fail --output /dev/null --max-time 2 "$url"; do
-    kill -0 "$pid" 2>/dev/null || fail "the release exited before answering"
-    [ "$SECONDS" -lt "$deadline" ] || fail "no answer from $url within ${timeout}s"
+# Polls until the command succeeds, or fails with `message` after 60 seconds. No bare sleeps
+# to synchronise.
+wait_until() {
+  local message="$1" deadline=$((SECONDS + 60))
+  shift
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "$message"
     sleep 0.2
   done
 }
 
+answers() { curl --silent --fail --output /dev/null --max-time 2 "http://127.0.0.1:$port/"; }
+exited() { ! kill -0 "$1" 2>/dev/null; }
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
 start_server() {
   "${run_env[@]}" "$bin" start >"$work/server.log" 2>&1 &
   pid=$!
-  wait_for "http://127.0.0.1:$port/"
+  wait_until "no answer on port $port" answers
 }
 
 stop_server() {
   # `bin/akshually stop` needs Erlang distribution, which the release leaves off (rel/env.sh.eex).
   kill -TERM "$pid" 2>/dev/null || true
-  local deadline=$((SECONDS + 30))
-  while kill -0 "$pid" 2>/dev/null; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "the release did not stop"
-    sleep 0.2
-  done
+  wait_until "the release did not stop" exited "$pid"
   pid=""
 }
 
-# Old app files that must be neither read nor changed.
+# Old app files that must be neither read nor changed, in a directory as the old app
+# creates it: readable by others.
 mkdir -p "$state/sessions" "$work/tmp"
+chmod 755 "$state"
 printf '{"repo":"abc"}' >"$state/session-bases.json"
 printf '[]' >"$state/inbox.json"
 printf '"stacked"' >"$state/diff-layout.json"
@@ -70,8 +73,8 @@ before="$(cd "$state" && find . -type f -print0 | sort -z | xargs -0 cksum)"
 start_server
 [ -s "$state/akshually.db" ] || fail "no database at $state/akshually.db"
 [ -s "$state/install-secret" ] || fail "no install secret in $state"
-mode="$(stat -c %a "$state/install-secret" 2>/dev/null || stat -f %Lp "$state/install-secret")"
-[ "$mode" = 600 ] || fail "the install secret is readable by others (mode $mode)"
+[ "$(mode_of "$state/akshually.db")" = 600 ] || fail "the database is readable by others"
+[ "$(mode_of "$state/install-secret")" = 600 ] || fail "the install secret is readable by others"
 secret="$(cat "$state/install-secret")"
 
 # Not reachable on a non-loopback address. Skipped when the machine has none.
@@ -82,7 +85,6 @@ elif command -v ipconfig >/dev/null; then
   other="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
 fi
 if [ -n "$other" ]; then
-
   if curl --silent --output /dev/null --max-time 3 "http://$other:$port/"; then
     fail "the server answers on $other, which is not loopback"
   fi
@@ -91,11 +93,13 @@ else
 fi
 
 # The release listens on loopback and nothing else: no Erlang distribution on any interface.
+listeners=""
 if command -v lsof >/dev/null; then
   listeners="$(lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -Fn 2>/dev/null | grep '^n' || true)"
-  [ "$listeners" = "n127.0.0.1:$port" ] || fail "expected to listen on 127.0.0.1:$port only, got: $listeners"
 elif command -v ss >/dev/null; then
   listeners="$(ss -H -ltnp | grep "pid=$pid," | awk '{print "n" $4}' || true)"
+fi
+if command -v lsof >/dev/null || command -v ss >/dev/null; then
   [ "$listeners" = "n127.0.0.1:$port" ] || fail "expected to listen on 127.0.0.1:$port only, got: $listeners"
 else
   echo "note: no lsof or ss, skipped the listening-sockets check" >&2
@@ -109,7 +113,16 @@ start_server
 stop_server
 
 after="$(cd "$state" && find . -type f -not -name 'akshually.db*' -not -name install-secret -print0 | sort -z | xargs -0 cksum)"
-before_old="$(printf '%s\n' "$before")"
-[ "$before_old" = "$after" ] || fail "the old app's files changed"
+[ "$before" = "$after" ] || fail "the old app's files changed"
+
+# A start that fails (the state directory is a file) leaves no crash dump in the working
+# directory, which will later hold Review content.
+mkdir "$work/cwd"
+: >"$work/not-a-directory"
+(cd "$work/cwd" && "${run_env[@]}" AKSHUALLY_STATE_DIR="$work/not-a-directory" "$bin" start >"$work/failed.log" 2>&1) &
+pid=$!
+wait_until "the release with a broken state directory kept running" exited "$pid"
+pid=""
+[ ! -e "$work/cwd/erl_crash.dump" ] || fail "a failed start left erl_crash.dump in the working directory"
 
 echo "release smoke test passed"

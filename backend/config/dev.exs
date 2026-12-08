@@ -7,9 +7,9 @@ config :akshually, state_dir: dev_state_dir
 config :ash,
   policies: [show_policy_breakdowns?: true]
 
-# Configure your database
+# The database is in the state directory, opened by `Akshually.Storage`: its path is
+# decided there and nowhere else.
 config :akshually, Akshually.Repo,
-  database: Path.join(dev_state_dir, "akshually.db"),
   stacktrace: true,
   show_sensitive_data_on_connection_error: true
 
@@ -20,8 +20,6 @@ config :akshually, Akshually.Repo,
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
 config :akshually, AkshuallyWeb.Endpoint,
-  # Binding to loopback ipv4 address prevents access from other machines.
-  # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   check_origin: false,
   code_reloader: true,
   debug_errors: true,

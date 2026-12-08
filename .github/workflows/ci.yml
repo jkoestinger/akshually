@@ -102,6 +102,9 @@ jobs:
       - name: Fetch dependencies
         run: mix deps.get
 
+      - name: Unused dependencies
+        run: mix deps.unlock --check-unused
+
       - name: Format
         run: mix format --check-formatted
 

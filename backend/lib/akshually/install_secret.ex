@@ -9,6 +9,8 @@ defmodule Akshually.InstallSecret do
   """
 
   @file_name "install-secret"
+  # 512 random bits: more than enough, and its base64 form is 88 characters, past the 64
+  # that Phoenix demands below.
   @bytes 64
   # Phoenix refuses a `secret_key_base` shorter than this.
   @min_length 64
@@ -52,8 +54,9 @@ defmodule Akshually.InstallSecret do
     end
   end
 
-  # Written to a private temporary file and moved into place, so a crash never leaves a
-  # half-written secret and the file is never readable by others, even briefly.
+  # Written to a temporary file and moved into place, so a crash never leaves a
+  # half-written secret. Erlang can't open a file with a mode, so the empty file is made
+  # private first and the secret only goes in after: it is never in a readable file.
   defp create!(path) do
     secret = @bytes |> :crypto.strong_rand_bytes() |> Base.encode64()
     tmp = path <> ".tmp"

@@ -32,6 +32,11 @@ defmodule Akshually.StateDirTest do
     assert StateDir.resolve(env, {:unix, :linux}) == "/home/ann/.local/state/akshually"
   end
 
+  test "without HOME the state directory is under the temp directory, as in the Rust app" do
+    assert StateDir.resolve(%{}, {:unix, :linux}) == "/tmp/akshually"
+    assert StateDir.resolve(%{"TMPDIR" => "/var/tmp"}, {:unix, :darwin}) == "/var/tmp/akshually"
+  end
+
   test "macOS keeps state under Application Support" do
     env = %{"XDG_STATE_HOME" => "/ignored", "HOME" => "/Users/ann"}
 

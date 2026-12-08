@@ -2,8 +2,8 @@ import Config
 
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
-# system starts. Only the port is configured here: the database path and the secrets
-# depend on the state directory, which the application sets up when it starts
+# system starts. Here: the port and, in dev, live reload. The database path and the
+# secrets depend on the state directory, which the application sets up when it starts
 # (lib/akshually/application.ex). Nothing is read from SECRET_KEY_BASE or DATABASE_PATH.
 if config_env() in [:dev, :prod] do
   # The shell passes the port it picked; 4000 is for running the backend by hand.

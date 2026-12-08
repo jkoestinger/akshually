@@ -1,9 +1,9 @@
 defmodule Akshually do
   @moduledoc """
-  Akshually keeps the contexts that define your domain
-  and business logic.
+  Akshually's backend: the review logic of a human and a coding agent reviewing changes
+  together, and the Window that shows it.
 
-  Contexts are also responsible for managing your data, regardless
-  if it comes from the database, an external API or others.
+  The review logic is the `Akshually.Reviewing` domain, kept in a SQLite database in the
+  state directory (`Akshually.StateDir`). `AkshuallyWeb` serves the Window over loopback.
   """
 end

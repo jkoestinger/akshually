@@ -3,6 +3,7 @@ defmodule Akshually.StorageTest do
   use ExUnit.Case, async: false
 
   alias Akshually.Storage
+  alias Ecto.Adapters.SQL
 
   @moduletag :tmp_dir
 
@@ -16,10 +17,10 @@ defmodule Akshually.StorageTest do
         repo_opts: [pool: DBConnection.ConnectionPool]
       )
 
-    pid
+    {pid, name}
   end
 
-  defp stop(pid) do
+  defp stop({pid, _name}) do
     ref = Process.monitor(pid)
     Supervisor.stop(pid)
     assert_receive {:DOWN, ^ref, _, _, _}
@@ -28,23 +29,32 @@ defmodule Akshually.StorageTest do
   test "starting on a missing directory creates it and the database", %{tmp_dir: tmp} do
     state_dir = Path.join(tmp, "not/yet/there")
 
-    pid = start_storage(state_dir)
+    storage = start_storage(state_dir)
 
     assert File.regular?(Storage.database_path(state_dir))
-    stop(pid)
+    stop(storage)
+  end
+
+  test "the database is migrated by the time storage has started", %{tmp_dir: tmp} do
+    {_pid, name} = storage = start_storage(tmp)
+
+    result = SQL.query!(name, "select count(*) from schema_migrations", [])
+
+    assert result.rows == [[0]]
+    stop(storage)
   end
 
   test "a second start with nothing to migrate succeeds", %{tmp_dir: tmp} do
     stop(start_storage(tmp))
 
-    pid = start_storage(tmp)
+    {pid, _name} = storage = start_storage(tmp)
 
     assert Process.alive?(pid)
     assert File.regular?(Storage.database_path(tmp))
-    stop(pid)
+    stop(storage)
   end
 
-  test "the old app's files are never read or changed", %{tmp_dir: tmp} do
+  test "the old app's files are unchanged", %{tmp_dir: tmp} do
     old = %{
       "session-bases.json" => ~s({"repo":"abc"}),
       "inbox.json" => "[]",
@@ -63,6 +73,7 @@ defmodule Akshually.StorageTest do
     stop(start_storage(tmp))
 
     for {name, content} <- old, do: assert(File.read!(Path.join(tmp, name)) == content)
+
     ours = ~w(akshually.db akshually.db-shm akshually.db-wal)
 
     assert Enum.sort(File.ls!(tmp) -- ours) ==

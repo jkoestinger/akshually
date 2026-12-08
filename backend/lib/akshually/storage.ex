@@ -20,7 +20,8 @@ defmodule Akshually.Storage do
 
   @doc """
   Starts the storage for `state_dir`, creating the directory and the database when
-  missing.
+  missing. This is the one place that decides where the database is and that it runs on a
+  single connection (`pool_size: 1`).
 
   Options: `:state_dir` (required), `:name` (the repo's name, `Akshually.Repo` by default;
   tests use another so that two can run), `:repo_opts` (more repo options).
@@ -40,6 +41,8 @@ defmodule Akshually.Storage do
         Keyword.get(opts, :repo_opts, [])
       )
 
+    # Idempotent. `Akshually.Application` ensures the directory for the install secret too;
+    # each is usable on its own (the tests start this one alone).
     Akshually.StateDir.ensure!(state_dir)
 
     children = [
@@ -50,7 +53,13 @@ defmodule Akshually.Storage do
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
-  @doc false
+  @doc """
+  Migrates the database through the repo started as `repo_name`, then returns `:ignore`.
+
+  Public only because the supervisor calls it as the migration child's start function.
+  Raises when a migration fails, which fails the start.
+  """
+  @spec migrate(atom()) :: :ignore
   def migrate(repo_name) do
     Ecto.Migrator.run(Repo, :up, all: true, dynamic_repo: repo_name)
     :ignore

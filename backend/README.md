@@ -7,7 +7,7 @@ Versions are pinned in `.tool-versions` (Erlang and Elixir; `mise install` or `a
 ```sh
 mix setup            # deps and assets
 mix test             # tests
-mix precommit        # format check, warnings as errors, credo --strict, tests: what CI runs
+mix precommit        # unused deps, format check, warnings as errors, credo --strict, tests: what CI runs
 mix phx.server       # dev server on 127.0.0.1:4000 (AKSHUALLY_PORT changes the port)
 ```
 
