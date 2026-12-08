@@ -25,7 +25,7 @@ Finding text in the code of the Changeset a Session shows, moving from one match
 _Avoid_: Find, filter
 
 **Window**:
-The one app window: it shows the Inbox or one Session at a time, with one Diff layout for all of them. When the Session it shows goes away, it shows the Inbox.
+The one app window: it shows one Session at a time, with one Diff layout for all of them. With no Session open, it says how to start a Review.
 _Avoid_: Screen, app
 
 **Session base**:
@@ -55,10 +55,6 @@ _Avoid_: Stack item, layer
 **Stack Changeset**:
 Everything a Stack changes, from below its bottom Pull Request to the top of its last, shown as one Changeset. For reading only: it has no Threads, and a Stack of one has none. A Forge may cut it short (GitHub lists at most 300 files of a comparison), which the Window says.
 _Avoid_: Combined diff, full Changeset (that is a view of one Review)
-
-**Inbox**:
-The open Pull Requests, across every configured Forge, where the human is a requested reviewer or assignee, leaving out those already approved and those the human gave a Verdict on since their review was last requested. One with an open Session stays. The other Pull Requests of its Stack are shown with it.
-_Avoid_: Queue, dashboard
 
 **Verdict**:
 The final outcome of a Review, which ends it, unlike a Round: approve, request changes, or feedback on a Pull Request; only approve for an agent's local work.
