@@ -64,8 +64,67 @@ jobs:
       # shellcheck comes with the Ubuntu runner image; one run covers both platforms.
       - name: Shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck install.sh packaging/install_test.sh packaging/package.sh
+        run: shellcheck install.sh packaging/install_test.sh packaging/package.sh backend/test/release_smoke.sh
 
       # Installs fake releases into a throwaway HOME, through a `file://` copy of the Releases tree.
       - name: Test
         run: packaging/install_test.sh
+
+  backend:
+    name: Backend (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v5
+
+      # The versions come from backend/.tool-versions, so CI and local agree.
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: backend/.tool-versions
+          version-type: strict
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            backend/deps
+            backend/_build
+          key: backend-${{ runner.os }}-${{ hashFiles('backend/.tool-versions', 'backend/mix.lock') }}
+          restore-keys: backend-${{ runner.os }}-
+
+      - name: Fetch dependencies
+        run: mix deps.get
+
+      - name: Format
+        run: mix format --check-formatted
+
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      - name: Credo
+        run: mix credo --strict
+
+      - name: Test
+        run: mix test --warnings-as-errors
+
+      # Builds the release as it ships and starts it with no mix: proves the database is
+      # created and migrated at startup and that nothing serves beyond loopback.
+      - name: Build the release
+        env:
+          MIX_ENV: prod
+        run: |
+          mix deps.get --only prod
+          mix assets.setup
+          mix compile
+          mix assets.deploy
+          mix release --overwrite
+
+      - name: Smoke-test the release
+        run: test/release_smoke.sh
