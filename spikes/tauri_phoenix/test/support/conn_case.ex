@@ -32,6 +32,14 @@ defmodule TauriPhoenixWeb.ConnCase do
   end
 
   setup _tags do
-    {:ok, conn: Phoenix.ConnTest.build_conn()}
+    # The window token every request needs (TauriPhoenixWeb.Plugs.WindowToken).
+    conn =
+      Plug.Conn.put_req_header(
+        Phoenix.ConnTest.build_conn(),
+        "authorization",
+        "Bearer " <> ExTauri.Token.get()
+      )
+
+    {:ok, conn: conn}
   end
 end

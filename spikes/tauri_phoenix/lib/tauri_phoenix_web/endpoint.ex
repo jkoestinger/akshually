@@ -46,5 +46,7 @@ defmodule TauriPhoenixWeb.Endpoint do
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
+  # Only the Tauri window, which holds the per-launch token, gets to the router.
+  plug TauriPhoenixWeb.Plugs.WindowToken
   plug TauriPhoenixWeb.Router
 end
