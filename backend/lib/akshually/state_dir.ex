@@ -56,13 +56,19 @@ defmodule Akshually.StateDir do
   end
 
   defp platform_dir(env, _linux) do
-    base = present(env, "XDG_STATE_HOME") || Path.join([home(env), ".local", "state"])
+    base = absolute(env, "XDG_STATE_HOME") || Path.join([home(env), ".local", "state"])
     Path.join(base, "akshually")
   end
 
   defp home(env) do
     present(env, "HOME") ||
       raise "can't find the state directory: set AKSHUALLY_STATE_DIR or HOME"
+  end
+
+  # The XDG spec says a relative path is invalid and must be ignored, as the Rust app does.
+  defp absolute(env, key) do
+    value = present(env, key)
+    if value && Path.type(value) == :absolute, do: value
   end
 
   defp present(env, key) do

@@ -15,13 +15,11 @@ state="$work/state"
 port="${AKSHUALLY_PORT:-$((20000 + RANDOM % 20000))}"
 pid=""
 
-# The release gets a clean environment: nothing a server-style deployment would need.
-run() {
-  env -u SECRET_KEY_BASE -u DATABASE_PATH -u PHX_HOST -u PHX_SERVER -u PORT \
-    -u XDG_STATE_HOME -u RELEASE_NODE -u RELEASE_COOKIE \
-    AKSHUALLY_STATE_DIR="$state" AKSHUALLY_PORT="$port" RELEASE_TMP="$work/tmp" \
-    "$bin" "$@"
-}
+# The release gets a clean environment: nothing a server-style deployment would need. A
+# plain command, not a function, so that `$!` is the process that becomes the BEAM.
+run_env=(env -u SECRET_KEY_BASE -u DATABASE_PATH -u PHX_HOST -u PHX_SERVER -u PORT
+  -u XDG_STATE_HOME -u RELEASE_NODE -u RELEASE_COOKIE
+  AKSHUALLY_STATE_DIR="$state" AKSHUALLY_PORT="$port" RELEASE_TMP="$work/tmp")
 
 cleanup() {
   if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
@@ -43,13 +41,14 @@ wait_for() {
 }
 
 start_server() {
-  run start >"$work/server.log" 2>&1 &
+  "${run_env[@]}" "$bin" start >"$work/server.log" 2>&1 &
   pid=$!
   wait_for "http://127.0.0.1:$port/"
 }
 
 stop_server() {
-  run stop >/dev/null 2>&1 || true
+  # `bin/akshually stop` needs Erlang distribution, which the release leaves off (rel/env.sh.eex).
+  kill -TERM "$pid" 2>/dev/null || true
   local deadline=$((SECONDS + 30))
   while kill -0 "$pid" 2>/dev/null; do
     [ "$SECONDS" -lt "$deadline" ] || fail "the release did not stop"
@@ -78,7 +77,7 @@ secret="$(cat "$state/install-secret")"
 # Not reachable on a non-loopback address. Skipped when the machine has none.
 other=""
 if command -v ip >/dev/null; then
-  other="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+  other="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -n1)" || true
 elif command -v ipconfig >/dev/null; then
   other="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
 fi
@@ -89,6 +88,17 @@ if [ -n "$other" ]; then
   fi
 else
   echo "note: no non-loopback address found, skipped the reachability check" >&2
+fi
+
+# The release listens on loopback and nothing else: no Erlang distribution on any interface.
+if command -v lsof >/dev/null; then
+  listeners="$(lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -Fn 2>/dev/null | grep '^n' || true)"
+  [ "$listeners" = "n127.0.0.1:$port" ] || fail "expected to listen on 127.0.0.1:$port only, got: $listeners"
+elif command -v ss >/dev/null; then
+  listeners="$(ss -H -ltnp | grep "pid=$pid," | awk '{print "n" $4}' || true)"
+  [ "$listeners" = "n127.0.0.1:$port" ] || fail "expected to listen on 127.0.0.1:$port only, got: $listeners"
+else
+  echo "note: no lsof or ss, skipped the listening-sockets check" >&2
 fi
 
 stop_server

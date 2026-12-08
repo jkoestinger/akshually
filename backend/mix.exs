@@ -105,6 +105,7 @@ defmodule Akshually.MixProject do
       ],
       # Runs what CI runs, in the same order.
       precommit: [
+        "deps.unlock --check-unused",
         "format --check-formatted",
         "compile --warnings-as-errors",
         "credo --strict",

@@ -26,6 +26,12 @@ defmodule Akshually.StateDirTest do
     assert StateDir.resolve(env, {:unix, :linux}) == "/home/ann/.local/state/akshually"
   end
 
+  test "a relative XDG_STATE_HOME is ignored" do
+    env = %{"XDG_STATE_HOME" => "state", "HOME" => "/home/ann"}
+
+    assert StateDir.resolve(env, {:unix, :linux}) == "/home/ann/.local/state/akshually"
+  end
+
   test "macOS keeps state under Application Support" do
     env = %{"XDG_STATE_HOME" => "/ignored", "HOME" => "/Users/ann"}
 

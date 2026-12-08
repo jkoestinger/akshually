@@ -29,7 +29,7 @@ Akshually is being rewritten on Phoenix LiveView and Ash in a Tauri shell ([ADR 
 - **Shell out to `git`** rather than linking a git library, so Akshually gives the same answers as the user's git. Pass arguments as a list (`System.cmd/3`), never through a shell string.
 - **SQLite has one writer.** The repo runs on a single connection with write transactions on (`Akshually.Repo`, `Akshually.Storage`). Don't open a second repo or pool, and don't work around AshSqlite's gaps (no locks, no `distinct`): report them.
 - **The database path and the secrets are decided at runtime**, from the state directory (`Akshually.StateDir`). Never put them in `config/*.exs`, and never read a secret from the environment. The state directory also holds the old app's files, which the backend never reads or changes.
-- **The backend serves loopback only, over plain HTTP**, in every environment. Don't add `force_ssl`, host settings or server-style deployment config.
+- **The backend serves loopback only, over plain HTTP**, in every environment. Don't add `force_ssl`, host settings or server-style deployment config. The release also starts no Erlang distribution (`rel/env.sh.eex`): by default it listens on every interface behind a cookie shared by every copy of the release. Stop it with a signal, not `bin/akshually stop`.
 - **Don't block a process on the network or on `git`.** Slow work runs in a `Task` under a supervisor, and the caller is told when it's done.
 
 ### Style
