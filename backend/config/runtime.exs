@@ -1,0 +1,28 @@
+import Config
+
+# config/runtime.exs is executed for all environments, including
+# during releases. It is executed after compilation and before the
+# system starts. Only the port is configured here: the database path and the secrets
+# depend on the state directory, which the application sets up when it starts
+# (lib/akshually/application.ex). Nothing is read from SECRET_KEY_BASE or DATABASE_PATH.
+if config_env() in [:dev, :prod] do
+  # The shell passes the port it picked; 4000 is for running the backend by hand.
+  port = String.to_integer(System.get_env("AKSHUALLY_PORT", "4000"))
+
+  config :akshually, AkshuallyWeb.Endpoint, http: [ip: {127, 0, 0, 1}, port: port]
+end
+
+if config_env() == :dev do
+  # Reload browser tabs when matching files change.
+  config :akshually, AkshuallyWeb.Endpoint,
+    live_reload: [
+      web_console_logger: true,
+      patterns: [
+        # Static assets, except user uploads
+        ~r"priv/static/(?!uploads/).*\.(js|css|png|jpeg|jpg|gif|svg)$"E,
+        # Router, Controllers, LiveViews and LiveComponents
+        ~r"lib/akshually_web/router\.ex$"E,
+        ~r"lib/akshually_web/(controllers|live|components)/.*\.(ex|heex)$"E
+      ]
+    ]
+end

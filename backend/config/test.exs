@@ -1,0 +1,39 @@
+import Config
+
+# Tests keep their state, database included, in a throwaway directory
+# (removed by test/test_helper.exs), never in the user's real state directory.
+test_state_dir = Path.join(System.tmp_dir!(), "akshually-test-#{System.pid()}")
+config :akshually, state_dir: test_state_dir
+
+config :ash,
+  policies: [show_policy_breakdowns?: true],
+  disable_async?: true
+
+# Configure your database
+#
+# The MIX_TEST_PARTITION environment variable can be used
+# to provide built-in test partitioning in CI environment.
+# Run `mix help test` for more information.
+config :akshually, Akshually.Repo,
+  database: Path.join(test_state_dir, "akshually.db"),
+  pool: Ecto.Adapters.SQL.Sandbox
+
+# We don't run a server during test. If one is required,
+# you can enable the server option below.
+config :akshually, AkshuallyWeb.Endpoint,
+  http: [port: 4002],
+  server: false
+
+# Print only warnings and errors during test
+config :logger, level: :warning
+
+# Initialize plugs at runtime for faster test compilation
+config :phoenix, :plug_init_mode, :runtime
+
+# Enable helpful, but potentially expensive runtime checks
+config :phoenix_live_view,
+  enable_expensive_runtime_checks: true
+
+# Sort query params output of verified routes for robust url comparisons
+config :phoenix,
+  sort_verified_routes_query_params: true

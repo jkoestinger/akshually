@@ -1,0 +1,58 @@
+defmodule Akshually.Storage do
+  @moduledoc """
+  The SQLite database in the state directory, migrated and ready.
+
+  A supervisor that opens the repo on a single connection (SQLite has one writer, and
+  Ash's write transactions rely on it) and then migrates, before anything after it in the
+  supervision tree starts. The migration runs inside the release, with no mix, so it is
+  done here and not by a mix task.
+  """
+
+  use Supervisor
+
+  alias Akshually.Repo
+
+  @database_file "akshually.db"
+
+  @doc "The database file inside `state_dir`."
+  @spec database_path(Path.t()) :: Path.t()
+  def database_path(state_dir), do: Path.join(state_dir, @database_file)
+
+  @doc """
+  Starts the storage for `state_dir`, creating the directory and the database when
+  missing.
+
+  Options: `:state_dir` (required), `:name` (the repo's name, `Akshually.Repo` by default;
+  tests use another so that two can run), `:repo_opts` (more repo options).
+  Fails to start when a migration fails, so nothing serves on a half-migrated database.
+  """
+  @spec start_link(keyword()) :: Supervisor.on_start()
+  def start_link(opts), do: Supervisor.start_link(__MODULE__, opts)
+
+  @impl Supervisor
+  def init(opts) do
+    state_dir = Keyword.fetch!(opts, :state_dir)
+    name = Keyword.get(opts, :name, Repo)
+
+    repo_opts =
+      Keyword.merge(
+        [database: database_path(state_dir), pool_size: 1, name: name],
+        Keyword.get(opts, :repo_opts, [])
+      )
+
+    Akshually.StateDir.ensure!(state_dir)
+
+    children = [
+      {Repo, repo_opts},
+      %{id: :migrate, start: {__MODULE__, :migrate, [name]}, restart: :temporary}
+    ]
+
+    Supervisor.init(children, strategy: :rest_for_one)
+  end
+
+  @doc false
+  def migrate(repo_name) do
+    Ecto.Migrator.run(Repo, :up, all: true, dynamic_repo: repo_name)
+    :ignore
+  end
+end
