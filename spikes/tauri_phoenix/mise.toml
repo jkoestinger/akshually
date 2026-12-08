@@ -1,0 +1,3 @@
+# Burrito 1.6 builds its wrapper with exactly this Zig (its README still says 0.15.2).
+[tools]
+zig = "0.16.0"

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: tauri: ws: wss:; img-src 'self' data: asset: tauri:; font-src 'self' data:"
+    },
+    "windows": [
+      {
+        "title": "Tauri Phoenix",
+        "width": 1000,
+        "url": "data:text/html;base64,PCFkb2N0eXBlIGh0bWw+PG1ldGEgY2hhcnNldD0idXRmLTgiPjx0aXRsZT5UYXVyaSBQaG9lbml4PC90aXRsZT4KPHN0eWxlPgogIDpyb290IHsgY29sb3Itc2NoZW1lOiBsaWdodCBkYXJrOyB9CiAgaHRtbCwgYm9keSB7IG1hcmdpbjogMDsgaGVpZ2h0OiAxMDAlOyB9CiAgYm9keSB7IGRpc3BsYXk6IGZsZXg7IGFsaWduLWl0ZW1zOiBjZW50ZXI7IGp1c3RpZnktY29udGVudDogY2VudGVyOwogICAgICAgICBmb250LWZhbWlseTogLWFwcGxlLXN5c3RlbSwgQmxpbmtNYWNTeXN0ZW1Gb250LCAiU2Vnb2UgVUkiLCBzYW5zLXNlcmlmOwogICAgICAgICBiYWNrZ3JvdW5kOiBDYW52YXM7IGNvbG9yOiBDYW52YXNUZXh0OyBvcGFjaXR5OiAwLjc7IH0KPC9zdHlsZT4KPGRpdiBkYXRhLXRhdXJpLWRyYWctcmVnaW9uPlN0YXJ0aW5nIFRhdXJpIFBob2VuaXjigKY8L2Rpdj4K",
+        "height": 700,
+        "fullscreen": false,
+        "resizable": true
+      }
+    ],
+    "withGlobalTauri": true
+  },
+  "build": {
+    "devUrl": "http://localhost:4000",
+    "frontendDist": "http://localhost:4000"
+  },
+  "bundle": {
+    "active": true,
+    "android": {
+      "debugApplicationIdSuffix": ".debug"
+    },
+    "externalBin": [
+      "../burrito_out/tauri_phoenix_desktop"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "targets": "all"
+  },
+  "identifier": "you.app.tauri-phoenix",
+  "productName": "Tauri Phoenix",
+  "version": "0.1.0"
+}
