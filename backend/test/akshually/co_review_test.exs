@@ -117,7 +117,9 @@ defmodule Akshually.CoReviewTest do
 
       assert {:ok, round} = Reviewing.hand_over_round(session)
 
-      assert %{outcome: :round, threads: [%{id: "T1", comments: [comment]}]} = Reviewing.wire(round)
+      assert %{outcome: :round, threads: [%{id: "T1", comments: [comment]}]} =
+               Reviewing.wire(round)
+
       assert comment.body == "Which state? There are two."
       assert Reviewing.get_session!(session.id).turn == :agent
       assert Reviewing.agent_draft?(comment_of(questioned))
@@ -185,18 +187,23 @@ defmodule Akshually.CoReviewTest do
       assert {:ok, ^id} = Reviewing.open_co_review(@url) |> then(fn {:ok, s} -> {:ok, s.id} end)
     end
 
-    test "Published or closed by the human alone ends with nobody to tell" do
+    test "Published or closed by the human alone: a later agent's call is not told how, and starts afresh" do
       {:ok, session} = Reviewing.open_pull_request(@url)
       {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Fine.")
       {:ok, _} = Reviewing.publish(session, :approve, "")
+      # The human still sees it, Published.
+      assert [%{id: id}] = Reviewing.list_sessions!()
+      assert id == session.id
 
-      assert Reviewing.list_sessions!() == []
-      {:ok, fresh} = Reviewing.open_pull_request(@url)
+      {:ok, fresh} = Reviewing.open_co_review(@url)
+
       assert fresh.id != session.id
       assert fresh.ending == nil
+      assert [%{id: only}] = Reviewing.list_sessions!()
+      assert only == fresh.id
 
       {:ok, _} = Reviewing.abandon(fresh)
-      assert Reviewing.list_sessions!() == []
+      assert [_agent_is_to_be_told] = Reviewing.list_sessions!()
     end
 
     test "closing a co-review tells the co-Reviewer it was Abandoned" do
@@ -226,7 +233,12 @@ defmodule Akshually.CoReviewTest do
 
       assert {comment.author, comment.body} == {:human, "Link the SSO docs here."}
       assert :ok = Reviewing.discard_draft(comment_of(discarded))
-      assert Reviewing.threads(session!()) |> Enum.map(& &1.id) == [kept.id, edited.id, unvetted.id]
+
+      assert Reviewing.threads(session!()) |> Enum.map(& &1.id) == [
+               kept.id,
+               edited.id,
+               unvetted.id
+             ]
 
       assert Reviewing.agent_draft?(comment_of(unvetted))
 
@@ -236,7 +248,11 @@ defmodule Akshually.CoReviewTest do
 
       assert {:ok, _} = Reviewing.publish(session!(), :request_changes, "")
       assert [{_pr, review}] = Fake.published()
-      assert Enum.map(review.comments, & &1.body) == ["Name the provider.", "Link the SSO docs here."]
+
+      assert Enum.map(review.comments, & &1.body) == [
+               "Name the provider.",
+               "Link the SSO docs here."
+             ]
     end
 
     test "an edit can change or drop the suggestion" do

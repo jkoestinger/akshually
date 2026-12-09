@@ -420,6 +420,49 @@ defmodule Akshually.E2E.CliTest do
                   "https://github.com/acme/web/pull/7#pullrequestreview-1\n", 0}
     end
 
+    test "draft --pr prints the Thread ID, takes a suggestion fence from stdin, and refuses a stray Anchor",
+         %{dir: dir, repo: repo} do
+      Fake.reset()
+
+      Fake.put(
+        repo: "acme/web",
+        number: 7,
+        title: "Add SSO",
+        head_branch: "sso",
+        changeset: %Akshually.Changeset{
+          files: [%Akshually.Changeset.FileDiff{path: "login.rs", status: :modified}],
+          read: fn _side, _path -> "fn login() {\n    sso();\n}\n" end
+        }
+      )
+
+      url = "https://github.com/acme/web/pull/7"
+
+      assert E2E.cli(
+               repo,
+               ["draft", "--pr", url, "--lines", "login.rs:2", "Which provider?"],
+               env(dir)
+             ) ==
+               {"T1\n", 0}
+
+      assert E2E.cli(
+               repo,
+               ["draft", "--pr", url, "--lines", "login.rs:2-3", "-"],
+               env(dir),
+               "Name it.\n\n```suggestion\n    okta();\n}\n```\n"
+             ) == {"T2\n", 0}
+
+      assert E2E.cli(repo, ["draft", "--pr", url, "--review", "Small."], env(dir)) == {"T3\n", 0}
+
+      assert {out, 1} =
+               E2E.cli(repo, ["draft", "--pr", url, "--lines", "login.rs:9", "Hm."], env(dir))
+
+      assert out =~ "login.rs has no new lines 9-9"
+
+      [session] = Reviewing.list_sessions!()
+      [_, second, _] = Reviewing.threads(session)
+      assert [%{suggestion: "    okta();\n}\n", author: :agent}] = second.comments
+    end
+
     test "a call fails with a clear error when no app runs and launching is off" do
       lonely = TestRepo.dir!()
 

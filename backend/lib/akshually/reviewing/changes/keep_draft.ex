@@ -15,23 +15,25 @@ defmodule Akshually.Reviewing.Changes.KeepDraft do
       comment = changeset.data
 
       cond do
-        Drafts.agent_draft?(comment) ->
-          case Drafts.check_open(comment.session_id) do
-            :ok ->
-              changeset
-              |> Ash.Changeset.force_change_attribute(:author, :human)
-              |> Ash.Changeset.force_change_attribute(:proposed, false)
-
-            {:error, message} ->
-              Ash.Changeset.add_error(changeset, message)
-          end
-
-        Keyword.get(opts, :only_agent_drafts?, false) ->
-          Ash.Changeset.add_error(changeset, "only a Draft of the agent's can be kept")
-
-        true ->
-          changeset
+        Drafts.agent_draft?(comment) -> take_over(changeset, comment)
+        Keyword.get(opts, :only_agent_drafts?, false) -> refuse(changeset)
+        true -> changeset
       end
     end)
   end
+
+  defp take_over(changeset, comment) do
+    case Drafts.check_open(comment.session_id) do
+      :ok ->
+        changeset
+        |> Ash.Changeset.force_change_attribute(:author, :human)
+        |> Ash.Changeset.force_change_attribute(:proposed, false)
+
+      {:error, message} ->
+        Ash.Changeset.add_error(changeset, message)
+    end
+  end
+
+  defp refuse(changeset),
+    do: Ash.Changeset.add_error(changeset, "only a Draft of the agent's can be kept")
 end

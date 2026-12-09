@@ -167,7 +167,6 @@ defmodule Akshually.Reviewing.Session do
       require_atomic? false
       validate attribute_equals(:ending, nil), message: "this Session has ended"
       change set_attribute(:ending, :abandoned)
-      change Changes.ReleaseUnattended
     end
 
     update :publish do
@@ -182,8 +181,14 @@ defmodule Akshually.Reviewing.Session do
         message: "only a Pull Request is Published"
 
       change set_attribute(:ending, :published)
-      change Changes.ReleaseUnattended
       change Changes.PublishReview
+    end
+
+    update :release do
+      description "An agent opening a Session on the Pull Request lets go of an ended one no agent was in: nobody is to be told how it ended."
+      require_atomic? false
+      validate present(:ending), message: "this Session hasn't ended"
+      change Changes.ReleaseUnattended
     end
 
     update :acknowledge do

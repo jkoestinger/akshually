@@ -19,6 +19,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Changeset
   alias Akshually.Preferences
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.SuggestionMarkdown
   alias AkshuallyWeb.SessionLive.Conversing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.PublishDialog
@@ -141,7 +142,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("start_thread", %{"body" => body}, socket) do
     %{session: session, composer: %{anchor: anchor}} = socket.assigns
 
-    case Reviewing.start_thread(session, anchor, body) do
+    {body, suggestion} = SuggestionMarkdown.read(body)
+
+    case Reviewing.start_thread(session, anchor, body, suggestion) do
       {:ok, _thread} ->
         {:noreply, socket |> assign(:composer, nil) |> load(session)}
 
@@ -157,13 +160,21 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_event("save_comment", %{"_id" => id, "body" => body}, socket) do
     comment = Reviewing.get_comment!(id)
+    {body, suggestion} = SuggestionMarkdown.read(body)
 
-    case Reviewing.edit_draft(comment, body, comment.suggestion) do
+    case Reviewing.edit_draft(comment, body, suggestion) do
       {:ok, _comment} ->
         {:noreply, socket |> assign(:editing, nil) |> load(socket.assigns.session)}
 
       {:error, error} ->
         {:noreply, put_flash(socket, :error, message(error))}
+    end
+  end
+
+  def handle_event("keep_comment", %{"id" => id}, socket) do
+    case Reviewing.keep_draft(Reviewing.get_comment!(id)) do
+      {:ok, _comment} -> {:noreply, load(socket, socket.assigns.session)}
+      {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
     end
   end
 
@@ -393,6 +404,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   defp remote(_loading_or_failed, _replies, _replying, _session), do: []
 
+  # Whether the Session passes the Turn to an agent: local work always, a Pull Request once a
+  # co-Reviewer is in it (the human's questions go to it).
+  defp agent_turns?(session), do: session.source == :local or session.agent == :co_reviewer
+
   # Comments are written while the Session is open.
   defp reviewable?(session), do: Reviewing.outcome(session) == nil
 
@@ -425,7 +440,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </div>
         <div :if={Reviewing.outcome(@session) == nil} class="flex shrink-0 items-center gap-3">
           <span
-            :if={@session.source == :local}
+            :if={agent_turns?(@session)}
             data-turn={@session.turn}
             class="badge badge-outline"
           >
@@ -433,7 +448,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           </span>
           <button
             :if={
-              @session.source == :local and @session.turn == :human and
+              agent_turns?(@session) and @session.turn == :human and
                 Reviewing.to_hand_over(@threads) > 0
             }
             class="btn btn-secondary"
@@ -442,7 +457,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             {hand_over_label(@threads)}
           </button>
           <button
-            :if={@session.source == :local and @session.turn == :agent}
+            :if={agent_turns?(@session) and @session.turn == :agent}
             class="btn btn-outline"
             phx-click="take_turn_back"
           >
@@ -492,7 +507,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
       <p
         :if={
-          @session.source == :local and @session.turn == :agent and Reviewing.outcome(@session) == nil
+          agent_turns?(@session) and @session.turn == :agent and Reviewing.outcome(@session) == nil
         }
         data-waiting
         class="alert alert-info alert-soft text-sm"

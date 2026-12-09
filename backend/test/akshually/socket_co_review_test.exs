@@ -107,13 +107,23 @@ defmodule Akshually.SocketCoReviewTest do
     assert %{"ok" => %{}} = read(sock)
 
     assert %{"ok" => %{}} =
-             call(dir, %{v: @version, op: "reply", cwd: "/x", pr: @url, thread: "T1", body: "OAuth."})
+             call(dir, %{
+               v: @version,
+               op: "reply",
+               cwd: "/x",
+               pr: @url,
+               thread: "T1",
+               body: "OAuth."
+             })
 
     assert %{"err" => %{"code" => "failed", "message" => message}} =
              call(dir, %{v: @version, op: "reply", cwd: "/x", pr: @url, thread: "T2", body: "?"})
 
     assert message =~ "no Thread T2"
-    assert %{"ok" => %{}} = call(dir, %{v: @version, op: "resolve", cwd: "/x", pr: @url, thread: "T1"})
+
+    assert %{"ok" => %{}} =
+             call(dir, %{v: @version, op: "resolve", cwd: "/x", pr: @url, thread: "T1"})
+
     assert Reviewing.get_thread!(questioned.id).resolved_by == :agent
 
     # Its next review call is the human's Turn, and returns what the human Published.

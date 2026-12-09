@@ -11,6 +11,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   use Phoenix.Component
 
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.SuggestionMarkdown
   alias Akshually.Reviewing.ThreadRules
   alias Phoenix.LiveView.JS
 
@@ -67,6 +68,9 @@ defmodule AkshuallyWeb.ThreadComponents do
     """
   end
 
+  # The human can edit or discard their own Draft, and a co-Reviewer's.
+  defp editable?(comment), do: ThreadRules.draft?(comment) or Reviewing.agent_draft?(comment)
+
   attr :thread, :map, required: true
   attr :editing, :string, default: nil
 
@@ -92,7 +96,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         id={"edit-#{comment.id}"}
       >
         <input type="hidden" name="_id" value={comment.id} />
-        <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{comment.body}</textarea>
+        <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{SuggestionMarkdown.write(comment.body, comment.suggestion)}</textarea>
         <div class="flex gap-2">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
           <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
@@ -105,9 +109,20 @@ defmodule AkshuallyWeb.ThreadComponents do
         <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
         <div class="mt-1 flex items-center gap-2 text-xs">
           <span :if={ThreadRules.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
+          <span :if={Reviewing.agent_draft?(comment)} class="badge badge-sm badge-info">
+            Agent's Draft
+          </span>
           <span :if={comment.published_at} class="badge badge-sm badge-success">Published</span>
           <button
-            :if={ThreadRules.draft?(comment)}
+            :if={Reviewing.agent_draft?(comment) and @thread.open?}
+            class="link"
+            phx-click="keep_comment"
+            phx-value-id={comment.id}
+          >
+            Keep
+          </button>
+          <button
+            :if={editable?(comment)}
             class="link"
             phx-click="edit_comment"
             phx-value-id={comment.id}
@@ -115,7 +130,7 @@ defmodule AkshuallyWeb.ThreadComponents do
             Edit
           </button>
           <button
-            :if={ThreadRules.draft?(comment)}
+            :if={editable?(comment)}
             class="link"
             phx-click="discard_comment"
             phx-value-id={comment.id}
@@ -132,10 +147,14 @@ defmodule AkshuallyWeb.ThreadComponents do
           name="body"
           class="textarea textarea-bordered w-full"
           rows="2"
-          placeholder="Reply (markdown)"
+          placeholder={
+            if @thread.on_pull_request?, do: "Ask the agent (markdown)", else: "Reply (markdown)"
+          }
         ></textarea>
         <div class="flex gap-2">
-          <button type="submit" class="btn btn-sm">Reply</button>
+          <button type="submit" class="btn btn-sm">
+            {if @thread.on_pull_request?, do: "Ask", else: "Reply"}
+          </button>
           <button
             :if={!@thread.resolved_by}
             type="button"

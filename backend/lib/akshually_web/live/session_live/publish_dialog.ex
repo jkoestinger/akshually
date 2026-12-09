@@ -142,12 +142,17 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
                 comments={comments}
                 sent
               />
-              <.draft_card
-                :for={{thread, comments} <- plan.discarded}
-                thread={thread}
-                comments={comments}
-                sent={false}
-              />
+              <div :if={plan.discarded != []} data-left-out-section class="flex flex-col gap-2">
+                <h3 class="mt-2 text-xs font-semibold uppercase opacity-60">
+                  Left out: not sent
+                </h3>
+                <.draft_card
+                  :for={{thread, comments} <- plan.discarded}
+                  thread={thread}
+                  comments={comments}
+                  sent={false}
+                />
+              </div>
               <p :if={plan.kept == [] and plan.discarded == []} class="text-sm opacity-70">
                 No Drafts: only the Verdict and summary go out.
               </p>

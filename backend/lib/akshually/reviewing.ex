@@ -205,9 +205,13 @@ defmodule Akshually.Reviewing do
 
   defp find_or_open(host, place, agent) do
     hostname = String.downcase(host.host)
-    found = pull_request_sessions!(hostname, place.number)
+    found =
+      hostname
+      |> pull_request_sessions!(place.number)
+      |> Enum.filter(&(String.downcase(&1.repo) == String.downcase(place.repo)))
+      |> Enum.reject(&released?(&1, agent))
 
-    case Enum.find(found, &(String.downcase(&1.repo) == String.downcase(place.repo))) do
+    case List.first(found) do
       %Session{} = session ->
         {:ok, session}
 
@@ -228,6 +232,15 @@ defmodule Akshually.Reviewing do
         end
     end
   end
+
+  # An agent opening a Session is not told how an ended one nobody was in ended: that one is let go.
+  defp released?(%Session{ending: ending, agent: nil} = session, agent)
+       when not is_nil(ending) and not is_nil(agent) do
+    session |> Ash.Changeset.for_update(:release) |> Ash.update!()
+    true
+  end
+
+  defp released?(_session, _agent), do: false
 
   @doc """
   The human reloads a Pull Request after a push: the Review is pinned to the head the Forge

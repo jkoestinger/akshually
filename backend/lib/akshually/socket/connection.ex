@@ -105,7 +105,8 @@ defmodule Akshually.Socket.Connection do
 
   # Co-review of local work comes with its own slice.
   defp answer(%{"op" => "draft"}),
-    do: {:error, :failed, "`draft` of local work isn't available yet in this version of akshually"}
+    do:
+      {:error, :failed, "`draft` of local work isn't available yet in this version of akshually"}
 
   defp answer(%{"op" => "test.state"}), do: test_control(&test_state/0)
   defp answer(%{"op" => "test.human", "cmd" => cmd}), do: test_control(fn -> test_human(cmd) end)

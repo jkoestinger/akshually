@@ -42,15 +42,20 @@ defmodule Akshually.Reviewing.SuggestionMarkdown do
 
     Enum.find_value(indexed, fn {line, open} ->
       with {ticks, "suggestion"} <- fence(line),
-           {_line, close} <-
-             Enum.find(indexed, fn {later, at} ->
-               at > open and match?({t, ""} when byte_size(t) >= byte_size(ticks), fence(later))
-             end) do
+           {_line, close} <- Enum.find(indexed, &closes?(&1, open, ticks)) do
         {open, close}
       else
         _no_fence_here -> nil
       end
     end)
+  end
+
+  # Whether the line at `at` closes the fence of `ticks` opened at `open`: as many ticks, no info.
+  defp closes?({line, at}, open, ticks) do
+    case fence(line) do
+      {closing, ""} -> at > open and byte_size(closing) >= byte_size(ticks)
+      _other -> false
+    end
   end
 
   # A backtick fence line's ticks and info string.
@@ -62,6 +67,9 @@ defmodule Akshually.Reviewing.SuggestionMarkdown do
   end
 
   defp longest_run(code) do
-    ~r/`+/ |> Regex.scan(code) |> Enum.map(fn [run] -> byte_size(run) end) |> Enum.max(fn -> 0 end)
+    ~r/`+/
+    |> Regex.scan(code)
+    |> Enum.map(fn [run] -> byte_size(run) end)
+    |> Enum.max(fn -> 0 end)
   end
 end
