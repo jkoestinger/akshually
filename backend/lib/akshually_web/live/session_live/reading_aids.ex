@@ -84,7 +84,13 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
        {"Shift+Enter", "Previous match"},
        {"Escape", "Close Search"}
      ]},
-    {"Writing a Comment", [{"Escape", "Discard an empty Comment, or the selected lines"}]},
+    {"Writing a Comment",
+     [
+       {"Enter", "Send the Comment"},
+       {"Shift+Enter or Alt+Enter", "New line in the Comment"},
+       {"Escape", "Discard an empty Comment, or the selected lines"},
+       {"Ctrl+C or Cmd+C", "Copy the selected lines"}
+     ]},
     {"Help", [{"?", "Show these shortcuts"}]}
   ]
 
@@ -153,6 +159,9 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
           mounted() {
             this.onKey = (event) => this.key(event)
             window.addEventListener("keydown", this.onKey)
+            // Ctrl+C or Cmd+C with lines picked for a Comment and no text selected copies them.
+            this.onCopy = (event) => this.copyPicked(event)
+            window.addEventListener("keydown", this.onCopy)
             this.el.addEventListener("click", (event) => {
               const button = event.target.closest("[data-visit]")
               if (button) this.visit(button.dataset.visit)
@@ -162,8 +171,32 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
           },
           destroyed() {
             window.removeEventListener("keydown", this.onKey)
+            window.removeEventListener("keydown", this.onCopy)
+          },
+          // In a Comment, Enter sends it, and Shift+Enter or Alt+Enter starts a new line.
+          enter(event) {
+            const text = event.target
+            if (event.key !== "Enter" || event.isComposing || !text.matches || !text.matches("textarea[data-enter-sends]")) return false
+            if (event.ctrlKey || event.metaKey) return false
+            event.preventDefault()
+            if (event.shiftKey || event.altKey) {
+              text.setRangeText("\n", text.selectionStart, text.selectionEnd, "end")
+              text.dispatchEvent(new Event("input", {bubbles: true}))
+            } else if (text.value.trim() !== "") {
+              text.form.requestSubmit()
+            }
+            return true
+          },
+          copyPicked(event) {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "c") return
+            if (String(window.getSelection()).length > 0) return
+            const picked = [...document.querySelectorAll("#diffs .viewer-line-selected")]
+            if (picked.length === 0 || !navigator.clipboard) return
+            event.preventDefault()
+            navigator.clipboard.writeText(picked.map((el) => el.textContent).join("\n"))
           },
           key(event) {
+            if (this.enter(event)) return
             if (event.ctrlKey || event.metaKey || event.altKey) return
             const target = event.target
             const field = target.closest && target.closest("input, textarea, select, [contenteditable]")

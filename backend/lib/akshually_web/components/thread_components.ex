@@ -96,7 +96,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         id={"edit-#{comment.id}"}
       >
         <input type="hidden" name="_id" value={comment.id} />
-        <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{SuggestionMarkdown.write(comment.body, comment.suggestion)}</textarea>
+        <textarea data-enter-sends name="body" class="textarea textarea-bordered w-full" rows="3">{SuggestionMarkdown.write(comment.body, comment.suggestion)}</textarea>
         <div class="flex gap-2">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
           <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
@@ -146,6 +146,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       <form id={"reply-#{@name}"} phx-submit="reply" class="flex flex-col gap-2">
         <input type="hidden" name="thread" value={@thread.id} />
         <textarea
+          data-enter-sends
           name="body"
           class="textarea textarea-bordered w-full"
           rows="2"
@@ -193,6 +194,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     >
       <p class="text-xs opacity-70">New Thread on {describe(@anchor)}</p>
       <textarea
+        data-enter-sends
         name="body"
         class="textarea textarea-bordered w-full"
         rows="3"

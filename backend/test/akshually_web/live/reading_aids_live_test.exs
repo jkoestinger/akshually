@@ -276,9 +276,21 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
       assert has_element?(view, "[data-shortcuts-open]")
 
-      for key <- ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++ ["Ctrl+F or Cmd+F"] do
+      for key <-
+            ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++
+              ["Ctrl+F or Cmd+F", "Shift+Enter or Alt+Enter", "Ctrl+C or Cmd+C"] do
         assert has_element?(view, "#shortcuts kbd", key), "#{key} is not listed"
       end
+    end
+
+    test "Enter sends a Comment: the composer's field is marked for the page's keys",
+         %{conn: conn, session: session} do
+      view = open(conn, session)
+      render_hook(view, "select_line", %{"path" => "notes.txt", "side" => "new", "line" => "1"})
+      render_hook(view, "near", %{"path" => "notes.txt"})
+      render_async(view)
+
+      assert has_element?(view, "#composer textarea[data-enter-sends]")
     end
 
     test "Escape discards a Comment being written, by cancelling its composer",
