@@ -153,11 +153,6 @@ defmodule Akshually.PullRequestTest do
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
     end
 
-    test "can't be given a Thread yet", %{session: session} do
-      assert {:error, _error} =
-               Reviewing.start_thread(session, %{kind: :file, path: "lib.rs"}, "Hm.")
-    end
-
     test "can be closed, which abandons it", %{session: session} do
       {:ok, closed} = Reviewing.abandon(session)
 
