@@ -181,16 +181,20 @@ impl Desktop for AppDesktop {
 
     fn show(&self, activation_token: Option<&str>) {
         let Some(window) = self.handle.get_webview_window("main") else { return };
-        // A launch's token lets the compositor allow the focus; the window is a GTK one.
-        #[cfg(target_os = "linux")]
-        if let (Some(token), Ok(gtk_window)) = (activation_token, window.gtk_window()) {
-            gtk::prelude::GtkWindowExt::set_startup_id(&gtk_window, token);
-        }
-        #[cfg(not(target_os = "linux"))]
-        let _ = activation_token;
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        let token = activation_token.map(str::to_owned);
+        // GTK may only be used on the main thread, which this is not.
+        let _ = self.handle.run_on_main_thread(move || {
+            // A launch's token lets the compositor allow the focus; the window is a GTK one.
+            #[cfg(target_os = "linux")]
+            if let (Some(token), Ok(gtk_window)) = (&token, window.gtk_window()) {
+                gtk::prelude::GtkWindowExt::set_startup_id(&gtk_window, token);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = token;
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        });
     }
 
     fn restart(&self) {
