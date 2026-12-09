@@ -22,7 +22,7 @@ const SHELL_ENV: &str = "AKSHUALLY_SHELL";
 const WEBKIT_MISSING: &str = "the Window needs WebKitGTK 4.1 (webkit2gtk-4.1), which isn't installed: \
     on Debian or Ubuntu run `sudo apt install libwebkit2gtk-4.1-0`, on Fedora `sudo dnf install webkit2gtk4.1`, \
     on Arch `sudo pacman -S webkit2gtk-4.1`, on openSUSE `sudo zypper install libwebkit2gtk-4_1-0`; \
-    `akshually app --headless` needs none of it";
+    `akshually app --headless` needs none of it, but it serves only the CLI and shows no Window";
 
 /// The title of what tells the human the Window can't open.
 const NOTICE_TITLE: &str = "Akshually can't open its Window";
