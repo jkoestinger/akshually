@@ -50,10 +50,45 @@ defmodule Akshually.Reviewing.Anchor do
          {:ok, text} <- side_text(changeset, file, side) do
       lines = String.split(text, ~r/(?<=\n)/, trim: true)
 
-      if first < 1 or first > last or last > length(lines),
-        do: {:error, "#{path} has no #{side} lines #{first}-#{last}"},
-        else: {:ok, lines |> Enum.slice(first - 1, last - first + 1) |> Enum.join()}
+      cond do
+        first < 1 or first > last or last > length(lines) ->
+          {:error, "#{path} has no #{side} lines #{first}-#{last}"}
+
+        not takes_comment_at?(changeset, file, side, first, last) ->
+          {:error,
+           "#{path}: #{side} lines #{first}-#{last} aren't within one hunk of the Pull Request's " <>
+             "diff, the only place the Forge takes line comments; comment on the whole file instead"}
+
+        true ->
+          {:ok, lines |> Enum.slice(first - 1, last - first + 1) |> Enum.join()}
+      end
     end
+  end
+
+  # A Forge takes line comments only within a hunk of its diff (GitHub refuses the rest). Local
+  # work has no such limit, nor has a file whose diff came without hunks.
+  defp takes_comment_at?(%{read: read}, file, side, first, last) when is_function(read, 2) do
+    case for(%{kind: :hunk, text: header} <- file.lines, do: hunk_span(header, side)) do
+      [] ->
+        true
+
+      spans ->
+        Enum.any?(spans, fn {from, count} ->
+          count > 0 and from <= first and last < from + count
+        end)
+    end
+  end
+
+  defp takes_comment_at?(_changeset, _file, _side, _first, _last), do: true
+
+  # `@@ -3,4 +5,6 @@` holds old lines 3-6 and new lines 5-10; a missing count is 1.
+  defp hunk_span(header, side) do
+    # An unmatched group at the end is left out of the match, so a missing count is "".
+    [_, old, old_count, new | rest] =
+      Regex.run(~r/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/, header)
+
+    {from, count} = if side == :old, do: {old, old_count}, else: {new, List.first(rest, "")}
+    {String.to_integer(from), if(count == "", do: 1, else: String.to_integer(count))}
   end
 
   def excerpt_in(_changeset, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}

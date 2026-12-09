@@ -85,6 +85,63 @@ defmodule Akshually.CoReviewTest do
       assert Exception.message(error) =~ "nope.rs isn't changed"
     end
 
+    test "is refused on lines outside the hunks of the Pull Request's diff, saying to take the file" do
+      text = Enum.map_join(1..20, &"line #{&1}\n")
+
+      patch =
+        "@@ -3,3 +3,3 @@\n line 3\n-old\n+line 4\n line 5\n@@ -14,2 +14,2 @@\n line 14\n+line 15\n"
+
+      Fake.put(
+        repo: "acme/web",
+        number: 9,
+        author: "maria",
+        changeset: %Changeset{
+          files: [
+            %FileDiff{path: "login.rs", status: :modified, lines: Changeset.parse_patch(patch)}
+          ],
+          read: fn _side, _path -> text end
+        }
+      )
+
+      url = "https://github.com/acme/web/pull/9"
+
+      anchor = fn first, last ->
+        %{kind: :lines, path: "login.rs", side: :new, start: first, end: last}
+      end
+
+      assert {:error, outside} = Reviewing.agent_draft(url, anchor.(1, 1), "Hm.")
+      assert {:error, across} = Reviewing.agent_draft(url, anchor.(5, 14), "Hm.")
+      assert {:ok, _inside} = Reviewing.agent_draft(url, anchor.(3, 5), "Fine.")
+      assert {:ok, _second} = Reviewing.agent_draft(url, anchor.(14, 15), "Fine.")
+
+      assert Exception.message(outside) =~ "aren't within one hunk"
+      assert Exception.message(outside) =~ "comment on the whole file instead"
+      assert Exception.message(across) =~ "aren't within one hunk"
+    end
+
+    test "takes a line in a one-line hunk, whose header has no counts" do
+      Fake.put(
+        repo: "acme/web",
+        number: 10,
+        author: "maria",
+        changeset: %Changeset{
+          files: [
+            %FileDiff{
+              path: "login.rs",
+              status: :modified,
+              lines: Changeset.parse_patch("@@ -2 +2 @@\n-two\n+three\n")
+            }
+          ],
+          read: fn _side, _path -> "one\nthree\n" end
+        }
+      )
+
+      anchor = %{kind: :lines, path: "login.rs", side: :new, start: 2, end: 2}
+
+      assert {:ok, _thread} =
+               Reviewing.agent_draft("https://github.com/acme/web/pull/10", anchor, "Fine.")
+    end
+
     test "is refused with the Forge's message when the file can't be downloaded" do
       Fake.put(
         repo: "acme/web",
