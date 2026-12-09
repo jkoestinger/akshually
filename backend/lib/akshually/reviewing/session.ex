@@ -86,8 +86,19 @@ defmodule Akshually.Reviewing.Session do
       accept [:repo, :branch, :title, :forge_host, :number, :url]
       argument :head_sha, :string, allow_nil?: false
       argument :base_sha, :string, allow_nil?: false
+      # An agent that opens it, as co-Reviewer, starts in its own Turn: out of the human's way.
+      argument :agent, :atom, constraints: [one_of: [:co_reviewer]]
       change set_attribute(:source, :pull_request)
+      change Changes.StartForAgent
       change Changes.OpenPullRequestReview
+    end
+
+    update :join do
+      description "An agent takes part in the Session in a role. A Session has at most one agent, in one role."
+      require_atomic? false
+      argument :role, :atom, allow_nil?: false, constraints: [one_of: [:co_reviewer]]
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      change Changes.JoinAgent
     end
 
     update :request_again do
@@ -216,6 +227,10 @@ defmodule Akshually.Reviewing.Session do
     attribute :forge_host, :string, public?: true
     attribute :number, :integer, public?: true
     attribute :url, :string, public?: true
+
+    # The agent taking part, and in which role: a co-Reviewer raises Drafts for the human to
+    # keep. Set by `join` and when an agent opens the Session, and by nothing else.
+    attribute :agent, :atom, constraints: [one_of: [:author, :co_reviewer]], public?: true
 
     # Set by `approve`, `abandon` and `publish`, and by nothing else.
     attribute :ending, :atom,

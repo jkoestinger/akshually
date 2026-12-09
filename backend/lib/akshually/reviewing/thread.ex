@@ -94,6 +94,8 @@ defmodule Akshually.Reviewing.Thread do
       argument :anchor, :map, allow_nil?: false
       argument :body, :string, allow_nil?: false, constraints: [allow_empty?: true, trim?: false]
       argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
+      # Who writes the opening Comment: the agent's is a co-Reviewer's Draft for the human to keep.
+      argument :by, :atom, default: :human, constraints: [one_of: [:human, :agent]]
       change Changes.StartThread
     end
   end

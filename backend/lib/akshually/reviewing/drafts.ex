@@ -9,6 +9,11 @@ defmodule Akshually.Reviewing.Drafts do
   @spec draft?(Comment.t()) :: boolean()
   defdelegate draft?(comment), to: Akshually.Reviewing.ThreadRules
 
+  @doc "Whether `comment` is a co-Reviewer's Draft the human hasn't kept yet: proposed, in no Round, not Published."
+  @spec agent_draft?(Comment.t()) :: boolean()
+  def agent_draft?(%Comment{proposed: proposed, round_id: round_id, published_at: published_at}),
+    do: proposed and is_nil(round_id) and is_nil(published_at)
+
   @doc "`:ok`, or why `comment` isn't the human's own Draft to edit or discard."
   @spec check_editable(Comment.t()) :: :ok | {:error, String.t()}
   def check_editable(%Comment{} = comment) do

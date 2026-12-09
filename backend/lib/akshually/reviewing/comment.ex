@@ -21,6 +21,7 @@ defmodule Akshually.Reviewing.Comment do
   sqlite do
     table "comments"
     repo Akshually.Repo
+    migration_defaults proposed: "false"
   end
 
   actions do
@@ -28,7 +29,7 @@ defmodule Akshually.Reviewing.Comment do
 
     create :write do
       description "Writes a Comment as a Draft. Only `Thread.start` calls it."
-      accept [:thread_id, :session_id, :author, :body, :suggestion]
+      accept [:thread_id, :session_id, :author, :body, :suggestion, :proposed]
     end
 
     create :reply do
@@ -91,6 +92,10 @@ defmodule Akshually.Reviewing.Comment do
       constraints: [allow_empty?: true, trim?: false]
 
     attribute :suggestion, :string, public?: true, constraints: [allow_empty?: true, trim?: false]
+
+    # A co-Reviewer's Draft the human has not kept yet. Keeping or editing it makes it the
+    # human's own; the agent's replies are not proposed.
+    attribute :proposed, :boolean, allow_nil?: false, default: false, public?: true
 
     # When a Publish sent it to the Forge; until then, with no Round either, it is a Draft.
     attribute :published_at, :utc_datetime_usec, public?: true

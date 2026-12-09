@@ -187,10 +187,10 @@ defmodule Akshually.Reviewing do
 
   The error says what to check: the URL, the credentials, the network.
   """
-  @spec open_pull_request(String.t()) :: {:ok, Session.t()} | {:error, String.t()}
-  def open_pull_request(url) do
+  @spec open_pull_request(String.t(), keyword()) :: {:ok, Session.t()} | {:error, String.t()}
+  def open_pull_request(url, opts \\ []) do
     with {:ok, {host, place}} <- Forge.locate(url) do
-      case open_on(host, place) do
+      case open_on(host, place, opts[:agent]) do
         {:ok, session} -> {:ok, session}
         {:error, reason} -> {:error, forge_message(reason)}
       end
@@ -198,12 +198,12 @@ defmodule Akshually.Reviewing do
   end
 
   # One call at a time per Pull Request: two at once would both find no Session and open two.
-  defp open_on(host, place) do
+  defp open_on(host, place, agent) do
     lock = {{__MODULE__, :open, String.downcase(host.host), place.number}, self()}
-    :global.trans(lock, fn -> find_or_open(host, place) end, [node()], :infinity)
+    :global.trans(lock, fn -> find_or_open(host, place, agent) end, [node()], :infinity)
   end
 
-  defp find_or_open(host, place) do
+  defp find_or_open(host, place, agent) do
     hostname = String.downcase(host.host)
     found = pull_request_sessions!(hostname, place.number)
 
@@ -222,7 +222,8 @@ defmodule Akshually.Reviewing do
             number: pr.number,
             url: pr.url,
             head_sha: pr.head_sha,
-            base_sha: pr.base_sha
+            base_sha: pr.base_sha,
+            agent: agent
           })
         end
     end
@@ -580,16 +581,49 @@ defmodule Akshually.Reviewing do
   """
   @spec start_thread(Session.t(), Anchor.t(), String.t(), String.t() | nil) ::
           {:ok, Thread.t()} | {:error, Exception.t()}
-  def start_thread(%Session{id: id}, anchor, body, suggestion \\ nil) do
+  def start_thread(%Session{id: id}, anchor, body, suggestion \\ nil),
+    do: start_thread(id, anchor, body, suggestion, :human)
+
+  defp start_thread(session_id, anchor, body, suggestion, by) do
     Thread
     |> Ash.Changeset.for_create(:start, %{
-      session_id: id,
+      session_id: session_id,
       anchor: anchor,
       body: body,
-      suggestion: suggestion
+      suggestion: suggestion,
+      by: by
     })
     |> Ash.create()
   end
+
+  @doc """
+  The agent, as co-Reviewer of the Pull Request at `url`, adds a Draft at `anchor` for the
+  human to keep, edit, discard or question; `suggestion` is code proposed for new-side lines.
+  Opens the Pull Request's Session if it isn't open, in the agent's Turn, and takes the human's
+  Turn from nobody. Errors when the Anchor isn't in the Changeset, the Comment is empty or
+  takes no suggestion there, or the Session has ended. Blocks on the Forge.
+  """
+  @spec agent_draft(String.t(), Anchor.t(), String.t(), String.t() | nil) ::
+          {:ok, Thread.t()} | {:error, String.t() | Exception.t()}
+  def agent_draft(url, anchor, body, suggestion \\ nil) do
+    with {:ok, session} <- open_pull_request(url, agent: :co_reviewer),
+         {:ok, session} <- join(session, :co_reviewer) do
+      start_thread(session.id, anchor, body, suggestion, :agent)
+    end
+  end
+
+  @doc """
+  The agent joins `session` in `role`. Errors when the Session has ended or another agent is in it
+  in another role.
+  """
+  @spec join(Session.t(), :co_reviewer) :: {:ok, Session.t()} | {:error, Exception.t()}
+  def join(%Session{id: id}, role) do
+    Session |> Ash.get!(id) |> Ash.Changeset.for_update(:join, %{role: role}) |> Ash.update()
+  end
+
+  @doc "Whether `comment` is a co-Reviewer's Draft the human hasn't kept, edited or discarded yet."
+  @spec agent_draft?(Comment.t()) :: boolean()
+  defdelegate agent_draft?(comment), to: Drafts
 
   @doc """
   The human writes a reply Draft in `remote`, a Thread already on the Pull Request's Forge.

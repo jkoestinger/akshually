@@ -53,10 +53,13 @@ defmodule Akshually.Reviewing.Changes.StartThread do
   end
 
   defp write_comment(changeset, thread) do
+    by = changeset.arguments.by
+
     params = %{
       thread_id: thread.id,
       session_id: thread.session_id,
-      author: :human,
+      author: by,
+      proposed: by == :agent,
       body: changeset.arguments.body,
       suggestion: changeset.arguments[:suggestion]
     }
