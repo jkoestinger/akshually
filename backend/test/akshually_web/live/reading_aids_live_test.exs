@@ -24,6 +24,14 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
     view
   end
 
+  # A page opened once a Round was handed over starts on the changes since it: this shows all.
+  defp open_all(conn, session) do
+    view = open(conn, session)
+    view |> element("button", "Everything") |> render_click()
+    render_async(view)
+    view
+  end
+
   defp file(path), do: ~s([data-file="#{path}"])
   defp folded?(view, path), do: has_element?(view, file(path) <> ~s([data-folded="true"]))
   defp tick(view, path), do: view |> element(~s([data-viewed-toggle="#{path}"])) |> render_click()
@@ -213,7 +221,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "next goes through the unresolved Threads in the order of the diff, and wraps",
          %{conn: conn, session: session, threads: t} do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       # the diff's order: Cargo.lock, README.md, notes.txt
       # each visit lands the Thread at the top of the view, where the next one starts from
@@ -230,7 +238,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       session: session,
       threads: t
     } do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       Enum.reduce([t.notes, t.readme, t.lock, t.notes], nil, fn thread, from ->
         visit(view, "previous", from)
@@ -242,7 +250,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "starts from the first Thread in view when the human scrolled",
          %{conn: conn, session: session, threads: t} do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       visit(view, "next", dom_id(t.readme))
       id = dom_id(t.readme)
@@ -255,7 +263,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "skips a Resolved Thread", %{conn: conn, session: session, threads: t} do
       {:ok, _} = Reviewing.resolve_thread(t.lock)
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       visit(view, "next")
       id = dom_id(t.readme)
@@ -264,7 +272,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "unfolds the file the Thread is in, and leaves its viewed tick",
          %{conn: conn, session: session, threads: t} do
-      view = open(conn, session)
+      view = open_all(conn, session)
       tick(view, "Cargo.lock")
       assert folded?(view, "Cargo.lock")
 
@@ -278,7 +286,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "does nothing when no Thread is unresolved", %{conn: conn, session: session, threads: t} do
       for thread <- Map.values(t), do: {:ok, _} = Reviewing.resolve_thread(thread)
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       visit(view, "next")
 
@@ -286,7 +294,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
     end
 
     test "has buttons for it in the header", %{conn: conn, session: session} do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       assert has_element?(view, ~s([data-visit="next"]))
       assert has_element?(view, ~s([data-visit="previous"]))

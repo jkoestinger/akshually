@@ -33,6 +33,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
      |> assign_new(:folded, fn -> nil end)
      |> assign_new(:viewed?, fn -> false end)
      |> assign_new(:generation, fn -> nil end)
+     |> assign_new(:view, fn -> :full end)
      |> assign(assigns)
      |> start_folded()}
   end
@@ -156,7 +157,12 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           class="viewer overflow-x-auto text-sm font-mono"
         >
           <%= for line <- marked(@coloured.lines, @marks) do %>
-            <.diff_line line={line} path={@file.path} open?={@open?} composer={@composer} />
+            <.diff_line
+              line={line}
+              path={@file.path}
+              open?={hits(@open?, @view)}
+              composer={@composer}
+            />
             <.annotations
               threads={after_numbers(@threads, line.old, line.new)}
               composer={@composer}
@@ -171,7 +177,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         >
           <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
             <div data-row class="viewer-row">
-              <.row row={row} path={@file.path} open?={@open?} composer={@composer} />
+              <.row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />
             </div>
             <.annotations
               threads={after_numbers(@threads, row_old(row), row_new(row))}
@@ -272,7 +278,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   # hunk header or note across both.
   attr :row, :any, required: true
   attr :path, :string, required: true
-  attr :open?, :boolean, required: true
+  attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
   defp row(%{row: {:full, line}} = assigns) do
@@ -295,7 +301,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :line, :map, default: nil
   attr :side, :string, required: true
   attr :path, :string, required: true
-  attr :open?, :boolean, required: true
+  attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
   defp cell(%{line: nil} = assigns) do
@@ -316,7 +322,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-gutter={cell_gutter(@line, @side)}
       data-search={@line.mark}
       class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
-    ><.hit :if={@open? and @number} path={@path} side={@side} number={@number} />{Phoenix.HTML.raw(
+    ><.hit :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} />{Phoenix.HTML.raw(
       @line.html
     )}</span>
     """
@@ -334,7 +340,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   # The buttons over the two numbers start a Thread on that side of the line.
   attr :line, :map, required: true
   attr :path, :string, required: true
-  attr :open?, :boolean, required: true
+  attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
   defp diff_line(assigns) do
@@ -349,8 +355,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-gutter={gutter(@line)}
       data-search={@line.mark}
       class={["viewer-line", @selected? && "viewer-line-selected"]}
-    ><.hit :if={@open? and @line.old} path={@path} side="old" number={@line.old} /><.hit
-      :if={@open? and @line.new}
+    ><.hit :if={hit?(@open?, "old") and @line.old} path={@path} side="old" number={@line.old} /><.hit
+      :if={hit?(@open?, "new") and @line.new}
       path={@path}
       side="new"
       number={@line.new}
@@ -378,6 +384,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     ></button>
     """
   end
+
+  # Where a line can be clicked to start a Thread: both sides, or in the changes since the
+  # last Round only the new one, since an old line there is the Round's code, which a Thread
+  # can't be anchored on.
+  defp hits(false, _view), do: false
+  defp hits(true, :since_last_round), do: :new_only
+  defp hits(true, _view), do: true
+
+  defp hit?(open, "new"), do: open != false
+  defp hit?(open, "old"), do: open == true
 
   # The side a line is on, for the Threads that start on it: a removed line is on the old side,
   # a context or added one on the new.

@@ -300,6 +300,47 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       refute has_element?(view, "#composer")
     end
 
+    test "are what a page opened in a later Round starts on", %{
+      conn: conn,
+      session: session
+    } do
+      agent_asks_again(session)
+      {:ok, _} = Reviewing.give_turn_to_human(Reviewing.get_session!(session.id))
+
+      {:ok, fresh, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(fresh)
+
+      assert has_element?(fresh, ~s(button[aria-pressed="true"]), "Since last Round")
+      assert has_element?(fresh, ~s([data-file="other.rs"]))
+      refute has_element?(fresh, ~s([data-file="lib.rs"]))
+    end
+
+    test "start over from the Round just handed over, not stay on the one before", %{
+      session: session,
+      view: view
+    } do
+      agent_asks_again(session)
+      {:ok, _} = Reviewing.give_turn_to_human(Reviewing.get_session!(session.id))
+      show(view)
+      assert has_element?(view, ~s([data-file="other.rs"]))
+
+      view |> element(~s(button[data-anchor="other.rs:new:1"])) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "And this?"})
+      view |> element("button", "Hand over") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, ~s([data-file="other.rs"]))
+      assert render(view) =~ "There are no changes to review"
+    end
+
+    test "have no button to start a Thread on an old line", %{session: session, view: view} do
+      agent_asks_again(session)
+      show(view)
+
+      refute has_element?(view, ~s(button[data-hit="old"]))
+      assert has_element?(view, ~s(button[data-hit="new"]))
+    end
+
     test "can be toggled off to show the full Changeset", %{session: session, view: view} do
       agent_asks_again(session)
       show(view)

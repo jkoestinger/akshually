@@ -257,6 +257,27 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   def rewound(socket), do: socket
 
+  @doc """
+  A page opened once a Round was handed over starts on the changes since it, as the Rust app
+  did, and the changes since the last Round are the ones since the Round just handed over
+  after the human hands over another.
+  """
+  @spec start_view(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def start_view(%{assigns: %{since_available: true}} = socket),
+    do: assign(socket, :view, :since_last_round)
+
+  def start_view(socket), do: socket
+
+  @doc "The human handed over a Round: the changes shown, if since the last Round, are redrawn."
+  @spec handed_over(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def handed_over(%{assigns: %{view: :since_last_round}} = socket) do
+    socket
+    |> assign(:session, Reviewing.get_session!(socket.assigns.session.id))
+    |> redraw()
+  end
+
+  def handed_over(socket), do: socket
+
   @doc "The human chose which changes to see."
   @spec show(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def show(socket, "since_last_round") when socket.assigns.since_available,

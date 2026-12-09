@@ -48,6 +48,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(composer: nil, editing: nil, replying: nil, publishing: false, confirming: nil)
          |> Reloading.init()
          |> load(session)
+         |> Reloading.start_view()
          |> Reloading.load_changeset()
          |> assign_async(:remote_threads, fn -> load_remote_threads(session) end)}
 
@@ -249,8 +250,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_event("hand_over_round", _params, socket) do
     case Reviewing.hand_over_round(socket.assigns.session, Reloading.shown_tree(socket)) do
-      {:ok, _round} -> {:noreply, assign(socket, composer: nil, editing: nil)}
-      {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
+      {:ok, _round} ->
+        {:noreply, socket |> assign(composer: nil, editing: nil) |> Reloading.handed_over()}
+
+      {:error, error} ->
+        {:noreply, put_flash(socket, :error, message(error))}
     end
   end
 
@@ -761,6 +765,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             file={file}
             layout={@diff_layout}
             generation={@generation}
+            view={@view}
             threads={file_threads(assigns, file.path)}
             composer={composer_in(@composer, file.path)}
             editing={editing_in(@editing, file_threads(assigns, file.path))}
