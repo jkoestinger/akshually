@@ -102,14 +102,16 @@ defmodule Akshually.Reviewing.Publish do
     end
   end
 
-  defp publishable(%Session{source: :local}),
-    do: {:error, "only a Pull Request is published: local work ends with a Verdict"}
+  # The Session's own `publish` action decides, and words why not: asked before the Forge is,
+  # with placeholders for what only the Forge's answer can fill in.
+  defp publishable(session) do
+    changeset = Ash.Changeset.for_update(session, :publish, %{verdict: :approve, url: "-"})
 
-  defp publishable(%Session{ending: :published}),
-    do: {:error, "this Pull Request is Published already: it takes no more Drafts or Publish"}
-
-  defp publishable(%Session{ending: nil}), do: :ok
-  defp publishable(%Session{}), do: {:error, "this Session has ended"}
+    case changeset.errors do
+      [] -> :ok
+      [first | _] -> {:error, first.message}
+    end
+  end
 
   defp offered?(offered, verdict) do
     if verdict in offered,

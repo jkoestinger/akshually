@@ -185,10 +185,16 @@ defmodule Akshually.Reviewing.Session do
       argument :verdict, :atom, allow_nil?: false
       argument :url, :string, allow_nil?: false
       argument :comment_ids, {:array, :uuid}, allow_nil?: false, default: []
-      validate attribute_equals(:ending, nil), message: "this Session has ended"
 
       validate attribute_equals(:source, :pull_request),
-        message: "only a Pull Request is Published"
+        message: "only a Pull Request is published: local work ends with a Verdict"
+
+      validate attribute_does_not_equal(:ending, :published),
+        message: "this Pull Request is Published already: it takes no more Drafts or Publish"
+
+      validate attribute_equals(:ending, nil),
+        where: attribute_does_not_equal(:ending, :published),
+        message: "this Session has ended"
 
       change set_attribute(:ending, :published)
       change Changes.PublishReview
