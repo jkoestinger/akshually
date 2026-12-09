@@ -109,6 +109,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
   attr :shown, :string, default: nil
   slot :inner_block, required: true
 
+  @spec window(map()) :: Phoenix.LiveView.Rendered.t()
   def window(assigns) do
     ~H"""
     <div class={["drawer", !@collapsed && "drawer-open"]}>

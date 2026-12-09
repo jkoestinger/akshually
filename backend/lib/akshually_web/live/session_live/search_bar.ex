@@ -11,6 +11,8 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
 
   attr :search, :map, default: nil, doc: "the search state, nil while the field is closed"
 
+  @doc "The search field, with its count and the buttons to step through the matches."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     ~H"""
     <div id="search-keys" phx-hook=".SearchKeys"></div>

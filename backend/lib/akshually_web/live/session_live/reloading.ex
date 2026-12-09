@@ -338,6 +338,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   attr :pull_request_state, :atom, default: :open
 
   @doc "The banner offering a reload, and the choice of which changes to see."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     ~H"""
     <div

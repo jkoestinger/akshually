@@ -41,6 +41,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   and Reply, Resolve and Reopen where the Session takes them.
   """
   # One already on the Forge is drawn by `RemoteThreadComponents`.
+  @spec thread(map()) :: Phoenix.LiveView.Rendered.t()
   def thread(%{thread: %Akshually.Forge.RemoteThread{}} = assigns),
     do: AkshuallyWeb.RemoteThreadComponents.remote_thread(assigns)
 
@@ -190,6 +191,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :anchor, :map, required: true
 
   @doc "The form a human writes a new Thread's first Comment in."
+  @spec composer(map()) :: Phoenix.LiveView.Rendered.t()
   def composer(assigns) do
     ~H"""
     <form

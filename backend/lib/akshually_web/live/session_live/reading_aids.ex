@@ -100,6 +100,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
   ]
 
   @doc "The header's row of aids."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     assigns = assign(assigns, totals: totals(assigns.changeset), shortcuts: @shortcuts)
 

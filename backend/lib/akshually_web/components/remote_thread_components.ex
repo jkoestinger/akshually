@@ -17,6 +17,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
   attr :open?, :boolean, default: true, doc: "whether the Session is still open"
 
   @doc "A Thread of the Forge, with its Comments."
+  @spec remote_thread(map()) :: Phoenix.LiveView.Rendered.t()
   def remote_thread(assigns) do
     ~H"""
     <article

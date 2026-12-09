@@ -49,7 +49,11 @@ defmodule AkshuallyWeb.UpdateNotice do
         assign(socket, :update_error, nil)
 
       {:error, :no_shell} ->
-        assign(socket, :update_error, "there is no app shell here to do that; start akshually from its app and try again")
+        assign(
+          socket,
+          :update_error,
+          "there is no app shell here to do that; start akshually from its app and try again"
+        )
 
       {:error, :nothing_to_install} ->
         assign(socket, :update_error, nil)
@@ -60,6 +64,7 @@ defmodule AkshuallyWeb.UpdateNotice do
   attr :notice, :map, default: nil
   attr :error, :string, default: nil
 
+  @spec notice(map()) :: Phoenix.LiveView.Rendered.t()
   def notice(assigns) do
     ~H"""
     <div :if={@notice} id="update-notice" role="status" class="alert alert-info m-2">
