@@ -390,12 +390,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
        |> Reloading.changed(by)
        |> reload_remote_threads()}
 
+  def handle_info(%Phoenix.Socket.Broadcast{event: "pull_request", payload: status}, socket),
+    do: {:noreply, Reloading.forge_watched(socket, status)}
+
   def handle_info({PublishDialog, :closed}, socket),
     do: {:noreply, assign(socket, :publishing, false)}
 
   def handle_info(:tick_disk, socket), do: {:noreply, Reloading.tick(socket)}
   def handle_info(:check_disk, socket), do: {:noreply, Reloading.check(socket)}
-  def handle_info(:tick_forge, socket), do: {:noreply, Reloading.tick_forge(socket)}
   def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do

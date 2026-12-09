@@ -8,6 +8,8 @@ config :akshually,
   state_dir: test_state_dir,
   config_file: Path.join(test_state_dir, "no-config.toml"),
   serve_socket: false,
+  # Tests that need the watch of the open Pull Requests start their own.
+  watch_pull_requests: false,
   # Never a real Forge: the fake, which tests program (test/support/fake_forge.ex).
   forges: %{github: Akshually.Forge.Fake, gitlab: Akshually.Forge.Fake},
   # No test reads the human's own `gh`, environment or config for a token.
@@ -49,5 +51,3 @@ config :phoenix,
 
 # The Window's disk check runs when a test asks for it (`send(view.pid, :check_disk)`).
 config :akshually, disk_check_ms: 600_000
-# The same for the Window polling a Pull Request's Forge (`send(view.pid, :check_forge)`).
-config :akshually, forge_poll_ms: 600_000

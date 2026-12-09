@@ -84,6 +84,23 @@ defmodule AkshuallyWeb.PullRequestPushLiveTest do
       refute code(view) =~ "fnpushed(){}"
     end
 
+    test "that the backend saw is offered to a Window that opens later, and to one open",
+         %{conn: conn, place: place, session: session, view: view} do
+      start_supervised!(Akshually.PullRequestWatch)
+      Fake.push(place, head_sha: "head2")
+
+      Akshually.PullRequestWatch.check(session.id)
+
+      Akshually.Poll.until("the push seen", fn ->
+        Akshually.PullRequestWatch.status(session.id).pushed?
+      end)
+
+      {:ok, later, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      assert has_element?(later, "[data-reload-offer]", "pushed")
+      assert render(view) =~ "data-reload-offer"
+    end
+
     test "is not offered when nothing was pushed, and costs no more than a conditional request",
          %{view: view} do
       poll(view)

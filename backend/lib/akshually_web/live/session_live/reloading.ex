@@ -19,6 +19,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   import Phoenix.LiveView
 
+  alias Akshually.PullRequestWatch
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.Searching
@@ -33,7 +34,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
       view: :full,
       since_available: false,
       forge_etag: nil,
-      forge_timer: false,
+      forge_seen: false,
       pull_request_state: :open
     )
   end
@@ -50,32 +51,30 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     socket
     |> assign(since_available: Reviewing.last_round_tree(session) != nil)
     |> assign(:offered, socket.assigns.offered and (checking?(session) or watching?(session)))
-    |> start_forge_timer()
+    |> take_forge_status()
   end
 
-  # The Forge is polled for as long as the Window shows a Pull Request that is open, and for
-  # nothing else: the timer starts once, when the Window connects.
-  defp start_forge_timer(%{assigns: %{forge_timer: false, session: session}} = socket) do
+  # The backend watches every open Pull Request (`Akshually.PullRequestWatch`) and says what
+  # it finds on the Session's topic; the page starts from what it found so far.
+  defp take_forge_status(%{assigns: %{forge_seen: false, session: session}} = socket) do
     if connected?(socket) and watching?(session) do
-      schedule_forge()
-      assign(socket, :forge_timer, true)
+      socket |> forge_watched(PullRequestWatch.status(session.id)) |> assign(:forge_seen, true)
     else
       socket
     end
   end
 
-  defp start_forge_timer(socket), do: socket
+  defp take_forge_status(socket), do: socket
 
-  @doc "The forge timer ran: ask the Forge, and again later while the Pull Request is open."
-  @spec tick_forge(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def tick_forge(socket) do
-    if watching?(socket.assigns.session), do: schedule_forge()
-    check_forge(socket)
-  end
+  @doc "The backend's watch of the Pull Request found something: a push is offered, a merge or close said."
+  @spec forge_watched(Phoenix.LiveView.Socket.t(), PullRequestWatch.status()) ::
+          Phoenix.LiveView.Socket.t()
+  def forge_watched(socket, %{pushed?: pushed?, state: state}),
+    do: assign(socket, offered: socket.assigns.offered or pushed?, pull_request_state: state)
 
   @doc """
-  Asks the Forge, off the page's process, whether the Pull Request was pushed to, merged or
-  closed. Nothing is asked of a Window that isn't on an open Pull Request.
+  Asks the Forge now, off the page's process, whether the Pull Request was pushed to, merged
+  or closed. Nothing is asked of a Window that isn't on an open Pull Request.
   """
   @spec check_forge(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def check_forge(socket) do
@@ -239,14 +238,6 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   defp reload_session(session), do: Reviewing.reanchor(session, :human)
 
   defp watching?(session), do: session.source == :pull_request and session.ending == nil
-
-  defp schedule_forge do
-    Process.send_after(
-      self(),
-      :tick_forge,
-      Application.get_env(:akshually, :forge_poll_ms, 60_000)
-    )
-  end
 
   defp schedule do
     Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))

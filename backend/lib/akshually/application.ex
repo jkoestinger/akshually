@@ -40,6 +40,7 @@ defmodule Akshually.Application do
       ] ++
         socket_children() ++
         stdin_children() ++
+        watch_children() ++
         [
           Akshually.Shell,
           Akshually.Updates,
@@ -57,6 +58,14 @@ defmodule Akshually.Application do
   defp socket_children do
     if Application.get_env(:akshually, :serve_socket, true),
       do: [{Akshually.Socket, runtime_dir: Akshually.RuntimeDir.path()}],
+      else: []
+  end
+
+  # Every open Pull Request is looked at on its Forge, whichever one the Window shows. Tests
+  # start their own, so a Pull Request they open is not asked about behind their back.
+  defp watch_children do
+    if Application.get_env(:akshually, :watch_pull_requests, true),
+      do: [Akshually.PullRequestWatch],
       else: []
   end
 
