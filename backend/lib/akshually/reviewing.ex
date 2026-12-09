@@ -187,6 +187,19 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The tree of the work on disk now, to tell whether a Changeset read earlier (its `tree`) is
+  still what the work is: much cheaper than reading the Changeset again. `{:ok, nil}` for a
+  Session reviewing a commit range, which the disk doesn't change.
+  """
+  @spec work_tree(Session.t()) :: {:ok, String.t() | nil} | {:error, String.t()}
+  def work_tree(%Session{repo: repo} = session) do
+    case reviews(session) do
+      [%{range: range} | _] when not is_nil(range) -> {:ok, nil}
+      _branch -> Changeset.snapshot(repo)
+    end
+  end
+
   # --- Pull Requests ---
 
   @doc """

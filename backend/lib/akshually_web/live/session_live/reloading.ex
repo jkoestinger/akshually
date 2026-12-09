@@ -193,7 +193,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     %{session: session, changeset: changeset} = socket.assigns
 
     if checking?(session) and changeset.ok? do
-      start_async(socket, :check_disk, fn -> Reviewing.changeset(session) end)
+      start_async(socket, :check_disk, fn -> Reviewing.work_tree(session) end)
     else
       socket
     end
@@ -201,11 +201,11 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   @doc "What the disk check found: offers a reload when the work is not what is shown."
   @spec checked(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
-  def checked(socket, {:ok, {:ok, fresh}}) do
+  def checked(socket, {:ok, {:ok, tree}}) when is_binary(tree) do
     %{session: session, changeset: changeset} = socket.assigns
 
     offered =
-      checking?(session) and changeset.ok? and fresh.tree != changeset.result.tree
+      checking?(session) and changeset.ok? and tree != changeset.result.tree
 
     assign(socket, :offered, offered)
   end
