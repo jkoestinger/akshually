@@ -10,10 +10,25 @@ defmodule Akshually.E2E do
   @doc "The `akshually` binary: `AKSHUALLY_BIN`, else a debug build of this checkout's."
   @spec binary!() :: Path.t()
   def binary! do
-    case System.get_env("AKSHUALLY_BIN") do
-      nil -> build_binary!()
-      path -> (File.regular?(path) && path) || raise "AKSHUALLY_BIN=#{path} is not a file"
-    end
+    once(:binary, fn ->
+      case System.get_env("AKSHUALLY_BIN") do
+        nil -> build_binary!()
+        path -> (File.regular?(path) && path) || raise "AKSHUALLY_BIN=#{path} is not a file"
+      end
+    end)
+  end
+
+  # Resolved once per run: every `cli/3` call asks for the binary, and a build each time waits
+  # on cargo's lock. The first caller builds and tests running in parallel wait for it.
+  defp once(key, resolve) do
+    key = {__MODULE__, key}
+
+    :global.trans({key, self()}, fn ->
+      case :persistent_term.get(key, nil) do
+        nil -> tap(resolve.(), &:persistent_term.put(key, &1))
+        resolved -> resolved
+      end
+    end)
   end
 
   defp build_binary! do
@@ -37,14 +52,16 @@ defmodule Akshually.E2E do
   @doc "The backend's release directory: `AKSHUALLY_RELEASE`, else a `mix release` of this checkout's."
   @spec release!() :: Path.t()
   def release! do
-    case System.get_env("AKSHUALLY_RELEASE") do
-      nil ->
-        build_release!()
+    once(:release, fn ->
+      case System.get_env("AKSHUALLY_RELEASE") do
+        nil ->
+          build_release!()
 
-      dir ->
-        (File.regular?(Path.join(dir, "bin/akshually")) && dir) ||
-          raise "AKSHUALLY_RELEASE=#{dir} has no bin/akshually"
-    end
+        dir ->
+          (File.regular?(Path.join(dir, "bin/akshually")) && dir) ||
+            raise "AKSHUALLY_RELEASE=#{dir} has no bin/akshually"
+      end
+    end)
   end
 
   defp build_release! do

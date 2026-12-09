@@ -26,12 +26,8 @@ defmodule Akshually.MockForgeServer do
       Bandit.start_link(plug: {__MODULE__, agent}, port: 0, ip: :loopback, startup_log: false)
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
-    ExUnit.Callbacks.on_exit(fn -> stop(server, agent) end)
+    # Both are linked to the test, which ends them.
     %{url: "http://127.0.0.1:#{port}", agent: agent}
-  end
-
-  defp stop(server, agent) do
-    for pid <- [server, agent], Process.alive?(pid), do: Process.exit(pid, :normal)
   end
 
   @doc "Answers `method` `path` with `answer` from now on."
