@@ -66,6 +66,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # Closing a Session whose agent is its Author abandons it; the agent is told to stop.
+  def handle_event("close", _params, socket) do
+    case Reviewing.abandon(socket.assigns.session) do
+      {:ok, session} ->
+        {:noreply, assign(socket, :session, session)}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "can't close: this Session has ended")}
+    end
+  end
+
   # The human chose a Diff layout: it is kept for the whole Window and every page follows it.
   def handle_event("layout", %{"layout" => layout}, socket)
       when layout in ~w(stacked side_by_side) do
@@ -225,6 +236,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <span data-turn={@session.turn} class="badge badge-outline">
             {if @session.turn == :human, do: "Your Turn", else: "Agent's Turn"}
           </span>
+          <button class="btn" phx-click="close">Close</button>
           <button
             :if={@session.turn == :human and drafts(@threads) != []}
             class="btn btn-secondary"
@@ -238,6 +250,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </div>
         <span :if={Reviewing.outcome(@session) == :approved} class="badge badge-success badge-lg">
           Approved
+        </span>
+        <span :if={Reviewing.outcome(@session) == :abandoned} class="badge badge-warning badge-lg">
+          Abandoned
         </span>
       </div>
 

@@ -153,6 +153,17 @@ defmodule AkshuallyWeb.SessionLiveTest do
       refute has_element?(view, "button", "Approve")
     end
 
+    test "Close abandons the Session, telling the agent to stop", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Close") |> render_click()
+
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :abandoned
+      assert render(view) =~ "Abandoned"
+      refute has_element?(view, "button", "Approve")
+      refute has_element?(view, "button", "Close")
+    end
+
     test "shows an approval given elsewhere without a reload", %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       assert has_element?(view, "button", "Approve")

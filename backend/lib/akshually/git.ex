@@ -80,6 +80,31 @@ defmodule Akshually.Git do
          do: {:ok, String.trim(out)}
   end
 
+  @doc "The commit where `a` and `b` forked."
+  @spec merge_base(Path.t(), String.t(), String.t()) :: result()
+  def merge_base(repo, a, b) do
+    with {:ok, out} <- run(repo, ["merge-base", "--end-of-options", a, b]),
+         do: {:ok, String.trim(out)}
+  end
+
+  @doc """
+  The id `rev` names, which must exist. A `rev` that looks like an option is a revision
+  that doesn't exist, not an option for git.
+  """
+  @spec rev_parse(Path.t(), String.t()) :: result()
+  def rev_parse(repo, rev) do
+    with {:ok, out} <- run(repo, ["rev-parse", "--verify", "--end-of-options", rev]),
+         do: {:ok, String.trim(out)}
+  end
+
+  @doc "The untracked files that aren't ignored, relative to the repository's root."
+  @spec untracked(Path.t()) :: {:ok, [String.t()]} | {:error, String.t()}
+  def untracked(repo) do
+    with {:ok, out} <-
+           run(repo, ["ls-files", "--others", "--exclude-standard", "-z", "--full-name", ":/"]),
+         do: {:ok, String.split(out, <<0>>, trim: true)}
+  end
+
   @doc "The commit HEAD points at."
   @spec head(Path.t()) :: result()
   def head(repo) do

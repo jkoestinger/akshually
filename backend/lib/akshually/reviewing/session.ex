@@ -4,7 +4,9 @@ defmodule Akshually.Reviewing.Session do
   Review of the local work on one branch of a repository.
 
   Its Turn is whose move it waits on, and changes only through `hand_over_round` and
-  `give_turn_to_human`. Its Ending is how it ended, and only `approve` sets it. An ended Session stays the
+  `give_turn_to_human`. Its Ending is how it ended, and only `approve` and `abandon` set it.
+  Every Session so far is the review of an agent that is its Author, so closing one is
+  abandoning it; a co-Reviewer's Session will end as Closed instead. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
   printing it is told the outcome by the next `review` call.
   """
@@ -55,7 +57,20 @@ defmodule Akshually.Reviewing.Session do
     create :open do
       description "Opens the Session for the local work on `branch` of `repo`, with its one Review."
       accept [:repo, :branch]
+      argument :base_ref, :string
+      argument :range, :string
+      argument :untracked, :boolean
       change Changes.OpenReview
+    end
+
+    update :request_again do
+      description "The agent's `review` call attaches to the open Session, with its own options."
+      require_atomic? false
+      argument :base_ref, :string
+      argument :range, :string
+      argument :untracked, :boolean
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      change Changes.SetReviewOptions
     end
 
     update :approve do
@@ -95,6 +110,13 @@ defmodule Akshually.Reviewing.Session do
       change set_attribute(:turn, :human)
     end
 
+    update :abandon do
+      description "The human closes the Session without a Verdict while the agent is its Author: it ends as Abandoned, and the agent is told to stop."
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      change set_attribute(:ending, :abandoned)
+    end
+
     update :acknowledge do
       description "The agent got the outcome: the next `review` call opens a new Session."
       require_atomic? false
@@ -104,6 +126,7 @@ defmodule Akshually.Reviewing.Session do
         message: "this Session's outcome was acknowledged already"
 
       change set_attribute(:acknowledged_at, &DateTime.utc_now/0)
+      change Changes.DiscardSessionBase
     end
   end
 
@@ -123,8 +146,9 @@ defmodule Akshually.Reviewing.Session do
     attribute :repo, :string, allow_nil?: false, public?: true
     attribute :branch, :string, allow_nil?: false, public?: true
 
-    # Set by `approve` and by nothing else.
-    attribute :ending, :atom, constraints: [one_of: [:approved]], public?: true
+    # Set by `approve` and `abandon`, and by nothing else.
+    attribute :ending, :atom, constraints: [one_of: [:approved, :abandoned]], public?: true
+
     # Whose move the Session waits on. Set by `hand_over_round` and `give_turn_to_human`.
     attribute :turn, :atom,
       allow_nil?: false,
