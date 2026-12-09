@@ -4,9 +4,9 @@
 
 A desktop code review app that keeps a human in the loop.
 
-An agent can launch it on a diff and wait while you add comments, one round at a time, until you approve. It also reviews pull/merge requests on GitHub and GitLab: see [Reviewing a Pull Request](#reviewing-a-pull-request).
+An agent can launch it on its changes and wait while you add comments, one Round at a time, until you approve. It also reviews Pull Requests on GitHub and GitLab (merge requests there): see [Reviewing a Pull Request](#reviewing-a-pull-request).
 
-> Status: early development. Since 0.1.0 the app is a rewrite on Phoenix LiveView in a Tauri window. It has no Inbox and no Stacks yet: it doesn't list the Pull Requests waiting for you, and it reviews stacked Pull Requests one at a time.
+> Status: early development. Since 0.1.0 the app is a rewrite on Phoenix LiveView in a Tauri window. It has no Inbox and no Stacks yet: it doesn't list the Pull Requests waiting for you, and it reviews the Pull Requests of a Stack one at a time.
 
 ## Install
 
@@ -22,7 +22,8 @@ It installs the latest stable release from [GitHub Releases](https://github.com/
 
 There's one binary: it is both the `akshually` CLI that agents call and the Akshually app. Run it with no arguments to open the app. The script puts it here:
 
-- **Linux**: `~/.local/bin/akshually`, and under your data home (`$XDG_DATA_HOME`, `~/.local/share` by default) the `applications/akshually.desktop` launcher entry and the icon in `icons/hicolor/`.- **macOS**: `~/Applications/Akshually.app` (an `akshually.app` left by an older install is removed), and a `~/.local/bin/akshually` symlink to the binary inside it, so the CLI and the app stay one binary.
+- **Linux**: `~/.local/bin/akshually`, and under your data home (`$XDG_DATA_HOME`, `~/.local/share` by default) the `applications/akshually.desktop` launcher entry and the icon in `icons/hicolor/`.
+- **macOS**: `~/Applications/Akshually.app` (an `akshually.app` left by an older install is removed), and a `~/.local/bin/akshually` symlink to the binary inside it, so the CLI and the app stay one binary.
 
 `~/.local/bin` must be on your `PATH`, both for agents and for the Linux launcher entry, which runs `akshually`. The script prints the line to add when it isn't; it doesn't edit your shell's startup files.
 
@@ -85,7 +86,7 @@ There is no Inbox yet, so a Pull Request is opened by its URL, from a terminal o
 akshually review --pr https://github.com/acme/web/pull/7
 ```
 
-It opens the Pull Request's Session in the app and waits until you publish your review or close the Session. An agent that runs it is your co-Reviewer: it can first add Drafts for you to keep, edit or discard (`akshually draft --pr <url> …`). A stack of Pull Requests is reviewed one Pull Request at a time, each by its own URL.
+It opens the Pull Request's Session in the app and waits until you Publish your Review or close the Session. An agent that runs it is your co-Reviewer: it can first add Drafts for you to keep, edit, discard or question (`akshually draft --pr <url> …`), and the call also returns when you hand it your questions. A Stack is reviewed one Pull Request at a time, each by its own URL.
 
 ## Updating
 
