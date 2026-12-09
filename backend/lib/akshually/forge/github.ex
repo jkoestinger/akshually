@@ -20,9 +20,7 @@ defmodule Akshually.Forge.GitHub do
   # GitHub's maximum page size.
   @page 100
 
-  # How many requests for file contents may a Window ask at once: none here, a file is read
-  # when it comes near the viewport. The most of a file read for its contents is GitHub's own
-  # limit for raw contents.
+  # The most bytes of a file read for its contents: GitHub's own limit for raw contents.
   @max_file 100 * 1024 * 1024
 
   # The REST API version every request asks for.
@@ -132,7 +130,7 @@ defmodule Akshually.Forge.GitHub do
     read = fn side, path ->
       case paths[path][side] do
         nil -> ""
-        file -> read_file!(ctx, pr, file, revisions[side])
+        file -> read_file(ctx, pr, file, revisions[side])
       end
     end
 
@@ -166,7 +164,8 @@ defmodule Akshually.Forge.GitHub do
   # A rename with no edit has no patch, and no lines to show: not a binary file.
   defp unchanged?(file), do: file["status"] == "renamed" and file["changes"] in [0, nil]
 
-  defp read_file!(ctx, pr, path, sha) do
+  # The text of a file, or `{:error, message}` the reader of a Changeset passes on.
+  defp read_file(ctx, pr, path, sha) do
     url =
       url(ctx, pr, ["contents"] ++ String.split(path, "/")) <> "?" <> URI.encode_query(ref: sha)
 
@@ -176,15 +175,16 @@ defmodule Akshually.Forge.GitHub do
         body
 
       {:ok, %{status: status}} when status in 200..299 ->
-        raise "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"
+        {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
 
       {:ok, response} ->
-        raise Akshually.Forge.error_message(
-                failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
-              )
+        {:error,
+         Akshually.Forge.error_message(
+           failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
+         )}
 
       {:error, reason} ->
-        raise Akshually.Forge.error_message(reason)
+        {:error, Akshually.Forge.error_message(reason)}
     end
   end
 

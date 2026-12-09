@@ -34,13 +34,14 @@ defmodule Akshually.Changeset do
 
   # `repo`, `base` and `tree` say where each side of a file's text can be read from in a
   # repository. A Forge's Changeset has no repository: its `read` function gives the whole
-  # text of a file's side, fetching it from the Forge when asked.
+  # text of a file's side, fetching it from the Forge when asked, or `{:error, message}` when
+  # the Forge can't give it.
   @type t :: %__MODULE__{
           files: [FileDiff.t()],
           repo: Path.t() | nil,
           base: String.t() | nil,
           tree: String.t() | nil,
-          read: (:old | :new, String.t() -> String.t()) | nil
+          read: (:old | :new, String.t() -> String.t() | {:error, String.t()}) | nil
         }
   defstruct files: [], repo: nil, base: nil, tree: nil, read: nil
 
@@ -122,9 +123,12 @@ defmodule Akshually.Changeset do
         {:ok, file}
 
       file ->
-        old = path |> Highlight.lines(text(changeset, :old, path)) |> List.to_tuple()
-        new = path |> Highlight.lines(text(changeset, :new, path)) |> List.to_tuple()
-        {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+        with {:ok, old_text} <- text(changeset, :old, path),
+             {:ok, new_text} <- text(changeset, :new, path) do
+          old = path |> Highlight.lines(old_text) |> List.to_tuple()
+          new = path |> Highlight.lines(new_text) |> List.to_tuple()
+          {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+        end
     end
   end
 
@@ -144,23 +148,26 @@ defmodule Akshually.Changeset do
         {:error, "there is no #{path} in the Changeset"}
 
       file ->
-        text = text(changeset, if(file.status == :deleted, do: :old, else: :new), path)
-        added = for %{kind: :added, new: n} <- file.lines, into: MapSet.new(), do: n
-        tint? = file.status == :modified
-
-        blocks =
-          for block <- Markdown.blocks(text) do
-            changed? = tint? and Enum.any?(block.first..block.last//1, &MapSet.member?(added, &1))
-            Map.put(block, :changed?, changed?)
-          end
-
-        {:ok,
-         %{
-           blocks: blocks,
-           lines: String.split(text, "\n"),
-           removed: Enum.count(file.lines, &(&1.kind == :removed))
-         }}
+        side = if(file.status == :deleted, do: :old, else: :new)
+        with {:ok, text} <- text(changeset, side, path), do: {:ok, render(file, text)}
     end
+  end
+
+  defp render(file, text) do
+    added = for %{kind: :added, new: n} <- file.lines, into: MapSet.new(), do: n
+    tint? = file.status == :modified
+
+    blocks =
+      for block <- Markdown.blocks(text) do
+        changed? = tint? and Enum.any?(block.first..block.last//1, &MapSet.member?(added, &1))
+        Map.put(block, :changed?, changed?)
+      end
+
+    %{
+      blocks: blocks,
+      lines: String.split(text, "\n"),
+      removed: Enum.count(file.lines, &(&1.kind == :removed))
+    }
   end
 
   defp colour_line(%{kind: :removed, old: n} = line, old, _new), do: put_html(line, old, n)
@@ -175,7 +182,12 @@ defmodule Akshually.Changeset do
 
   # The whole text of `path` on a side: from the Forge for a Forge's Changeset, else from git
   # at the revision the side was made from.
-  defp text(%{read: read}, side, path) when is_function(read, 2), do: read.(side, path)
+  defp text(%{read: read}, side, path) when is_function(read, 2) do
+    case read.(side, path) do
+      {:error, message} -> {:error, message}
+      text -> {:ok, text}
+    end
+  end
 
   defp text(changeset, side, path),
     do: side(changeset, if(side == :old, do: changeset.base, else: changeset.tree), path)
@@ -183,8 +195,8 @@ defmodule Akshually.Changeset do
   # A file missing from a side (added, deleted) has no text there.
   defp side(%{repo: repo}, rev, path) do
     case Git.run(repo, ["show", "#{rev}:#{path}"]) do
-      {:ok, text} -> text
-      {:error, _missing} -> ""
+      {:ok, text} -> {:ok, text}
+      {:error, _missing} -> {:ok, ""}
     end
   end
 

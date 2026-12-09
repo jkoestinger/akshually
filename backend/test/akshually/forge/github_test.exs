@@ -218,6 +218,15 @@ defmodule Akshually.Forge.GitHubTest do
       assert message =~ "leads off the API"
     end
 
+    test "says a file it can't download is an error, and doesn't raise", ctx do
+      Mock.route(ctx.server, "GET", "/repos/acme/web/contents/lib.rs", {404, [], %{}})
+      {:ok, changeset} = GitHub.changeset(ctx.host, ctx.pr)
+
+      assert {:error, message} = changeset.read.(:new, "lib.rs")
+
+      assert message =~ "lib.rs"
+    end
+
     test "reads each side's whole text when asked: the merge-base for old, the head for new",
          ctx do
       raw = fn text -> fn _request -> {200, [], text} end end

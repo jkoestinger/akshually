@@ -85,6 +85,23 @@ defmodule Akshually.CoReviewTest do
       assert Exception.message(error) =~ "nope.rs isn't changed"
     end
 
+    test "is refused with the Forge's message when the file can't be downloaded" do
+      Fake.put(
+        repo: "acme/web",
+        number: 8,
+        author: "maria",
+        changeset: %Changeset{
+          files: [%FileDiff{path: "login.rs", status: :modified}],
+          read: fn _side, _path -> {:error, "acme/web: login.rs doesn't exist"} end
+        }
+      )
+
+      assert {:error, error} =
+               Reviewing.agent_draft("https://github.com/acme/web/pull/8", lines(1, 1), "Hm.")
+
+      assert Exception.message(error) =~ "login.rs doesn't exist"
+    end
+
     test "does not take the Turn from a human who has the Pull Request open already" do
       {:ok, mine} = Reviewing.open_pull_request(@url)
 

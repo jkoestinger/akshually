@@ -31,6 +31,14 @@ defmodule Akshually.ForgeChangesetTest do
            ]
   end
 
+  test "a file the Forge can't give is an error when coloured or rendered, not a crash" do
+    file = %FileDiff{path: "lib.rs", status: :modified, lines: Changeset.parse_patch(@patch)}
+    failing = %Changeset{files: [file], read: fn _side, _path -> {:error, "lib.rs is gone"} end}
+
+    assert Changeset.colour(failing, "lib.rs") == {:error, "lib.rs is gone"}
+    assert Changeset.rendered(failing, "lib.rs") == {:error, "lib.rs is gone"}
+  end
+
   test "a file is coloured from the whole text of each side, read when asked" do
     file = %FileDiff{path: "lib.rs", lines: Changeset.parse_patch(@patch)}
 

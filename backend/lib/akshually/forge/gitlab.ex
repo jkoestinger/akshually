@@ -150,7 +150,7 @@ defmodule Akshually.Forge.GitLab do
     fn side, path ->
       case paths[path][side] do
         nil -> ""
-        file -> read_file!(ctx, pr, file, revisions[side])
+        file -> read_file(ctx, pr, file, revisions[side])
       end
     end
   end
@@ -175,7 +175,8 @@ defmodule Akshually.Forge.GitLab do
   defp status(%{"deleted_file" => true}), do: :deleted
   defp status(_modified), do: :modified
 
-  defp read_file!(ctx, pr, path, sha) do
+  # The text of a file, or `{:error, message}` the reader of a Changeset passes on.
+  defp read_file(ctx, pr, path, sha) do
     url =
       project_url(ctx, pr, ["repository", "files", path, "raw"]) <>
         "?" <> URI.encode_query(ref: sha)
@@ -186,15 +187,16 @@ defmodule Akshually.Forge.GitLab do
         body
 
       {:ok, %{status: status}} when status in 200..299 ->
-        raise "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"
+        {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
 
       {:ok, response} ->
-        raise Akshually.Forge.error_message(
-                failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
-              )
+        {:error,
+         Akshually.Forge.error_message(
+           failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
+         )}
 
       {:error, reason} ->
-        raise Akshually.Forge.error_message(reason)
+        {:error, Akshually.Forge.error_message(reason)}
     end
   end
 
