@@ -1,8 +1,10 @@
 defmodule AkshuallyWeb.SessionLive.FileDiff do
   @moduledoc """
   One file of the Changeset in the Window: a placeholder as tall as the file will be until the
-  page says the file is near the viewport, then its coloured lines. A markdown file can be
-  switched to its Rendered view, rendered text with the blocks of changed lines tinted.
+  page says the file is near the viewport, then its coloured lines, stacked or side by side,
+  with the file's Threads after the lines they are anchored on and the composer where a new
+  Thread is being written. A markdown file can be switched to its Rendered view, rendered text
+  with the blocks of changed lines tinted.
 
   A component of its own, so that showing one file patches that file and not all of them.
   The page tells it, with `send_update`, its coloured lines, its Rendered view and the marks
@@ -10,6 +12,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   """
 
   use AkshuallyWeb, :live_component
+
+  import AkshuallyWeb.ThreadComponents
 
   alias Akshually.Changeset
 
@@ -47,8 +51,25 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         >
           {if @rendered, do: "Diff", else: "Rendered"}
         </button>
+        <button
+          :if={@open?}
+          class={["btn btn-ghost btn-xs font-sans", if(markdown?(@file), do: "ml-2", else: "ml-auto")]}
+          phx-click="comment_on_file"
+          phx-value-path={@file.path}
+          data-file-comment={@file.path}
+        >
+          Comment on file
+        </button>
       </h2>
       <p :if={@file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
+      <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
+      <.thread
+        :for={
+          thread <- if(@coloured && !@rendered, do: unplaced(@threads, @coloured), else: @threads)
+        }
+        thread={thread}
+        editing={@editing}
+      />
       <div
         :if={state(@file, @coloured, @rendered) == "waiting"}
         id={"waiting-" <> @file.path}
@@ -57,15 +78,35 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         style={"min-height: #{length(@file.lines) * 1.25}rem"}
       >
       </div>
-      <pre :if={@coloured && !@rendered && @layout == :stacked} class="viewer overflow-x-auto text-sm"><code><.diff_line :for={line <- marked(@coloured.lines, @marks)} line={line} /></code></pre>
-      <div :if={@coloured && !@rendered && @layout == :side_by_side} class="viewer viewer-sbs text-sm">
-        <div
-          :for={row <- Changeset.side_by_side(marked(@coloured.lines, @marks))}
-          data-row
-          class="viewer-row"
-        >
-          <.row row={row} />
-        </div>
+      <div
+        :if={@coloured && !@rendered && @layout == :stacked}
+        class="viewer overflow-x-auto text-sm font-mono"
+      >
+        <%= for line <- marked(@coloured.lines, @marks) do %>
+          <.diff_line line={line} path={@file.path} open?={@open?} composer={@composer} />
+          <.annotations
+            threads={after_numbers(@threads, line.old, line.new)}
+            composer={@composer}
+            numbers={{line.old, line.new}}
+            editing={@editing}
+          />
+        <% end %>
+      </div>
+      <div
+        :if={@coloured && !@rendered && @layout == :side_by_side}
+        class="viewer viewer-sbs text-sm font-mono"
+      >
+        <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
+          <div data-row class="viewer-row">
+            <.row row={row} path={@file.path} open?={@open?} composer={@composer} />
+          </div>
+          <.annotations
+            threads={after_numbers(@threads, row_old(row), row_new(row))}
+            composer={@composer}
+            numbers={{row_old(row), row_new(row)}}
+            editing={@editing}
+          />
+        <% end %>
       </div>
       <div :if={@rendered} data-rendered class="rendered space-y-2 p-4">
         <p :if={@rendered.removed > 0} class="text-sm opacity-70">
@@ -139,15 +180,32 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     end
   end
 
+  # The Threads and the composer drawn after a line (or a row): those anchored on the line
+  # their range ends at, on the old or the new side.
+  attr :threads, :list, required: true
+  attr :composer, :map, default: nil
+  attr :numbers, :any, required: true, doc: "the old and new line numbers it follows"
+  attr :editing, :string, default: nil
+
+  defp annotations(assigns) do
+    ~H"""
+    <.thread :for={thread <- @threads} thread={thread} editing={@editing} />
+    <.composer :if={composer_after?(@composer, @numbers)} anchor={@composer.anchor} />
+    """
+  end
+
   # A row of the side-by-side layout: the old line on the left and the new on the right, or a
   # hunk header or note across both.
   attr :row, :any, required: true
+  attr :path, :string, required: true
+  attr :open?, :boolean, required: true
+  attr :composer, :map, default: nil
 
   defp row(%{row: {:full, line}} = assigns) do
     assigns = assign(assigns, :line, line)
 
     ~H"""
-    <.diff_line line={@line} />
+    <.diff_line line={@line} path={@path} open?={@open?} composer={@composer} />
     """
   end
 
@@ -155,13 +213,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     assigns = assign(assigns, left: left, right: right)
 
     ~H"""
-    <.cell line={@left} side="old" />
-    <.cell line={@right} side="new" />
+    <.cell line={@left} side="old" path={@path} open?={@open?} composer={@composer} />
+    <.cell line={@right} side="new" path={@path} open?={@open?} composer={@composer} />
     """
   end
 
   attr :line, :map, default: nil
   attr :side, :string, required: true
+  attr :path, :string, required: true
+  attr :open?, :boolean, required: true
+  attr :composer, :map, default: nil
 
   defp cell(%{line: nil} = assigns) do
     ~H"""
@@ -170,15 +231,20 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   end
 
   defp cell(assigns) do
+    number = Map.fetch!(assigns.line, String.to_existing_atom(assigns.side))
+    assigns = assign(assigns, :number, number)
+
     ~H"""
     <span
       data-kind={@line.kind}
       data-side={@side}
-      data-line={Map.fetch!(@line, if(@side == "old", do: :old, else: :new))}
+      data-line={@number}
       data-gutter={cell_gutter(@line, @side)}
       data-search={@line.mark}
-      class="viewer-line"
-    >{Phoenix.HTML.raw(@line.html)}</span>
+      class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
+    ><.hit :if={@open? and @number} path={@path} side={@side} number={@number} />{Phoenix.HTML.raw(
+      @line.html
+    )}</span>
     """
   end
 
@@ -191,9 +257,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   # The line numbers and the +/- are drawn from `data-gutter` by CSS, so they are not text
   # and are not copied with it. A line is a block, so a copy breaks lines without a newline.
+  # The buttons over the two numbers start a Thread on that side of the line.
   attr :line, :map, required: true
+  attr :path, :string, required: true
+  attr :open?, :boolean, required: true
+  attr :composer, :map, default: nil
 
   defp diff_line(assigns) do
+    assigns =
+      assign(assigns, :selected?, line_selected?(assigns.composer, assigns.path, assigns.line))
+
     ~H"""
     <span
       data-kind={@line.kind}
@@ -201,8 +274,34 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-line={number(@line)}
       data-gutter={gutter(@line)}
       data-search={@line.mark}
-      class="viewer-line"
-    >{Phoenix.HTML.raw(@line.html)}</span>
+      class={["viewer-line", @selected? && "viewer-line-selected"]}
+    ><.hit :if={@open? and @line.old} path={@path} side="old" number={@line.old} /><.hit
+      :if={@open? and @line.new}
+      path={@path}
+      side="new"
+      number={@line.new}
+    />{Phoenix.HTML.raw(@line.html)}</span>
+    """
+  end
+
+  attr :path, :string, required: true
+  attr :side, :string, required: true
+  attr :number, :integer, required: true
+
+  # Holds no text, so a copy leaves it behind.
+  defp hit(assigns) do
+    ~H"""
+    <button
+      type="button"
+      class="line-hit"
+      data-hit={@side}
+      data-anchor={"#{@path}:#{@side}:#{@number}"}
+      aria-label={"Comment on #{@side} line #{@number}"}
+      phx-click="select_line"
+      phx-value-path={@path}
+      phx-value-side={@side}
+      phx-value-line={@number}
+    ></button>
     """
   end
 
@@ -225,4 +324,42 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   defp pad(nil), do: "    "
   defp pad(number), do: number |> Integer.to_string() |> String.pad_leading(4)
+
+  # --- Threads and the composer, by line number ---
+
+  defp row_old({:full, _line}), do: nil
+  defp row_old({left, _right}), do: left && left.old
+
+  defp row_new({:full, _line}), do: nil
+  defp row_new({_left, right}), do: right && right.new
+
+  defp after_numbers(threads, old, new) do
+    Enum.filter(threads, &(&1.end_line == number_on(%{old: old, new: new}, &1.side)))
+  end
+
+  # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
+  defp unplaced(threads, coloured) do
+    Enum.reject(threads, fn thread ->
+      Enum.any?(coloured.lines, &(thread.end_line == number_on(&1, thread.side)))
+    end)
+  end
+
+  defp number_on(numbers, :old), do: numbers.old
+  defp number_on(numbers, :new), do: numbers.new
+
+  defp composer_after?(%{anchor: %{side: side, end: last}}, {old, new}),
+    do: last == number_on(%{old: old, new: new}, side)
+
+  defp composer_after?(_composer, _numbers), do: false
+
+  defp line_selected?(composer, path, line) do
+    selected?(composer, path, "old", line.old) or selected?(composer, path, "new", line.new)
+  end
+
+  defp selected?(%{anchor: %{path: path, side: side} = anchor}, path, side_name, number)
+       when is_integer(number) do
+    Atom.to_string(side) == side_name and number in anchor.start..anchor.end//1
+  end
+
+  defp selected?(_composer, _path, _side, _number), do: false
 end

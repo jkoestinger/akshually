@@ -12,9 +12,16 @@ defmodule Akshually.Reviewing do
 
   alias Akshually.Changeset
   alias Akshually.Git
+  alias Akshually.Reviewing.Anchor
+  alias Akshually.Reviewing.Comment
+  alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Review
+  alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.SessionBase
+  alias Akshually.Reviewing.Thread
+
+  require Ash.Query
 
   resources do
     resource Session do
@@ -35,6 +42,13 @@ defmodule Akshually.Reviewing do
     end
 
     resource Review
+    resource Thread
+
+    resource Comment do
+      define :get_comment, action: :read, get_by: [:id]
+    end
+
+    resource Round
 
     resource SessionBase do
       define :record_session_base, action: :record, args: [:repo, :branch, :tree]
@@ -148,4 +162,159 @@ defmodule Akshually.Reviewing do
   # An Ash error wraps the one message the settings gave; the wrapper's own text is noise.
   defp message(%{errors: [first | _]}), do: Exception.message(first)
   defp message(error), do: Exception.message(error)
+
+  # --- Threads, Comments and Rounds ---
+
+  @doc "Whose move `session` waits on, as of when it was read."
+  @spec turn(Session.t()) :: :human | :agent
+  def turn(%Session{turn: turn}), do: turn
+
+  @doc """
+  The human starts a Thread on `session` at `anchor` with a first Comment in markdown, a
+  Draft; `suggestion` is code proposed for new-side lines. Reads the anchored code from git.
+
+  Errors when the Comment is empty, takes a suggestion where it can't, the Anchor doesn't
+  fit the Changeset, or the Session has ended.
+  """
+  @spec start_thread(Session.t(), Anchor.t(), String.t(), String.t() | nil) ::
+          {:ok, Thread.t()} | {:error, Exception.t()}
+  def start_thread(%Session{id: id}, anchor, body, suggestion \\ nil) do
+    Thread
+    |> Ash.Changeset.for_create(:start, %{
+      session_id: id,
+      anchor: anchor,
+      body: body,
+      suggestion: suggestion
+    })
+    |> Ash.create()
+  end
+
+  @doc "Every Thread of `session`, by number, with its Comments."
+  @spec threads(Session.t()) :: [Thread.t()]
+  def threads(%Session{} = session) do
+    Thread
+    |> Ash.Query.filter(session_id == ^session.id)
+    |> Ash.Query.sort(number: :asc)
+    |> Ash.Query.load(:comments)
+    |> Ash.read!()
+  end
+
+  @doc "The Comments of `thread`, oldest first."
+  @spec comments(Thread.t()) :: [Comment.t()]
+  def comments(%Thread{id: id}) do
+    Comment
+    |> Ash.Query.filter(thread_id == ^id)
+    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
+    |> Ash.read!()
+  end
+
+  @doc "How the agent and the Window name `thread`: `T1`, `T2`, …"
+  @spec thread_id(Thread.t()) :: String.t()
+  def thread_id(%Thread{number: number}), do: "T#{number}"
+
+  @doc "The Anchor of `thread`."
+  @spec anchor(Thread.t()) :: Anchor.t()
+  defdelegate anchor(thread), to: Drafts
+
+  @doc "The human rewrites their own Draft `comment`; errors once a Round carries it."
+  @spec edit_draft(Comment.t(), String.t(), String.t() | nil) ::
+          {:ok, Comment.t()} | {:error, Exception.t()}
+  def edit_draft(%Comment{id: id}, body, suggestion) do
+    Comment
+    |> Ash.get!(id)
+    |> Ash.Changeset.for_update(:edit, %{body: body, suggestion: suggestion})
+    |> Ash.update()
+  end
+
+  @doc "The human discards their own Draft `comment`; the one that opened a Thread removes it."
+  @spec discard_draft(Comment.t()) :: :ok | {:error, Exception.t()}
+  def discard_draft(%Comment{id: id}) do
+    Comment |> Ash.get!(id) |> Ash.Changeset.for_destroy(:discard) |> Ash.destroy()
+  end
+
+  @doc """
+  The human hands every Draft over as the next Round, and the Turn passes to the agent.
+  Errors when there is no Draft, it isn't the human's Turn or the Session has ended.
+  """
+  @spec hand_over_round(Session.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
+  def hand_over_round(%Session{id: id}) do
+    with {:ok, session} <-
+           Session |> Ash.get!(id) |> Ash.Changeset.for_update(:hand_over_round) |> Ash.update() do
+      {:ok, session.__metadata__.round}
+    end
+  end
+
+  @doc "The agent asks for review again: the Turn becomes the human's."
+  @spec give_turn_to_human(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
+  def give_turn_to_human(%Session{id: id}) do
+    case Ash.get!(Session, id) do
+      %Session{turn: :human} = session -> {:ok, session}
+      session -> session |> Ash.Changeset.for_update(:give_turn_to_human) |> Ash.update()
+    end
+  end
+
+  @doc """
+  The agent's `review` call is waiting on `session`. It is the human's Turn again, unless
+  there is something to give the agent first: an Ending or a Round it hasn't got.
+  """
+  @spec agent_asks_for_review(Session.t()) :: :ok
+  def agent_asks_for_review(%Session{id: id}) do
+    session = Ash.get!(Session, id)
+
+    if session.ending == nil and pending_round(session) == nil,
+      do: {:ok, _} = give_turn_to_human(session)
+
+    :ok
+  end
+
+  @doc "The oldest Round of `session` the agent hasn't acknowledged, or `nil`."
+  @spec pending_round(Session.t()) :: Round.t() | nil
+  def pending_round(%Session{id: id}) do
+    Round
+    |> Ash.Query.filter(session_id == ^id and is_nil(acknowledged_at))
+    |> Ash.Query.sort(number: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!()
+  end
+
+  @doc "The agent got `round`: it is not given again."
+  @spec acknowledge_round(Round.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
+  def acknowledge_round(%Round{} = round),
+    do: round |> Ash.Changeset.for_update(:acknowledge) |> Ash.update()
+
+  @doc "The Threads `round` carries, by number, each with the Comments it carries."
+  @spec round_threads(Round.t()) :: [{Thread.t(), [Comment.t()]}]
+  def round_threads(%Round{id: id}) do
+    Comment
+    |> Ash.Query.filter(round_id == ^id)
+    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
+    |> Ash.Query.load(:thread)
+    |> Ash.read!()
+    |> Enum.group_by(& &1.thread)
+    |> Enum.sort_by(fn {thread, _comments} -> thread.number end)
+  end
+
+  @doc """
+  `round` as the agent's `review` call receives it: the outcome `round` with its number and
+  Threads, in the shape the CLI reads (`akshually-core`'s `Outcome::Round`).
+  """
+  @spec wire(Round.t()) :: map()
+  def wire(%Round{number: number} = round) do
+    threads =
+      for {thread, comments} <- round_threads(round) do
+        %{
+          id: thread_id(thread),
+          anchor: anchor(thread),
+          excerpt: thread.excerpt,
+          comments: Enum.map(comments, &wire_comment(&1, number))
+        }
+      end
+
+    %{outcome: :round, number: number, threads: threads}
+  end
+
+  defp wire_comment(comment, round) do
+    base = %{author: comment.author, body: comment.body, round: round}
+    if comment.suggestion, do: Map.put(base, :suggestion, comment.suggestion), else: base
+  end
 end

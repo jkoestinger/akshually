@@ -154,6 +154,73 @@ defmodule Akshually.SocketTest do
     assert %{"ok" => %{"outcome" => "approved"}} = read(sock)
   end
 
+  describe "a Round" do
+    setup %{repo: repo} do
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\n")
+      :ok
+    end
+
+    defp draft_on_review(session, body),
+      do: {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, body)
+
+    test "handed over while the review call waits is its answer, and makes it the agent's Turn",
+         %{runtime_dir: dir, repo: repo} do
+      sock = review(dir, repo)
+      session = wait_for_session(repo)
+      draft_on_review(session, "Add a changelog entry.")
+
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      assert %{"ok" => %{"outcome" => "round", "number" => 1, "threads" => [thread]}} = read(sock)
+      assert %{"id" => "T1", "anchor" => %{"kind" => "review"}, "excerpt" => ""} = thread
+
+      assert [%{"author" => "human", "body" => "Add a changelog entry.", "round" => 1}] =
+               thread["comments"]
+
+      assert Reviewing.turn(Reviewing.get_session!(session.id)) == :agent
+    end
+
+    test "never acknowledged is given to the next review call, which then hands the Turn back",
+         %{runtime_dir: dir, repo: repo} do
+      first = review(dir, repo)
+      session = wait_for_session(repo)
+      draft_on_review(session, "One.")
+      {:ok, _} = Reviewing.hand_over_round(session)
+      assert %{"ok" => %{"outcome" => "round"}} = read(first)
+      :gen_tcp.close(first)
+
+      again = review(dir, repo)
+
+      assert %{"ok" => %{"outcome" => "round", "number" => 1}} = read(again)
+      assert Reviewing.turn(Reviewing.get_session!(session.id)) == :agent
+
+      :ok = send_line(again, %{v: @version, op: "ack"})
+      assert %{"ok" => %{}} = read(again)
+      assert Reviewing.pending_round(session) == nil
+
+      # With nothing left to give, the next call waits, and it is the human's Turn again.
+      next = review(dir, repo)
+
+      Poll.until("the Turn to come back to the human", fn ->
+        Reviewing.turn(Reviewing.get_session!(session.id)) == :human
+      end)
+
+      assert {:error, :timeout} = :gen_tcp.recv(next, 0, @silence)
+    end
+
+    test "a busy review call doesn't change the Turn", %{runtime_dir: dir, repo: repo} do
+      first = review(dir, repo)
+      session = wait_for_session(repo)
+      draft_on_review(session, "One.")
+      {:ok, _} = Reviewing.hand_over_round(session)
+      read(first)
+      second = review(dir, repo)
+
+      assert %{"err" => %{"code" => "busy"}} = read(second)
+      assert Reviewing.turn(Reviewing.get_session!(session.id)) == :agent
+    end
+  end
+
   test "outside a repository a review call fails and says why", %{runtime_dir: dir} do
     outside = TestRepo.dir!()
 

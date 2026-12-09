@@ -154,6 +154,19 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* Over each line number, a button that starts a Thread on that side of the line. It holds no
+   text, so a copy leaves it behind. */
+.viewer .viewer-line { position: relative; }
+.viewer .line-hit {
+  position: absolute; top: 0; bottom: 0; width: 4ch; padding: 0; border: 0;
+  background: transparent; cursor: pointer;
+}
+.viewer .line-hit[data-hit=old] { left: 0.5rem; }
+.viewer .line-hit[data-hit=new] { left: calc(0.5rem + 5ch); }
+.viewer-sbs .line-hit[data-hit] { left: 0.5rem; }
+.viewer .line-hit:hover { background: var(--diff-hunk); }
+.viewer .viewer-line-selected { outline: 1px solid var(--diff-gutter); outline-offset: -1px; }
+
 /* Side by side: a row is two cells, so a long line wraps and the row grows for both. */
 .viewer-sbs .viewer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .viewer-sbs .viewer-row > .viewer-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.25rem; }

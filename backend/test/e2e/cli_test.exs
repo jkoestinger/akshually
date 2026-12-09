@@ -181,6 +181,97 @@ defmodule Akshually.E2E.CliTest do
       assert E2E.cli(repo, ["review"], env(dir)) == {"Approved.\n", 0}
     end
 
+    defp repo_with_work(repo) do
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\n")
+      TestRepo.commit!(repo, "base")
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\n")
+    end
+
+    defp hand_over(repo, threads) do
+      session = wait_for_session()
+
+      for {anchor, body} <- threads,
+          do: {:ok, _} = Reviewing.start_thread(session, anchor, body)
+
+      assert session.repo == repo
+      {:ok, _round} = Reviewing.hand_over_round(session)
+    end
+
+    test "review prints the handed over Round as markdown and exits 0", %{dir: dir, repo: repo} do
+      repo_with_work(repo)
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+
+      hand_over(repo, [
+        {%{kind: :lines, side: :new, path: "lib.rs", start: 2, end: 3},
+         "Why two?\n\n- one is enough"},
+        {%{kind: :lines, side: :old, path: "lib.rs", start: 1, end: 1}, "Keep `a`."},
+        {%{kind: :file, path: "lib.rs"}, "Split this file."},
+        {%{kind: :review}, "Add a changelog entry."}
+      ])
+
+      assert Task.await(cli, 10_000) ==
+               {"# Round 1\n\n" <>
+                  "The human handed over 4 Threads. Address each one, answer it with " <>
+                  "`akshually reply <thread> \"…\"` or `akshually resolve <thread>`, then run " <>
+                  "`akshually review` again.\n\n" <>
+                  "## T1 · lib.rs, new lines 2-3\n\n```\nfn b() {}\nfn c() {}\n```\n\n" <>
+                  "Why two?\n\n- one is enough\n\n" <>
+                  "## T2 · lib.rs, old line 1\n\n```\nfn a() {}\n```\n\nKeep `a`.\n\n" <>
+                  "## T3 · lib.rs, whole file\n\nSplit this file.\n\n" <>
+                  "## T4 · whole Review\n\nAdd a changelog entry.\n", 0}
+    end
+
+    test "review --format json prints the Round as JSON", %{dir: dir, repo: repo} do
+      repo_with_work(repo)
+      cli = Task.async(fn -> E2E.cli(repo, ["review", "--format", "json"], env(dir)) end)
+
+      hand_over(repo, [
+        {%{kind: :lines, side: :new, path: "lib.rs", start: 2, end: 3}, "Why two?"}
+      ])
+
+      {out, 0} = Task.await(cli, 10_000)
+
+      assert Jason.decode!(out) == %{
+               "outcome" => "round",
+               "number" => 1,
+               "threads" => [
+                 %{
+                   "id" => "T1",
+                   "anchor" => %{
+                     "kind" => "lines",
+                     "path" => "lib.rs",
+                     "side" => "new",
+                     "start" => 2,
+                     "end" => 3
+                   },
+                   "excerpt" => "fn b() {}\nfn c() {}\n",
+                   "comments" => [%{"author" => "human", "body" => "Why two?", "round" => 1}],
+                   "resolved" => nil,
+                   "outdated" => false,
+                   "reopened" => false
+                 }
+               ]
+             }
+    end
+
+    test "a Round the CLI never printed is printed by the next review call", %{
+      dir: dir,
+      repo: repo
+    } do
+      repo_with_work(repo)
+      # A client that takes the Round and goes away before acknowledging, as a killed CLI does.
+      socket = connect(dir)
+      :ok = send_line(socket, %{v: 3, op: "review", cwd: repo})
+      hand_over(repo, [{%{kind: :review}, "Add a changelog entry."}])
+      assert %{"ok" => %{"outcome" => "round"}} = read(socket)
+      :gen_tcp.close(socket)
+
+      {out, 0} = E2E.cli(repo, ["review"], env(dir))
+
+      assert out =~ "# Round 1\n"
+      assert out =~ "## T1 · whole Review\n\nAdd a changelog entry.\n"
+    end
+
     test "review outside a repository exits 1 and says why", %{dir: dir} do
       outside = TestRepo.dir!()
 
