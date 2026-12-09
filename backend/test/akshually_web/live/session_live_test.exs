@@ -264,6 +264,18 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert has_element?(view, ~s([data-layout="side_by_side"] [data-thread="T2"]), "new line 2")
     end
 
+    test "side by side puts a Thread under the side it is on", %{view: view} do
+      view |> element("button", "Side by side") |> render_click()
+
+      line(view, "README.md", "old", 1) |> render_click()
+      comment(view, "Keep it.")
+      line(view, "lib.rs", "new", 2) |> render_click()
+      comment(view, "Why `b`?")
+
+      assert has_element?(view, ~s(.viewer-row > .annot-old [data-thread="T1"]))
+      assert has_element?(view, ~s(.viewer-row > .annot-new [data-thread="T2"]))
+    end
+
     test "starts on a line of the old side", %{view: view} do
       line(view, "README.md", "old", 1) |> render_click()
       comment(view, "Keep it.")

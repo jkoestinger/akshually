@@ -818,8 +818,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
               if (lines[middle].getBoundingClientRect().bottom > 0) high = middle
               else low = middle + 1
             }
-            const element = lines[low]
+            let element = lines[low]
             if (!element) return null
+            // A context line is in both cells of a side-by-side row: it is found by its new
+            // number, the one it has in the stacked layout too.
+            if (element.dataset.kind === "context" && element.dataset.side === "old") {
+              const row = element.closest("[data-row]")
+              const right = row && row.querySelector('[data-side="new"][data-line]')
+              if (right) element = right
+            }
             return {
               path: element.closest("[data-file]").dataset.file,
               side: element.dataset.side,

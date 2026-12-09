@@ -171,6 +171,9 @@
 .viewer-sbs .viewer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .viewer-sbs .viewer-row > .viewer-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.25rem; }
 .viewer-sbs .viewer-row > .viewer-line:first-child:not(:last-child) { border-right: 1px solid var(--diff-gutter); }
+/* A Thread or the composer under the side its lines are on. */
+.viewer-sbs .viewer-row > .annot-old { grid-column: 1; min-width: 0; }
+.viewer-sbs .viewer-row > .annot-new { grid-column: 2; min-width: 0; }
 .viewer-sbs .viewer-line::before { min-width: 6ch; }
 .viewer-sbs .viewer-row > .viewer-line[data-kind=hunk],
 .viewer-sbs .viewer-row > .viewer-line[data-kind=note] { grid-column: 1 / -1; }

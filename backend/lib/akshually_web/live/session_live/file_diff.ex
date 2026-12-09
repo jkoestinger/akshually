@@ -187,6 +187,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
               numbers={{row_old(row), row_new(row)}}
               editing={@editing}
               open?={@open?}
+              sbs?
             />
           <% end %>
         </div>
@@ -270,6 +271,22 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :numbers, :any, required: true, doc: "the old and new line numbers it follows"
   attr :editing, :string, default: nil
   attr :open?, :boolean, default: true
+  attr :sbs?, :boolean, default: false, doc: "side by side: a Thread is under its own side"
+
+  defp annotations(%{sbs?: true} = assigns) do
+    assigns = assign(assigns, :composer_here?, composer_after?(assigns.composer, assigns.numbers))
+
+    ~H"""
+    <div :if={@threads != [] or @composer_here?} data-annotations class="viewer-row">
+      <div :for={thread <- @threads} class={"annot-#{thread.side}"}>
+        <.thread thread={thread} editing={@editing} open?={@open?} />
+      </div>
+      <div :if={@composer_here?} class={"annot-#{@composer.anchor.side}"}>
+        <.composer anchor={@composer.anchor} />
+      </div>
+    </div>
+    """
+  end
 
   defp annotations(assigns) do
     ~H"""
