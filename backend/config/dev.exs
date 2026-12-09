@@ -4,6 +4,10 @@ import Config
 dev_state_dir = Path.expand("../tmp/dev-state", __DIR__)
 config :akshually, state_dir: dev_state_dir
 
+# `mix phx.server` has no shell to hand it a token: open the pages in a browser. Only this config
+# and the test one opt out; a release is always guarded (AkshuallyWeb.WindowToken).
+config :akshually, window_guard: false
+
 config :ash,
   policies: [show_policy_breakdowns?: true]
 

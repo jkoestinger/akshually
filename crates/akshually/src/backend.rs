@@ -21,8 +21,9 @@ const BACKEND_ENV: &str = "AKSHUALLY_BACKEND";
 /// becoming the backend. Does nothing, successfully, when an app already serves this state.
 ///
 /// Unless `headless`, this hands over to the Tauri shell, which shows the Window and stops the
-/// backend when it closes. Headless, the backend serves the pages for a browser, which they
-/// are open to on loopback, and WebKitGTK is not needed.
+/// backend when it closes. Headless, the backend serves the socket for the CLI and no page: the
+/// pages answer only the Window, which hands the backend its token, and WebKitGTK is not
+/// needed.
 pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
     // The backend refuses a socket that answers too; asking first keeps the second launch quiet.
     if ipc::raise_running(paths) {
@@ -33,7 +34,7 @@ pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
     }
     let release = find_release(paths)?;
     let port = port()?;
-    println!("akshually: serving the Window at http://127.0.0.1:{port}");
+    println!("akshually: serving the CLI; the pages need the Window, so this app serves none (127.0.0.1:{port})");
     // `exec` replaces this process, so a signal sent to the app reaches the backend itself.
     let error = Command::new(release.join(RELEASE_BINARY))
         .arg("start")

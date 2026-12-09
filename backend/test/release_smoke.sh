@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts the built release (no mix) against a throwaway state directory seeded with the old
 # app's files, and checks what a human relies on: it serves on loopback only, creates and
-# migrates its database privately, leaves the old files alone, starts again, and leaves
+# migrates its database privately, leaves the old files alone, starts again, answers no page
+# to anyone but the Window (a start without the shell's token serves none), and leaves
 # no crash dump behind when it fails to start.
 #
 # Usage: test/release_smoke.sh [path to the release, default _build/prod/rel/akshually]
@@ -41,12 +42,17 @@ wait_until() {
   done
 }
 
-answers() { curl --silent --fail --output /dev/null --max-time 2 "http://127.0.0.1:$port/"; }
+# Any HTTP answer will do: the pages answer 401 to everyone but the Window.
+answers() { curl --silent --output /dev/null --max-time 2 "http://127.0.0.1:$port/"; }
+status_of() { curl --silent --output /dev/null --max-time 2 --write-out '%{http_code}' "http://127.0.0.1:$port$1"; }
 exited() { ! kill -0 "$1" 2>/dev/null; }
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
+# Set to `AKSHUALLY_TOKEN=...` for a start as the shell does it (a headless start has none).
+token_env=()
+
 start_server() {
-  "${run_env[@]}" "$bin" start >"$work/server.log" 2>&1 &
+  "${run_env[@]}" ${token_env[@]+"${token_env[@]}"} "$bin" start >"$work/server.log" 2>&1 &
   pid=$!
   wait_until "no answer on port $port" answers
 }
@@ -76,6 +82,10 @@ start_server
 [ "$(mode_of "$state/akshually.db")" = 600 ] || fail "the database is readable by others"
 [ "$(mode_of "$state/install-secret")" = 600 ] || fail "the install secret is readable by others"
 secret="$(cat "$state/install-secret")"
+
+# Started without the shell's token, the release serves no page to anyone: a prod release is
+# never open on loopback, whatever the way it was started.
+[ "$(status_of /)" = 401 ] || fail "a release started without a token served its page: $(status_of /)"
 
 # Not reachable on a non-loopback address. Skipped when the machine has none.
 other=""
@@ -107,10 +117,17 @@ fi
 
 stop_server
 
-# A second start with nothing to migrate answers again, with the same install secret.
+# A second start with nothing to migrate answers again, with the same install secret. This one
+# is started as the shell does, with a token: the Window's address trades it for a cookie, and
+# a request without either is still refused.
+token_env=(AKSHUALLY_TOKEN=smoke-launch-token)
 start_server
 [ "$(cat "$state/install-secret")" = "$secret" ] || fail "the install secret changed between starts"
+[ "$(status_of "/?token=smoke-launch-token")" = 302 ] || fail "the Window's address wasn't accepted"
+[ "$(status_of /)" = 401 ] || fail "a request without the token or its cookie wasn't refused"
+[ "$(status_of "/?token=guess")" = 401 ] || fail "a wrong token wasn't refused"
 stop_server
+token_env=()
 
 after="$(cd "$state" && find . -type f -not -name 'akshually.db*' -not -name install-secret -print0 | sort -z | xargs -0 cksum)"
 [ "$before" = "$after" ] || fail "the old app's files changed"

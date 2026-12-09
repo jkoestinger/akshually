@@ -12,7 +12,11 @@ defmodule AkshuallyWeb.WindowToken do
   redirect. The session holds the token itself, so a cookie the webview kept from an earlier
   launch, whose token was another, is refused.
 
-  Without a token (`akshually app --headless`, tests) nothing is guarded.
+  A backend started without a token (`akshually app --headless`) serves no page at all: every
+  request and socket connect gets the same 401 as with a wrong token, so a program on the
+  machine has no page to reach, and the Window is the only way in. Only the config of tests and
+  `mix phx.server` opts out, explicitly, with `config :akshually, window_guard: false`; a
+  release has no such setting, so it can never run unguarded.
   """
 
   @behaviour Plug
@@ -26,22 +30,15 @@ defmodule AkshuallyWeb.WindowToken do
 
   @impl Plug
   def call(conn, _opts) do
-    case token() do
-      nil -> conn
-      token -> guard(fetch_session(conn), token)
-    end
+    if guarded?(), do: guard(fetch_session(conn), token()), else: conn
   end
 
   @doc "Whether `session` (the socket's `connect_info`) is the Window's, or nothing is guarded."
   @spec authorized_session?(map() | nil) :: boolean()
   def authorized_session?(session) do
-    case token() do
-      nil ->
-        true
-
-      token ->
-        match?(%{@key => given} when is_binary(given), session) and same?(session[@key], token)
-    end
+    not guarded?() or
+      (match?(%{@key => given} when is_binary(given), session) and
+         same?(session[@key], token()))
   end
 
   @doc "Answers a refused socket connect with a 401, as the pages do."
@@ -69,7 +66,14 @@ defmodule AkshuallyWeb.WindowToken do
     |> halt()
   end
 
-  defp same?(given, token) when is_binary(given), do: Plug.Crypto.secure_compare(given, token)
+  # Only the explicit opt-out of the test and dev config unguards the pages, never a missing
+  # token.
+  defp guarded?, do: Application.get_env(:akshually, :window_guard, true)
+
+  # Without a token nothing is the Window's, so nothing matches.
+  defp same?(given, token) when is_binary(given) and is_binary(token),
+    do: Plug.Crypto.secure_compare(given, token)
+
   defp same?(_given, _token), do: false
 
   defp token, do: Application.get_env(:akshually, :window_token)

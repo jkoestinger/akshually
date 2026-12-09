@@ -4,9 +4,22 @@ defmodule AkshuallyWeb.WindowTokenTest do
 
   @token "a-per-launch-token"
 
+  # The test config leaves the pages open (`window_guard: false`); these tests are about the
+  # guard, which is what a release has: no `:window_guard` setting at all.
   setup do
+    guard = Application.fetch_env(:akshually, :window_guard)
+    Application.delete_env(:akshually, :window_guard)
     Application.put_env(:akshually, :window_token, @token)
-    on_exit(fn -> Application.delete_env(:akshually, :window_token) end)
+
+    on_exit(fn ->
+      Application.delete_env(:akshually, :window_token)
+
+      case guard do
+        {:ok, value} -> Application.put_env(:akshually, :window_guard, value)
+        :error -> Application.delete_env(:akshually, :window_guard)
+      end
+    end)
+
     :ok
   end
 
@@ -50,8 +63,21 @@ defmodule AkshuallyWeb.WindowTokenTest do
       assert conn |> recycle() |> get("/") |> response(401)
     end
 
-    test "without a token configured (headless) the pages are open", %{conn: conn} do
+    test "a backend started without a token (headless) serves no page, as for a wrong token", %{
+      conn: conn
+    } do
       Application.delete_env(:akshually, :window_token)
+
+      assert conn |> get("/") |> response(401)
+      assert conn |> get("/", token: "") |> response(401)
+    end
+
+    test "a test or dev config opts out of the guard explicitly, and then the pages are open", %{
+      conn: conn
+    } do
+      Application.delete_env(:akshually, :window_token)
+      Application.put_env(:akshually, :window_guard, false)
+
       assert conn |> get("/") |> html_response(200)
     end
   end
@@ -78,8 +104,18 @@ defmodule AkshuallyWeb.WindowTokenTest do
       refute conn.status == 403
     end
 
-    test "without a token configured (headless) it is not refused", %{conn: conn} do
+    test "a backend started without a token (headless) refuses it with a 401", %{conn: conn} do
       Application.delete_env(:akshually, :window_token)
+
+      assert conn |> upgrade() |> get("/live/websocket", vsn: "2.0.0") |> response(401)
+    end
+
+    test "a test or dev config opts out of the guard explicitly, and then it is not refused", %{
+      conn: conn
+    } do
+      Application.delete_env(:akshually, :window_token)
+      Application.put_env(:akshually, :window_guard, false)
+
       conn = conn |> upgrade() |> get("/live/websocket", vsn: "2.0.0")
       refute conn.status in [401, 403]
     end

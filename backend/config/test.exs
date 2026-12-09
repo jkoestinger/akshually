@@ -8,6 +8,8 @@ config :akshually,
   state_dir: test_state_dir,
   config_file: Path.join(test_state_dir, "no-config.toml"),
   serve_socket: false,
+  # Tests fetch the pages without a Window token; `window_token_test.exs` tests the guard.
+  window_guard: false,
   # Tests that need the watch of the open Pull Requests start their own.
   watch_pull_requests: false,
   # Never a real Forge: the fake, which tests program (test/support/fake_forge.ex).

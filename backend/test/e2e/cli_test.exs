@@ -605,20 +605,21 @@ defmodule Akshually.E2E.CliTest do
       Task.await(cli, 30_000)
     end
 
-    test "the launched app serves the Session's page", ctx do
+    test "the launched headless app serves no page: it has no Window to open one", ctx do
       %{dir: dir, repo: repo, env: env} = ctx
       TestRepo.write!(repo, "README.md", "goodbye\n")
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env) end)
       %{"sessions" => [%{"id" => id}]} = wait_for_state(dir, &(&1["sessions"] != []))
-      [_, port] = Regex.run(~r{http://127\.0\.0\.1:(\d+)}, File.read!(Path.join(dir, "app.log")))
+      [_, port] = Regex.run(~r{127\.0\.0\.1:(\d+)}, File.read!(Path.join(dir, "app.log")))
 
       {:ok, _} = Application.ensure_all_started(:inets)
       url = ~c"http://127.0.0.1:#{port}/sessions/#{id}"
 
-      assert {:ok, {{_, 200, _}, _headers, body}} =
+      # Started without a Window token, the backend answers a page as it does a wrong token.
+      assert {:ok, {{_, 401, _}, _headers, body}} =
                :httpc.request(:get, {url, []}, [], body_format: :binary)
 
-      assert body =~ "Approve"
+      refute body =~ "Approve"
 
       call(dir, %{
         v: Akshually.Socket.version(),

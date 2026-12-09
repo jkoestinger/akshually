@@ -15,7 +15,7 @@ if config_env() in [:dev, :prod] do
     http: [ip: {127, 0, 0, 1}, port: port, thousand_island_options: [shutdown_timeout: 1_000]]
 
   # The shell's per-launch token: only the Window, which it opens with it, may reach the pages
-  # (AkshuallyWeb.WindowToken). Headless runs have none and are open on loopback.
+  # (AkshuallyWeb.WindowToken). A headless run has none and serves no page.
   if token = System.get_env("AKSHUALLY_TOKEN"), do: config(:akshually, window_token: token)
 
   # Lets tests drive the human's side over the socket (`test.state`, `test.human`).

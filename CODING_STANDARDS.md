@@ -30,6 +30,7 @@ Akshually is being rewritten on Phoenix LiveView and Ash in a Tauri shell ([ADR 
 - **SQLite has one writer.** The repo runs on a single connection with write transactions on (`Akshually.Repo`, `Akshually.Storage`). Don't open a second repo or pool, and don't work around AshSqlite's gaps (no locks, no `distinct`): report them.
 - **The database path and the secrets are decided at runtime**, from the state directory (`Akshually.StateDir`). Never put either in `config/*.exs`, and never read a secret from the environment, with two exceptions, named so that no third one creeps in: the Forge tokens the user's own tools already export (`GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GITLAB_TOKEN`, read by `Akshually.Forge.Credentials`), and the per-launch Window token (`AKSHUALLY_TOKEN`) that the shell hands to the backend, its own child process, so that only the Window can reach the pages. The state directory also holds the old app's files, which the backend never reads or changes.
 - **The backend serves loopback only, over plain HTTP**, in every environment. Don't add `force_ssl`, a public host, `PHX_HOST` or any other server-style deployment config, and never bind beyond loopback. The release also starts no Erlang distribution (`rel/env.sh.eex`): by default it listens on every interface behind a cookie shared by every copy of the release. Stop it with a signal, not `bin/akshually stop`.
+- **The pages answer only the Window.** A backend started without the shell's token (`akshually app --headless`) serves no page and no LiveView socket: they answer 401, as they do to a wrong token (`AkshuallyWeb.WindowToken`). The guard is on unless a config opts out with `window_guard: false`, which only `config/test.exs` and `config/dev.exs` do, so a missing token never unguards anything and a release can't run unguarded. Tests of the pages go through `Phoenix.LiveViewTest`; one that fetches a page from a real headless backend asserts the 401.
 - **Don't block a process on the network or on `git`.** Slow work runs in a `Task` under a supervisor, and the caller is told when it's done.
 
 ### Style
@@ -91,7 +92,7 @@ In `backend/` (`mix precommit` runs the first five, in order):
 - `mix compile --warnings-as-errors`.
 - `mix credo --strict`.
 - `mix test --warnings-as-errors`, on Linux and macOS.
-- A release build (`MIX_ENV=prod mix release`) and `test/release_smoke.sh` against it: starts with no mix, creates and migrates its database, binds loopback only, leaves the old app's files alone.
+- A release build (`MIX_ENV=prod mix release`) and `test/release_smoke.sh` against it: starts with no mix, creates and migrates its database, binds loopback only, leaves the old app's files alone, serves no page without the shell's token.
 
 For the Rust code (the old crates until the cutover, then the shell):
 
