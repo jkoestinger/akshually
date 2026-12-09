@@ -41,6 +41,43 @@ defmodule Akshually.ReanchoringTest do
     assert [%{id: "T1", outdated: true, excerpt: "    one();\n"}] = Reviewing.wire(round).threads
   end
 
+  # A Thread on lines 2-3 of `lib.rs`, handed over; then the agent rewrites the file so that
+  # its code is gone. Returns the repository and the Session.
+  defp outdated_thread do
+    repo = TestRepo.init!()
+    TestRepo.write!(repo, "lib.rs", "fn base() {}\n")
+    TestRepo.commit!(repo, "base")
+    TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b2() {}\nfn c2() {}\n")
+    {:ok, session} = Reviewing.request_review(repo)
+    {:ok, _thread} = Reviewing.start_thread(session, lines(:new, 2, 3), "Why rename?")
+    {:ok, _round} = Reviewing.hand_over_round(session)
+    TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn everything_else() {}\n")
+    :ok = Reviewing.reanchor(session, :agent)
+    {repo, session}
+  end
+
+  test "an Outdated Thread stays in the Session with its code and Comments" do
+    {_repo, session} = outdated_thread()
+
+    assert [thread] = Reviewing.threads(session)
+
+    assert thread.outdated
+    assert thread.excerpt == "fn b2() {}\nfn c2() {}\n"
+    assert Reviewing.anchor(thread) == lines(:new, 2, 3)
+    assert Enum.map(thread.comments, & &1.body) == ["Why rename?"]
+  end
+
+  test "an Outdated Thread is placed again when its code comes back" do
+    {repo, session} = outdated_thread()
+
+    TestRepo.write!(repo, "lib.rs", "// back\nfn a() {}\nfn b2() {}\nfn c2() {}\n")
+    :ok = Reviewing.reanchor(session, :human)
+
+    assert [thread] = Reviewing.threads(session)
+    refute thread.outdated
+    assert Reviewing.anchor(thread) == lines(:new, 3, 4)
+  end
+
   @cases [
     {"lines moved down", "fn a() {}\nfn b() {}\nfn c() {}\n", {:new, 2, 3},
      "use x;\n\nfn a() {}\nfn b() {}\nfn c() {}\n", {:new, 4, 5}},
