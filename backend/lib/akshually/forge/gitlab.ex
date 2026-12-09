@@ -20,9 +20,6 @@ defmodule Akshually.Forge.GitLab do
   # GitLab's maximum page size.
   @page 100
 
-  # The most of a file read for its contents, as on GitHub.
-  @max_file 100 * 1024 * 1024
-
   @typep context :: %{host: Host.t(), api: String.t(), token: String.t()}
 
   @doc """
@@ -82,7 +79,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- context(host),
-         {:ok, response} <- send_request(ctx, :get, mr_url(ctx, pr, []), conditional(etag)) do
+         {:ok, response} <- send_request(ctx, :get, mr_url(ctx, pr, []), Http.conditional(etag)) do
       updated(ctx, pr, response)
     end
   end
@@ -95,9 +92,6 @@ defmodule Akshually.Forge.GitLab do
       {:ok, current, response.headers["etag"]}
     end
   end
-
-  defp conditional(nil), do: []
-  defp conditional(etag), do: [{"if-none-match", etag}]
 
   defp pull_request_from(ctx, pr, mr) do
     case mr["diff_refs"] do
@@ -117,7 +111,8 @@ defmodule Akshually.Forge.GitLab do
          }}
 
       _preparing ->
-        {:error, {:unexpected, ctx.host, "#{pr_name(pr)} has no diff yet; try again shortly"}}
+        {:error,
+         {:unexpected, ctx.host, "#{Http.pr_name(pr, "#")} has no diff yet; try again shortly"}}
     end
   end
 
@@ -181,23 +176,9 @@ defmodule Akshually.Forge.GitLab do
       project_url(ctx, pr, ["repository", "files", path, "raw"]) <>
         "?" <> URI.encode_query(ref: sha)
 
-    case send_request(ctx, :get, url, []) do
-      {:ok, %{status: status, body: body}}
-      when status in 200..299 and byte_size(body) <= @max_file ->
-        body
-
-      {:ok, %{status: status}} when status in 200..299 ->
-        {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
-
-      {:ok, response} ->
-        {:error,
-         Akshually.Forge.error_message(
-           failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
-         )}
-
-      {:error, reason} ->
-        {:error, Akshually.Forge.error_message(reason)}
-    end
+    ctx
+    |> send_request(:get, url, [])
+    |> Http.file_text(path, &failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
   end
 
   @doc """
@@ -282,15 +263,13 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def viewer(%Host{} = host) do
     with {:ok, ctx} <- context(host),
-         {:ok, %{"username" => login}} <- get_json(ctx, ctx.api <> "/user", host_pr(host)) do
+         {:ok, %{"username" => login}} <- get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
       {:ok, login}
     else
       {:ok, _other} -> {:error, {:unexpected, host, "GitLab answered no username"}}
       {:error, _reason} = error -> error
     end
   end
-
-  defp host_pr(host), do: %PullRequest{host: host.host, repo: "user", number: 0}
 
   # --- Publish ---
 
@@ -368,12 +347,13 @@ defmodule Akshually.Forge.GitLab do
         {:ok, refs}
 
       _preparing ->
-        {:error, {:unexpected, ctx.host, "#{pr_name(pr)} has no diff yet; try again shortly"}}
+        {:error,
+         {:unexpected, ctx.host, "#{Http.pr_name(pr, "#")} has no diff yet; try again shortly"}}
     end
   end
 
   defp not_moved(pr, %{"head_sha" => head}) do
-    if head == pr.head_sha, do: :ok, else: {:error, {:moved, pr_name(pr)}}
+    if head == pr.head_sha, do: :ok, else: {:error, {:moved, Http.pr_name(pr, "#")}}
   end
 
   defp takes_verdict(ctx, %{verdict: :request_changes}, version)
@@ -384,7 +364,9 @@ defmodule Akshually.Forge.GitLab do
 
   defp none_left_in_browser(ctx, pr) do
     with {:ok, left} <- get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr) do
-      if left == [], do: :ok, else: {:error, {:drafts_in_browser, pr_name(pr), length(left)}}
+      if left == [],
+        do: :ok,
+        else: {:error, {:drafts_in_browser, Http.pr_name(pr, "#"), length(left)}}
     end
   end
 
@@ -665,7 +647,7 @@ defmodule Akshually.Forge.GitLab do
         # review that went out, and a retry would post it twice. Publish checked that no draft
         # notes were left before; none now means they went out. One GitLab can't say about is
         # taken to have failed, as before asking.
-        if may_have_gone_through?(reason) and none_left?(ctx, pr),
+        if Akshually.Forge.may_have_gone_through?(reason) and none_left?(ctx, pr),
           do: :ok,
           else: {:error, reason, done}
     end
@@ -673,12 +655,6 @@ defmodule Akshually.Forge.GitLab do
 
   defp none_left?(ctx, pr),
     do: match?({:ok, []}, get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr))
-
-  # An answer that never came, or that makes no sense, or a server error.
-  defp may_have_gone_through?({:http, _host, _message}), do: true
-  defp may_have_gone_through?({:unexpected, _host, _message}), do: true
-  defp may_have_gone_through?({:api, _host, status, _message}), do: status >= 500
-  defp may_have_gone_through?(_reason), do: false
 
   # Best effort: the error that stopped Publish is the one to report.
   defp undo(ctx, pr, done) do
@@ -728,8 +704,7 @@ defmodule Akshually.Forge.GitLab do
 
   defp encode(segment), do: URI.encode(segment, &URI.char_unreserved?/1)
 
-  defp pr_name(pr), do: "#{pr.host}/#{pr.repo}##{pr.number}"
-  defp not_found(pr), do: {:not_found, pr_name(pr)}
+  defp not_found(pr), do: {:not_found, Http.pr_name(pr, "#")}
 
   defp send_request(ctx, method, url, headers, json \\ nil) do
     # Every token goes as a Bearer token: glab may hold an OAuth token, which needs one, and
@@ -766,20 +741,11 @@ defmodule Akshually.Forge.GitLab do
     end
   end
 
-  defp decode(ctx, %{status: status, body: body}, _missing) when status in 200..299 do
-    case Jason.decode(body) do
-      {:ok, json} -> {:ok, json}
-      {:error, error} -> {:error, {:unexpected, ctx.host, Exception.message(error)}}
-    end
-  end
+  defp decode(ctx, response, missing),
+    do: Http.decode(ctx.host, response, missing, &error_message/1)
 
-  defp decode(ctx, response, missing), do: {:error, failure(ctx, response, missing)}
-
-  defp failure(ctx, %{status: 401}, _missing), do: {:unauthorized, ctx.host, 401}
-  defp failure(_ctx, %{status: 404}, missing), do: missing
-
-  defp failure(ctx, %{status: status, body: body}, _missing),
-    do: {:api, ctx.host, status, error_message(body)}
+  defp failure(ctx, response, missing),
+    do: Http.failure(ctx.host, response, missing, &error_message/1)
 
   # GitLab answers `message` or `error`, and a `message` may be an object of field errors.
   defp error_message(body) do

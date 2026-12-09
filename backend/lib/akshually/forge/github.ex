@@ -20,9 +20,6 @@ defmodule Akshually.Forge.GitHub do
   # GitHub's maximum page size.
   @page 100
 
-  # The most bytes of a file read for its contents: GitHub's own limit for raw contents.
-  @max_file 100 * 1024 * 1024
-
   # The REST API version every request asks for.
   @api_version "2022-11-28"
 
@@ -63,7 +60,7 @@ defmodule Akshually.Forge.GitHub do
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- context(host),
          url = url(ctx, pr, ["pulls", to_string(pr.number)]),
-         {:ok, response} <- send_request(ctx, :get, url, conditional(etag)) do
+         {:ok, response} <- send_request(ctx, :get, url, Http.conditional(etag)) do
       updated(ctx, pr, response)
     end
   end
@@ -76,9 +73,6 @@ defmodule Akshually.Forge.GitHub do
       {:ok, pull_request_from(pr, pull), response.headers["etag"]}
     end
   end
-
-  defp conditional(nil), do: []
-  defp conditional(etag), do: [{"if-none-match", etag}]
 
   defp pull_request_from(pr, pull) do
     %{
@@ -169,23 +163,9 @@ defmodule Akshually.Forge.GitHub do
     url =
       url(ctx, pr, ["contents"] ++ String.split(path, "/")) <> "?" <> URI.encode_query(ref: sha)
 
-    case send_request(ctx, :get, url, [{"accept", "application/vnd.github.raw+json"}]) do
-      {:ok, %{status: status, body: body}}
-      when status in 200..299 and byte_size(body) <= @max_file ->
-        body
-
-      {:ok, %{status: status}} when status in 200..299 ->
-        {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
-
-      {:ok, response} ->
-        {:error,
-         Akshually.Forge.error_message(
-           failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
-         )}
-
-      {:error, reason} ->
-        {:error, Akshually.Forge.error_message(reason)}
-    end
+    ctx
+    |> send_request(:get, url, [{"accept", "application/vnd.github.raw+json"}])
+    |> Http.file_text(path, &failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
   end
 
   @impl Akshually.Forge
@@ -332,15 +312,13 @@ defmodule Akshually.Forge.GitHub do
   @impl Akshually.Forge
   def viewer(%Host{} = host) do
     with {:ok, ctx} <- context(host),
-         {:ok, %{"login" => login}} <- get_json(ctx, ctx.api <> "/user", host_pr(host)) do
+         {:ok, %{"login" => login}} <- get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
       {:ok, login}
     else
       {:ok, _other} -> {:error, {:unexpected, host, "GitHub answered no login"}}
       {:error, _reason} = error -> error
     end
   end
-
-  defp host_pr(host), do: %PullRequest{host: host.host, repo: "user", number: 0}
 
   # GitHub refuses authors approving or requesting changes on their own Pull Request.
   @impl Akshually.Forge
@@ -372,7 +350,7 @@ defmodule Akshually.Forge.GitHub do
   # that went out. Ask; only a review still pending failed, and is deleted (best effort: the
   # error that stopped Publish is the one to report).
   defp undo(ctx, review_id, reason) do
-    case may_have_gone_through?(reason) && submitted_url(ctx, review_id) do
+    case Akshually.Forge.may_have_gone_through?(reason) && submitted_url(ctx, review_id) do
       {:ok, url} ->
         {:ok, url}
 
@@ -390,14 +368,12 @@ defmodule Akshually.Forge.GitHub do
          %{"id" => id, "headRefOid" => head} <- get_in(data, ["repository", "pullRequest"]) do
       # GitHub would take the review against the old head, its Threads on lines that moved:
       # refuse, so the human reloads first.
-      if head == pr.head_sha, do: {:ok, id}, else: {:error, {:moved, pr_name(pr)}}
+      if head == pr.head_sha, do: {:ok, id}, else: {:error, {:moved, Http.pr_name(pr, "#")}}
     else
       {:error, _reason} = error -> error
-      _missing -> {:error, {:not_found, pr_name(pr)}}
+      _missing -> {:error, {:not_found, Http.pr_name(pr, "#")}}
     end
   end
-
-  defp pr_name(pr), do: "#{pr.host}/#{pr.repo}##{pr.number}"
 
   defp start_review(ctx, pr_id, pr) do
     input = %{"pullRequestId" => pr_id, "commitOID" => pr.head_sha}
@@ -474,11 +450,6 @@ defmodule Akshually.Forge.GitHub do
       string_at(ctx, data, ["submitPullRequestReview", "pullRequestReview", "url"])
     end
   end
-
-  # An answer that never came, or a server error: the review may be out all the same.
-  defp may_have_gone_through?({:http, _host, _message}), do: true
-  defp may_have_gone_through?({:api, _host, status, _message}), do: status >= 500
-  defp may_have_gone_through?(_reason), do: false
 
   # The web page of the review if it was submitted; `nil` while it is pending or unknown.
   defp submitted_url(ctx, review_id) do
@@ -606,20 +577,11 @@ defmodule Akshually.Forge.GitHub do
     end
   end
 
-  defp decode(ctx, %{status: status, body: body}, _missing) when status in 200..299 do
-    case Jason.decode(body) do
-      {:ok, json} -> {:ok, json}
-      {:error, error} -> {:error, {:unexpected, ctx.host, Exception.message(error)}}
-    end
-  end
+  defp decode(ctx, response, missing),
+    do: Http.decode(ctx.host, response, missing, &error_message/1)
 
-  defp decode(ctx, response, missing), do: {:error, failure(ctx, response, missing)}
-
-  defp failure(ctx, %{status: 401}, _missing), do: {:unauthorized, ctx.host, 401}
-  defp failure(_ctx, %{status: 404}, missing), do: missing
-
-  defp failure(ctx, %{status: status, body: body}, _missing),
-    do: {:api, ctx.host, status, error_message(body)}
+  defp failure(ctx, response, missing),
+    do: Http.failure(ctx.host, response, missing, &error_message/1)
 
   defp error_message(body) do
     case Jason.decode(body) do
