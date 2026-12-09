@@ -14,6 +14,7 @@ defmodule Akshually.Forge.Fake do
 
   alias Akshually.Changeset
   alias Akshually.Forge.GitHub
+  alias Akshually.Forge.GitLab
   alias Akshually.Forge.PullRequest
   alias Akshually.Forge.Review
 
@@ -125,6 +126,7 @@ defmodule Akshually.Forge.Fake do
   defp key(pr), do: {String.downcase(pr.host), pr.repo, pr.number}
 
   @impl Akshually.Forge
+  def recognise(%{kind: :gitlab} = host, url), do: GitLab.recognise(host, url)
   def recognise(host, url), do: GitHub.recognise(host, url)
 
   @impl Akshually.Forge

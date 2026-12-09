@@ -105,6 +105,55 @@ defmodule Akshually.PullRequestTest do
       assert {:ok, _} = Reviewing.open_pull_request(@url)
     end
 
+    test "serve a GitLab merge request as a Pull Request, named like any other", %{config: config} do
+      File.write!(config, ~s([[hosts]]\nkind = "gitlab"\nhost = "gitlab.example.com"\n))
+
+      Fake.put(
+        host: "gitlab.example.com",
+        repo: "platform/infra",
+        number: 97,
+        title: "Rotate credentials"
+      )
+
+      url = "https://gitlab.example.com/platform/infra/-/merge_requests/97/diffs"
+      assert {:ok, session} = Reviewing.open_pull_request(url)
+
+      assert {session.forge_host, session.repo, session.number, session.title} ==
+               {"gitlab.example.com", "platform/infra", 97, "Rotate credentials"}
+
+      assert Reviewing.name(session) == "platform/infra #97"
+      assert {:ok, same} = Reviewing.open_pull_request(String.replace_suffix(url, "/diffs", ""))
+      assert same.id == session.id
+    end
+
+    test "serve no GitLab unless it is configured, gitlab.com included", %{config: config} do
+      File.write!(config, "")
+      Fake.put(host: "gitlab.com", repo: "platform/infra", number: 97)
+
+      assert {:error, message} =
+               Reviewing.open_pull_request(
+                 "https://gitlab.com/platform/infra/-/merge_requests/97"
+               )
+
+      assert message =~ "isn't a Pull Request on a Forge akshually knows"
+    end
+
+    test "that has no GitLab token say how to give one, in GitLab's words", %{config: config} do
+      File.write!(config, ~s([[hosts]]\nkind = "gitlab"\nhost = "gitlab.example.com"\n))
+      pr = Fake.put(host: "gitlab.example.com", repo: "platform/infra", number: 97)
+      {:ok, hosts} = Akshually.Forge.hosts()
+      host = Enum.find(hosts, &(&1.host == "gitlab.example.com"))
+      Fake.fail(pr, {:no_credentials, host, "/home/me/config.toml"})
+
+      assert {:error, message} =
+               Reviewing.open_pull_request(
+                 "https://gitlab.example.com/platform/infra/-/merge_requests/97"
+               )
+
+      assert message =~ "glab auth login --hostname gitlab.example.com"
+      assert message =~ ~s(kind = "gitlab")
+    end
+
     test "can turn github.com off", %{config: config} do
       File.write!(config, ~s([[hosts]]\nkind = "github"\nhost = "github.com"\nenabled = false\n))
 

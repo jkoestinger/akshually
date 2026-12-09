@@ -57,7 +57,7 @@ config :akshually,
   ash_domains: [Akshually.Reviewing, Akshually.Config, Akshually.Preferences],
   generators: [timestamp_type: :utc_datetime],
   # Which module reads the Pull Requests of each kind of Forge host (`Akshually.Forge`).
-  forges: %{github: Akshually.Forge.GitHub}
+  forges: %{github: Akshually.Forge.GitHub, gitlab: Akshually.Forge.GitLab}
 
 # Configure the endpoint
 config :akshually, AkshuallyWeb.Endpoint,

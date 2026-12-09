@@ -15,6 +15,7 @@ defmodule Akshually.Forge.GitLab do
   alias Akshually.Forge.Http
   alias Akshually.Forge.PullRequest
   alias Akshually.Forge.RemoteThread
+  alias Akshually.Forge.Review
 
   # GitLab's maximum page size.
   @page 100
@@ -82,16 +83,16 @@ defmodule Akshually.Forge.GitLab do
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- context(host),
          {:ok, response} <- send_request(ctx, :get, mr_url(ctx, pr, []), conditional(etag)) do
-      case response do
-        %{status: 304} ->
-          {:ok, :unchanged}
+      updated(ctx, pr, response)
+    end
+  end
 
-        response ->
-          with {:ok, mr} <- decode(ctx, response, not_found(pr)),
-               {:ok, current} <- pull_request_from(ctx, pr, mr) do
-            {:ok, current, response.headers["etag"]}
-          end
-      end
+  defp updated(_ctx, _pr, %{status: 304}), do: {:ok, :unchanged}
+
+  defp updated(ctx, pr, response) do
+    with {:ok, mr} <- decode(ctx, response, not_found(pr)),
+         {:ok, current} <- pull_request_from(ctx, pr, mr) do
+      {:ok, current, response.headers["etag"]}
     end
   end
 
@@ -135,17 +136,22 @@ defmodule Akshually.Forge.GitLab do
     with {:ok, ctx} <- context(host),
          {:ok, listed} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
       files = listed |> Enum.map(&file_diff/1) |> Enum.sort_by(& &1.path)
-      paths = Map.new(listed, &{&1["new_path"], sides(&1)})
-      revisions = %{old: pr.base_sha, new: pr.head_sha}
-
-      read = fn side, path ->
-        case paths[path][side] do
-          nil -> ""
-          file -> read_file!(ctx, pr, file, revisions[side])
-        end
-      end
-
+      read = reader(ctx, pr, listed)
       {:ok, Changeset.mark_generated(%Changeset{files: files, base: pr.base_sha, read: read})}
+    end
+  end
+
+  # Reads a side of a file at the merge-base (old) or the head (new), from where the file is
+  # on that side: a renamed file's old side is at its old path.
+  defp reader(ctx, pr, listed) do
+    paths = Map.new(listed, &{&1["new_path"], sides(&1)})
+    revisions = %{old: pr.base_sha, new: pr.head_sha}
+
+    fn side, path ->
+      case paths[path][side] do
+        nil -> ""
+        file -> read_file!(ctx, pr, file, revisions[side])
+      end
     end
   end
 
@@ -334,7 +340,7 @@ defmodule Akshually.Forge.GitLab do
   would send too. A failure on the way deletes the draft notes and takes the approval back.
   """
   @impl Akshually.Forge
-  def publish(%Host{} = host, %PullRequest{} = pr, %Akshually.Forge.Review{} = review) do
+  def publish(%Host{} = host, %PullRequest{} = pr, %Review{} = review) do
     with {:ok, ctx} <- context(host),
          {:ok, mr} <- get_json(ctx, mr_url(ctx, pr, []), pr),
          {:ok, refs} <- diff_refs(ctx, pr, mr),
@@ -398,12 +404,19 @@ defmodule Akshually.Forge.GitLab do
 
   defp new_threads(ctx, pr, comments, refs, version) do
     with {:ok, diffs} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
-      Enum.reduce_while(comments, {:ok, []}, fn comment, {:ok, done} ->
-        case new_thread(ctx, comment, refs, diffs, version) do
-          {:ok, note} -> {:cont, {:ok, done ++ [note]}}
-          {:error, _reason} = error -> {:halt, error}
-        end
-      end)
+      comments
+      |> Enum.reduce_while({:ok, []}, &add_thread(&1, &2, ctx, refs, diffs, version))
+      |> case do
+        {:ok, done} -> {:ok, Enum.reverse(done)}
+        error -> error
+      end
+    end
+  end
+
+  defp add_thread(comment, {:ok, done}, ctx, refs, diffs, version) do
+    case new_thread(ctx, comment, refs, diffs, version) do
+      {:ok, note} -> {:cont, {:ok, [note | done]}}
+      {:error, _reason} = error -> {:halt, error}
     end
   end
 
@@ -475,7 +488,7 @@ defmodule Akshually.Forge.GitLab do
     note =
       case {comment.suggestion, side} do
         {code, :new} when is_binary(code) ->
-          Akshually.Forge.Review.with_suggestion(
+          Review.with_suggestion(
             comment.body,
             "suggestion:-#{last - first}+0",
             code

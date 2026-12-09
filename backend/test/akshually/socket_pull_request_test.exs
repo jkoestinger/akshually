@@ -59,6 +59,32 @@ defmodule Akshually.SocketPullRequestTest do
     assert Reviewing.list_sessions!() == []
   end
 
+  @tag :tmp_dir
+  test "opens a Session on a GitLab merge request, called a Pull Request", %{
+    runtime_dir: dir,
+    tmp_dir: tmp
+  } do
+    config = Path.join(tmp, "config.toml")
+    File.write!(config, ~s([[hosts]]\nkind = "gitlab"\nhost = "gitlab.example.com"\n))
+    previous = Application.fetch_env!(:akshually, :config_file)
+    Application.put_env(:akshually, :config_file, config)
+    on_exit(fn -> Application.put_env(:akshually, :config_file, previous) end)
+    Fake.put(host: "gitlab.example.com", repo: "platform/infra", number: 97, title: "Rotate")
+
+    review_pr(dir, "https://gitlab.example.com/platform/infra/-/merge_requests/97")
+
+    session =
+      Poll.until("the call to open a Session", fn -> List.first(Reviewing.list_sessions!()) end)
+
+    assert Reviewing.name(session) == "platform/infra #97"
+
+    # A URL on a GitLab that isn't configured says so in the CLI's own words.
+    sock = review_pr(dir, "https://gitlab.other.example/a/b/-/merge_requests/1")
+    assert %{"err" => %{"message" => message}} = read(sock)
+    assert message =~ "isn't a Pull Request on a Forge akshually knows"
+    refute message =~ "merge request"
+  end
+
   test "a URL that is no Pull Request fails the call", %{runtime_dir: dir} do
     sock = review_pr(dir, "https://example.org/some/page")
 
