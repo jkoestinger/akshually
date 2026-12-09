@@ -3,8 +3,8 @@ defmodule Akshually.Reviewing.Session do
   A Session: one continuous sitting between the human and at most one agent, here the
   Review of the local work on one branch of a repository.
 
-  Its Turn is whose move it waits on, and changes only through `hand_over_round` and
-  `give_turn_to_human`. Its Ending is how it ended, and only `approve` and `abandon` set it.
+  Its Turn is whose move it waits on, and changes only through `hand_over_round`,
+  `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve` and `abandon` set it.
   Every Session so far is the review of an agent that is its Author, so closing one is
   abandoning it; a co-Reviewer's Session will end as Closed instead. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
@@ -108,6 +108,15 @@ defmodule Akshually.Reviewing.Session do
       description "The agent asks for review again: the Turn is the human's."
       require_atomic? false
       change set_attribute(:turn, :human)
+    end
+
+    update :take_turn_back do
+      description "The human takes the Turn back from an agent that works on, to go on drafting. Rounds the agent never got go back to being Drafts."
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      validate attribute_equals(:turn, :agent), message: "it's already your Turn"
+      change set_attribute(:turn, :human)
+      change Changes.WithdrawRounds
     end
 
     update :abandon do
