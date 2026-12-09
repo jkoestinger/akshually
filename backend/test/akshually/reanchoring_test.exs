@@ -28,6 +28,19 @@ defmodule Akshually.ReanchoringTest do
     thread
   end
 
+  test "the agent is told in a Round that a Thread is Outdated" do
+    repo = TestRepo.init!()
+    TestRepo.write!(repo, "lib.rs", "fn f() {\n    one();\n}\n")
+    {:ok, session} = Reviewing.request_review(repo)
+    {:ok, _thread} = Reviewing.start_thread(session, lines(:new, 2, 2), "Why one?")
+    TestRepo.write!(repo, "lib.rs", "fn g() {}\n")
+    :ok = Reviewing.reanchor(session, :human)
+
+    {:ok, round} = Reviewing.hand_over_round(session)
+
+    assert [%{id: "T1", outdated: true, excerpt: "    one();\n"}] = Reviewing.wire(round).threads
+  end
+
   @cases [
     {"lines moved down", "fn a() {}\nfn b() {}\nfn c() {}\n", {:new, 2, 3},
      "use x;\n\nfn a() {}\nfn b() {}\nfn c() {}\n", {:new, 4, 5}},

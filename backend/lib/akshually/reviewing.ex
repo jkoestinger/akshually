@@ -391,12 +391,15 @@ defmodule Akshually.Reviewing do
   def wire(%Round{number: number} = round) do
     threads =
       for {thread, comments} <- round_threads(round) do
-        %{
+        base = %{
           id: thread_id(thread),
           anchor: anchor(thread),
           excerpt: thread.excerpt,
           comments: Enum.map(comments, &wire_comment(&1, number))
         }
+
+        # The CLI reads a missing `outdated` as false.
+        if thread.outdated, do: Map.put(base, :outdated, true), else: base
       end
 
     %{outcome: :round, number: number, threads: threads}

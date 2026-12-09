@@ -77,6 +77,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # In the changes since the last Round an old line is the Round's code, which a Thread can't
+  # be anchored on: Threads are anchored in the full Changeset.
+  def handle_event(
+        "select_line",
+        %{"side" => "old"},
+        %{assigns: %{view: :since_last_round}} = socket
+      ),
+      do: {:noreply, socket}
+
   def handle_event("select_line", params, socket) do
     %{"path" => path, "side" => side, "line" => line} = params
     side = String.to_existing_atom(side)
@@ -229,8 +238,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp listed?(changeset, path), do: Enum.any?(changeset.files, &(&1.path == path))
 
   @impl true
+  # A colour that finishes after the Changeset was replaced (`requested` was emptied) is of
+  # the old one, and is dropped.
   def handle_async({:colour, path}, {:ok, {:ok, file}}, socket) do
-    send_update(FileDiff, id: "file-" <> path, coloured: file)
+    if MapSet.member?(socket.assigns.requested, path),
+      do: send_update(FileDiff, id: "file-" <> path, coloured: file)
+
     {:noreply, socket}
   end
 

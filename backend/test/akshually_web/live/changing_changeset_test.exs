@@ -180,6 +180,16 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       refute has_element?(view, ~s([data-file="lib.rs"]))
     end
 
+    test "take no Thread on an old line, which is the Round's code there",
+         %{session: session, view: view} do
+      agent_asks_again(session)
+      show(view)
+
+      render_hook(view, "select_line", %{"path" => "other.rs", "side" => "old", "line" => "1"})
+
+      refute has_element?(view, "#composer")
+    end
+
     test "can be toggled off to show the full Changeset", %{session: session, view: view} do
       agent_asks_again(session)
       show(view)
