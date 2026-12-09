@@ -9,7 +9,7 @@ defmodule Akshually.SocketTest do
   alias Akshually.Socket
   alias Akshually.TestRepo
 
-  @version 3
+  @version Akshually.Socket.version()
   # Short, for a reply that must not come.
   @silence 200
 
@@ -19,18 +19,8 @@ defmodule Akshually.SocketTest do
     {:ok, repo: TestRepo.init!(), runtime_dir: runtime_dir}
   end
 
-  defp review(runtime_dir, repo) do
-    sock = connect(runtime_dir)
-    :ok = send_line(sock, %{v: @version, op: "review", cwd: repo})
-    sock
-  end
-
   defp wait_for_session(repo) do
-    session =
-      Poll.until("the review call to open a Session", fn ->
-        List.first(Reviewing.list_sessions!())
-      end)
-
+    session = await_session()
     assert session.repo == repo
     session
   end
@@ -133,13 +123,11 @@ defmodule Akshually.SocketTest do
 
     # The disconnect is noticed asynchronously: ask until a call is no longer refused.
     reply =
-      Enum.find_value(1..100, fn _ ->
+      Poll.until("the next review call not to be refused", fn ->
         sock = review(dir, repo)
 
         case :gen_tcp.recv(sock, 0, 100) do
           {:ok, line} ->
-            Process.sleep(10)
-
             if match?(%{"err" => %{"code" => "busy"}}, Jason.decode!(line)),
               do: nil,
               else: :answered

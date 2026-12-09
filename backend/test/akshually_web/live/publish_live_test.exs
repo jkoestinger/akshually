@@ -3,8 +3,6 @@ defmodule AkshuallyWeb.PublishLiveTest do
   # Publish, with a fake Forge. The rules are pinned at the domain (`publish_test.exs`).
   use AkshuallyWeb.ConnCase
 
-  alias Akshually.Changeset
-  alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.Fake
   alias Akshually.Forge.Host
   alias Akshually.Forge.RemoteThread
@@ -16,15 +14,7 @@ defmodule AkshuallyWeb.PublishLiveTest do
     Fake.reset()
     Fake.login_as("lee")
 
-    patch = "@@ -1,2 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n"
-
-    changeset = %Changeset{
-      files: [%FileDiff{path: "lib.rs", lines: Changeset.parse_patch(patch)}],
-      read: fn
-        :old, "lib.rs" -> "fn a() {}\nfn b() {}\n"
-        :new, "lib.rs" -> "fn a() {}\nfn b() { 1 }\nfn c() {}\n"
-      end
-    }
+    changeset = Fake.lib_changeset()
 
     remote = %RemoteThread{
       id: "PRT_1",

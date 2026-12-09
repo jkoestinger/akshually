@@ -12,7 +12,7 @@ defmodule Akshually.SocketCoReviewTest do
   alias Akshually.Reviewing
   alias Akshually.TestRepo
 
-  @version 3
+  @version Akshually.Socket.version()
   @url "https://github.com/acme/web/pull/7"
 
   setup do

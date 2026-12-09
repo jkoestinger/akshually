@@ -124,7 +124,13 @@ defmodule Akshually.UpdatesTest do
     repo = TestRepo.init!()
     :ok = Updates.available("0.2.0")
     review = Akshually.SocketClient.connect(runtime_dir)
-    :ok = Akshually.SocketClient.send_line(review, %{v: 3, op: "review", cwd: repo})
+
+    :ok =
+      Akshually.SocketClient.send_line(review, %{
+        v: Akshually.Socket.version(),
+        op: "review",
+        cwd: repo
+      })
 
     waiting =
       Akshually.Poll.until("the notice to name the waiting Session", fn ->

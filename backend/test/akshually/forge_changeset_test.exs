@@ -5,9 +5,10 @@ defmodule Akshually.ForgeChangesetTest do
 
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
+  alias Akshually.Forge.Fake
   alias Akshually.Reviewing.Anchor
 
-  @patch "@@ -1,2 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n"
+  @patch Fake.lib_patch()
 
   defp changeset(files) do
     texts = %{

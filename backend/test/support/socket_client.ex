@@ -4,6 +4,9 @@ defmodule Akshually.SocketClient do
   speaks the line-JSON protocol.
   """
 
+  alias Akshually.Poll
+  alias Akshually.Reviewing
+
   # Long enough for a reply that is already on its way.
   @reply_timeout 5_000
 
@@ -40,5 +43,21 @@ defmodule Akshually.SocketClient do
     reply = read(socket)
     :gen_tcp.close(socket)
     reply
+  end
+
+  @doc "Sends a `review` call for the repository `repo` and returns the connection it waits on."
+  @spec review(Path.t(), Path.t()) :: :gen_tcp.socket()
+  def review(runtime_dir, repo) do
+    socket = connect(runtime_dir)
+    :ok = send_line(socket, %{v: Akshually.Socket.version(), op: "review", cwd: repo})
+    socket
+  end
+
+  @doc "Waits for the first Session a `review` call opens, and returns it."
+  @spec await_session() :: Reviewing.Session.t()
+  def await_session do
+    Poll.until("the review call to open a Session", fn ->
+      List.first(Reviewing.list_sessions!())
+    end)
   end
 end

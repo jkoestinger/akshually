@@ -10,7 +10,7 @@ defmodule Akshually.ShellLinkTest do
   alias Akshually.Shell
   alias Akshually.TestRepo
 
-  @version 3
+  @version Akshually.Socket.version()
   # Short, for a line that must not come.
   @silence 200
 

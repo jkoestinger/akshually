@@ -21,12 +21,6 @@ defmodule Akshually.E2E.CliTest do
       {"AKSHUALLY_NO_LAUNCH", "1"}
     ]
 
-  defp wait_for_session do
-    Poll.until("the review call to reach the backend", fn ->
-      List.first(Reviewing.list_sessions!())
-    end)
-  end
-
   describe "against the backend served in this VM" do
     setup do
       dir = TestRepo.dir!()
@@ -39,7 +33,7 @@ defmodule Akshually.E2E.CliTest do
       repo: repo
     } do
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
-      session = wait_for_session()
+      session = await_session()
       assert Task.yield(cli, 200) == nil
 
       {:ok, _} = Reviewing.approve(session)
@@ -49,7 +43,7 @@ defmodule Akshually.E2E.CliTest do
 
     test "closing the Session prints Abandoned and exits 0", %{dir: dir, repo: repo} do
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
-      {:ok, _} = Reviewing.abandon(wait_for_session())
+      {:ok, _} = Reviewing.abandon(await_session())
 
       assert {out, 0} = Task.await(cli, 10_000)
       assert out =~ ~r/\AAbandoned: .*Stop working on this change\.\n\z/
@@ -61,7 +55,7 @@ defmodule Akshually.E2E.CliTest do
 
       assert E2E.cli(repo, ["draft", "--lines", "lib.rs:2", "Name it."], env(dir)) == {"T1\n", 0}
       assert E2E.cli(repo, ["draft", "--review", "Small."], env(dir)) == {"T2\n", 0}
-      session = wait_for_session()
+      session = await_session()
       assert session.agent == :co_reviewer
 
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
@@ -81,7 +75,7 @@ defmodule Akshually.E2E.CliTest do
 
       TestRepo.write!(repo, "after.txt", "the agent's work\n")
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
-      session = wait_for_session()
+      session = await_session()
       {:ok, changeset} = Reviewing.changeset(session)
       {:ok, _} = Reviewing.approve(session)
 
@@ -110,7 +104,7 @@ defmodule Akshually.E2E.CliTest do
 
       reviewed = fn args ->
         cli = Task.async(fn -> E2E.cli(repo, ["review" | args], env(dir)) end)
-        session = wait_for_session()
+        session = await_session()
         {:ok, changeset} = Reviewing.changeset(session)
         {:ok, _ended} = Reviewing.approve(session)
         Task.await(cli, 10_000)
@@ -163,7 +157,7 @@ defmodule Akshually.E2E.CliTest do
 
     test "review --format json prints the outcome as JSON", %{dir: dir, repo: repo} do
       cli = Task.async(fn -> E2E.cli(repo, ["review", "--format", "json"], env(dir)) end)
-      {:ok, _} = Reviewing.approve(wait_for_session())
+      {:ok, _} = Reviewing.approve(await_session())
 
       assert Task.await(cli, 10_000) == {~s({"outcome":"approved"}\n), 0}
     end
@@ -173,7 +167,7 @@ defmodule Akshually.E2E.CliTest do
       repo: repo
     } do
       first = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
-      session = wait_for_session()
+      session = await_session()
       {:ok, _} = Reviewing.approve(session)
       Task.await(first, 10_000)
 
@@ -191,8 +185,8 @@ defmodule Akshually.E2E.CliTest do
     test "an outcome the CLI never printed goes to the next review call", %{dir: dir, repo: repo} do
       # A client that takes the outcome and goes away before acknowledging, as a killed CLI does.
       socket = connect(dir)
-      :ok = send_line(socket, %{v: 3, op: "review", cwd: repo})
-      {:ok, _} = Reviewing.approve(wait_for_session())
+      :ok = send_line(socket, %{v: Akshually.Socket.version(), op: "review", cwd: repo})
+      {:ok, _} = Reviewing.approve(await_session())
       assert %{"ok" => %{"outcome" => "approved"}} = read(socket)
       :gen_tcp.close(socket)
 
@@ -206,7 +200,7 @@ defmodule Akshually.E2E.CliTest do
     end
 
     defp hand_over(repo, threads) do
-      session = wait_for_session()
+      session = await_session()
 
       for {anchor, body} <- threads,
           do: {:ok, _} = Reviewing.start_thread(session, anchor, body)
@@ -226,7 +220,7 @@ defmodule Akshually.E2E.CliTest do
       assert {_round, 0} = Task.await(cli, 10_000)
 
       Poll.until("the Round to be acknowledged", fn ->
-        Reviewing.pending_round(wait_for_session()) == nil
+        Reviewing.pending_round(await_session()) == nil
       end)
     end
 
@@ -294,7 +288,7 @@ defmodule Akshually.E2E.CliTest do
       repo_with_work(repo)
       # A client that takes the Round and goes away before acknowledging, as a killed CLI does.
       socket = connect(dir)
-      :ok = send_line(socket, %{v: 3, op: "review", cwd: repo})
+      :ok = send_line(socket, %{v: Akshually.Socket.version(), op: "review", cwd: repo})
       hand_over(repo, [{%{kind: :review}, "Add a changelog entry."}])
       assert %{"ok" => %{"outcome" => "round"}} = read(socket)
       :gen_tcp.close(socket)
@@ -308,7 +302,7 @@ defmodule Akshually.E2E.CliTest do
     test "reply and resolve answer at once and change the Thread", %{dir: dir, repo: repo} do
       repo_with_work(repo)
       handed_over_thread(dir, repo)
-      session = wait_for_session()
+      session = await_session()
 
       assert E2E.cli(repo, ["reply", "T1", "Done."], env(dir)) == {"", 0}
 
@@ -333,7 +327,7 @@ defmodule Akshually.E2E.CliTest do
     } do
       repo_with_work(repo)
       handed_over_thread(dir, repo)
-      session = wait_for_session()
+      session = await_session()
       {:ok, _} = Reviewing.give_turn_to_human(session)
       {:ok, _} = Reviewing.resolve_thread(hd(Reviewing.threads(session)))
       {:ok, _} = Reviewing.reopen_thread(hd(Reviewing.threads(session)))
@@ -411,7 +405,7 @@ defmodule Akshually.E2E.CliTest do
       url = "https://github.com/acme/web/pull/7"
 
       cli = Task.async(fn -> E2E.cli(repo, ["review", "--pr", url], env(dir)) end)
-      session = wait_for_session()
+      session = await_session()
       assert Reviewing.name(session) == "acme/web #7"
 
       {:ok, _} = Reviewing.abandon(session)
@@ -427,7 +421,7 @@ defmodule Akshually.E2E.CliTest do
       url = "https://github.com/acme/web/pull/7"
 
       cli = Task.async(fn -> E2E.cli(repo, ["review", "--pr", url], env(dir)) end)
-      session = wait_for_session()
+      session = await_session()
       {:ok, _thread} = Reviewing.start_thread(session, %{kind: :review}, "Close.")
 
       {:ok, _} = Reviewing.publish(session, :request_changes, "")
@@ -516,7 +510,7 @@ defmodule Akshually.E2E.CliTest do
 
     defp app_state(dir) do
       with {:ok, socket} <- try_connect(dir),
-           :ok <- send_line(socket, %{v: 3, op: "test.state"}),
+           :ok <- send_line(socket, %{v: Akshually.Socket.version(), op: "test.state"}),
            {:ok, line} <- :gen_tcp.recv(socket, 0, 2_000) do
         :gen_tcp.close(socket)
         with %{"ok" => state} <- Jason.decode!(line), do: state
@@ -546,7 +540,7 @@ defmodule Akshually.E2E.CliTest do
       state = wait_for_state(dir, &(&1["sessions"] != []))
       [%{"id" => id, "repo" => ^repo}] = state["sessions"]
 
-      human = %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}}
+      human = %{v: Akshually.Socket.version(), op: "test.human", cmd: %{approve: %{session: id}}}
       assert %{"ok" => %{}} = call(dir, human)
 
       assert Task.await(first, 30_000) == {"Approved.\n", 0}
@@ -576,7 +570,12 @@ defmodule Akshually.E2E.CliTest do
 
       assert files == ["after.txt"]
 
-      call(dir, %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}})
+      call(dir, %{
+        v: Akshually.Socket.version(),
+        op: "test.human",
+        cmd: %{approve: %{session: id}}
+      })
+
       Task.await(cli, 30_000)
     end
 
@@ -596,7 +595,13 @@ defmodule Akshually.E2E.CliTest do
         wait_for_state(dir, &(&1["sessions"] != []))
 
       assert files == ["tracked.txt"]
-      call(dir, %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}})
+
+      call(dir, %{
+        v: Akshually.Socket.version(),
+        op: "test.human",
+        cmd: %{approve: %{session: id}}
+      })
+
       Task.await(cli, 30_000)
     end
 
@@ -615,7 +620,12 @@ defmodule Akshually.E2E.CliTest do
 
       assert body =~ "Approve"
 
-      call(dir, %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}})
+      call(dir, %{
+        v: Akshually.Socket.version(),
+        op: "test.human",
+        cmd: %{approve: %{session: id}}
+      })
+
       Task.await(cli, 30_000)
     end
   end

@@ -10,7 +10,7 @@ defmodule Akshually.SocketPullRequestTest do
   alias Akshually.Socket
   alias Akshually.TestRepo
 
-  @version 3
+  @version Akshually.Socket.version()
   @url "https://github.com/acme/web/pull/482"
 
   setup do

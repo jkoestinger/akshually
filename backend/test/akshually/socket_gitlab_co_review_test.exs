@@ -14,7 +14,7 @@ defmodule Akshually.SocketGitLabCoReviewTest do
 
   @moduletag :tmp_dir
 
-  @version 3
+  @version Akshually.Socket.version()
   @url "https://gitlab.example.com/platform/infra/-/merge_requests/97"
 
   setup %{tmp_dir: tmp} do

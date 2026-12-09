@@ -9,7 +9,7 @@ defmodule Akshually.SocketLocalCoReviewTest do
   alias Akshually.Reviewing
   alias Akshually.TestRepo
 
-  @version 3
+  @version Akshually.Socket.version()
 
   setup do
     runtime_dir = TestRepo.dir!()

@@ -13,6 +13,7 @@ defmodule Akshually.Forge.Fake do
   use Agent
 
   alias Akshually.Changeset
+  alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.GitHub
   alias Akshually.Forge.GitLab
   alias Akshually.Forge.PullRequest
@@ -32,6 +33,22 @@ defmodule Akshually.Forge.Fake do
       pushed: %{},
       hold: nil
     }
+
+  @doc "A patch of `lib.rs` as a Forge sends it: the second line changed and a third added."
+  @spec lib_patch() :: String.t()
+  def lib_patch, do: "@@ -1,2 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n"
+
+  @doc "The Changeset of that patch, with the text of `lib.rs` on both sides."
+  @spec lib_changeset() :: Changeset.t()
+  def lib_changeset do
+    %Changeset{
+      files: [%FileDiff{path: "lib.rs", lines: Changeset.parse_patch(lib_patch())}],
+      read: fn
+        :old, "lib.rs" -> "fn a() {}\nfn b() {}\n"
+        :new, "lib.rs" -> "fn a() {}\nfn b() { 1 }\nfn c() {}\n"
+      end
+    }
+  end
 
   @doc "Makes the person reviewing known on the Forge as `login`."
   @spec login_as(String.t()) :: :ok

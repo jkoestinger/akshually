@@ -20,7 +20,7 @@ defmodule Akshually.Socket do
   use Supervisor
 
   @typedoc "The protocol's version. Bumped on any incompatible change."
-  @type version :: 3
+  @type version :: pos_integer()
 
   @version 3
 

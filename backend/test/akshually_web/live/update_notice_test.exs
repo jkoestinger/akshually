@@ -81,7 +81,14 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
     start_supervised!({Akshually.Socket, runtime_dir: runtime_dir})
     repo = TestRepo.init!()
     review = Akshually.SocketClient.connect(runtime_dir)
-    :ok = Akshually.SocketClient.send_line(review, %{v: 3, op: "review", cwd: repo})
+
+    :ok =
+      Akshually.SocketClient.send_line(review, %{
+        v: Akshually.Socket.version(),
+        op: "review",
+        cwd: repo
+      })
+
     session = Poll.until("the agent to wait", fn -> List.first(Reviewing.list_sessions!()) end)
     :ok = Shell.attach(self())
     :ok = Updates.installed("0.2.0")
