@@ -92,11 +92,20 @@ defmodule Akshually.Socket.Connection do
           id: session.id,
           repo: session.repo,
           branch: session.branch,
-          outcome: Reviewing.outcome(session)
+          outcome: Reviewing.outcome(session),
+          files: changeset_paths(session)
         }
       end
 
     {:ok, %{pid: List.to_integer(:os.getpid()), sessions: sessions}}
+  end
+
+  # The paths of the files the Window shows for the Session, for tests to look at.
+  defp changeset_paths(session) do
+    case Reviewing.changeset(session) do
+      {:ok, changeset} -> Enum.map(changeset.files, & &1.path)
+      {:error, _message} -> nil
+    end
   end
 
   defp test_human(%{"approve" => %{"session" => id}}) do

@@ -46,6 +46,104 @@ defmodule Akshually.E2E.CliTest do
       assert Task.await(cli, 10_000) == {"Approved.\n", 0}
     end
 
+    test "closing the Session prints Abandoned and exits 0", %{dir: dir, repo: repo} do
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+      {:ok, _} = Reviewing.abandon(wait_for_session())
+
+      assert {out, 0} = Task.await(cli, 10_000)
+      assert out =~ ~r/\AAbandoned: .*Stop working on this change\.\n\z/
+    end
+
+    test "start records the Session base, and the next review shows only what changed since",
+         %{dir: dir, repo: repo} do
+      TestRepo.write!(repo, "before.txt", "the human's work\n")
+
+      assert {out, 0} = E2E.cli(repo, ["start"], env(dir))
+      assert out =~ "Session base recorded"
+
+      TestRepo.write!(repo, "after.txt", "the agent's work\n")
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+      session = wait_for_session()
+      {:ok, changeset} = Reviewing.changeset(session)
+      {:ok, _} = Reviewing.approve(session)
+
+      assert Enum.map(changeset.files, & &1.path) == ["after.txt"]
+      assert {"Approved.\n", 0} = Task.await(cli, 10_000)
+    end
+
+    test "start outside a repository exits 1 and says why", %{dir: dir} do
+      {out, status} = E2E.cli(TestRepo.dir!(), ["start"], env(dir))
+
+      assert status == 1
+      assert out =~ "not a git repository"
+    end
+
+    test "review options reach the Changeset: --base, a range, and --no-untracked", %{
+      dir: dir,
+      repo: repo
+    } do
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "topic"])
+      TestRepo.write!(repo, "topic.txt", "topic\n")
+      TestRepo.commit!(repo, "topic work")
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+      TestRepo.write!(repo, "feature.txt", "feature\n")
+      TestRepo.commit!(repo, "feature work")
+      TestRepo.write!(repo, "untracked.txt", "u\n")
+
+      reviewed = fn args ->
+        cli = Task.async(fn -> E2E.cli(repo, ["review" | args], env(dir)) end)
+        session = wait_for_session()
+        {:ok, changeset} = Reviewing.changeset(session)
+        {:ok, ended} = Reviewing.approve(session)
+        Task.await(cli, 10_000)
+        {:ok, _} = Reviewing.acknowledge(ended)
+        changeset.files |> Enum.map(& &1.path) |> Enum.sort()
+      end
+
+      assert reviewed.([]) == ["feature.txt", "topic.txt", "untracked.txt"]
+      assert reviewed.(["--base", "topic"]) == ["feature.txt", "untracked.txt"]
+      assert reviewed.(["--no-untracked"]) == ["feature.txt", "topic.txt"]
+      assert reviewed.(["HEAD~1..HEAD"]) == ["feature.txt"]
+      assert reviewed.(["topic...feature"]) == ["feature.txt"]
+    end
+
+    test "review options that can't be used exit 1, or 2 when the CLI refuses them", %{
+      dir: dir,
+      repo: repo
+    } do
+      assert {out, 1} = E2E.cli(repo, ["review", "--base", "no-such-ref"], env(dir))
+      assert out =~ "no-such-ref"
+      assert {_, 1} = E2E.cli(repo, ["review", "HEAD"], env(dir))
+
+      for args <- [
+            ["--base", "main", "HEAD~1..HEAD"],
+            ["--untracked", "--no-untracked"],
+            ["--untracked", "HEAD~1..HEAD"],
+            ["--no-untracked", "HEAD~1..HEAD"]
+          ] do
+        assert {_, 2} = E2E.cli(repo, ["review" | args], env(dir))
+      end
+
+      assert Reviewing.list_sessions!() == []
+    end
+
+    test "an invalid config file is an error that names the file", %{dir: dir, repo: repo} do
+      config = Path.join(dir, "config.toml")
+      File.write!(config, "untracked = [")
+      previous = Application.get_env(:akshually, :config_file)
+      Application.put_env(:akshually, :config_file, config)
+      on_exit(fn -> Application.put_env(:akshually, :config_file, previous) end)
+
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+      session = wait_for_session()
+
+      assert {:error, message} = Reviewing.changeset(session)
+      assert message =~ config
+      assert message =~ "is not a valid akshually config"
+      {:ok, _} = Reviewing.approve(session)
+      Task.await(cli, 10_000)
+    end
+
     test "review --format json prints the outcome as JSON", %{dir: dir, repo: repo} do
       cli = Task.async(fn -> E2E.cli(repo, ["review", "--format", "json"], env(dir)) end)
       {:ok, _} = Reviewing.approve(wait_for_session())
@@ -116,7 +214,9 @@ defmodule Akshually.E2E.CliTest do
         {"AKSHUALLY_STATE_DIR", dir},
         {"AKSHUALLY_RUNTIME_DIR", dir},
         {"AKSHUALLY_BACKEND", release},
-        {"AKSHUALLY_TEST_CONTROL", "1"}
+        {"AKSHUALLY_TEST_CONTROL", "1"},
+        # Not the developer's own settings.
+        {"AKSHUALLY_CONFIG", Path.join(dir, "no-config.toml")}
       ]
 
       on_exit(fn -> stop_app(dir) end)
@@ -167,6 +267,26 @@ defmodule Akshually.E2E.CliTest do
       [%{"id" => next}] = Enum.reject(again["sessions"], &(&1["id"] == id))
       assert %{"ok" => %{}} = call(dir, %{human | cmd: %{approve: %{session: next}}})
       assert Task.await(second, 30_000) == {~s({"outcome":"approved"}\n), 0}
+    end
+
+    test "a Session base survives a restart of the app", ctx do
+      %{dir: dir, repo: repo, env: env} = ctx
+      TestRepo.write!(repo, "before.txt", "the human's work\n")
+      assert {_, 0} = E2E.cli(repo, ["start"], env)
+      %{"pid" => pid} = wait_for_state(dir, &is_map/1)
+      {_, 0} = System.cmd("kill", [to_string(pid)])
+      Poll.until("the app to stop", fn -> not is_map(app_state(dir)) end)
+
+      TestRepo.write!(repo, "after.txt", "the agent's work\n")
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env) end)
+
+      %{"sessions" => [%{"id" => id, "files" => files}]} =
+        wait_for_state(dir, &(&1["sessions"] != []))
+
+      assert files == ["after.txt"]
+
+      call(dir, %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}})
+      Task.await(cli, 30_000)
     end
 
     test "the launched app serves the Session's page", ctx do
