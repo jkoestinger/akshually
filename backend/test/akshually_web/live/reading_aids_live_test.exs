@@ -62,6 +62,29 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
     end
   end
 
+  describe "large files" do
+    test "start folded, with a note, when they change over 2,000 lines or take over 1 MiB",
+         %{conn: conn, repo: repo} do
+      TestRepo.write!(repo, "many.txt", String.duplicate("x\n", 2001))
+      TestRepo.write!(repo, "edge.txt", String.duplicate("x\n", 2000))
+
+      TestRepo.write!(
+        repo,
+        "wide.txt",
+        String.duplicate(String.duplicate("y", 400_000) <> "\n", 3)
+      )
+
+      {:ok, session} = Reviewing.request_review(repo)
+      view = open(conn, session)
+
+      assert folded?(view, "many.txt")
+      assert has_element?(view, file("many.txt"), "Large file")
+      assert folded?(view, "wide.txt")
+      refute folded?(view, "edge.txt")
+      refute has_element?(view, file("edge.txt"), "Large file")
+    end
+  end
+
   describe "ticking a file as viewed" do
     test "folds it, and unticking unfolds it", %{conn: conn, session: session} do
       view = open(conn, session)

@@ -52,9 +52,19 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp forget_old_file(socket, _without_file), do: socket
 
   defp start_folded(%{assigns: %{folded: nil, file: file, viewed?: viewed?}} = socket),
-    do: assign(socket, :folded, file.generated? or viewed?)
+    do: assign(socket, :folded, file.generated? or viewed? or large?(file))
 
   defp start_folded(socket), do: socket
+
+  # A file that changes more than this many lines, or whose diff takes more than this many
+  # bytes, starts folded: drawing it would drown the rest of the Review.
+  @large_lines 2_000
+  @large_bytes 1024 * 1024
+
+  defp large?(file) do
+    changed = Enum.count(file.lines, &(&1.kind in [:added, :removed]))
+    changed > @large_lines or Enum.sum_by(file.lines, &byte_size(&1.text)) > @large_bytes
+  end
 
   @impl true
   def handle_event("toggle_fold", _params, socket),
@@ -91,6 +101,9 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         {@file.path}
         <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
         <span :if={@file.generated?} class="badge badge-sm badge-ghost">Generated file</span>
+        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-ghost">
+          Large file
+        </span>
         <span class="ml-auto flex items-center gap-2 font-sans">
           <button
             :if={markdown?(@file)}
