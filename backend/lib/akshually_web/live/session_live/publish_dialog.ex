@@ -153,7 +153,21 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
                   sent={false}
                 />
               </div>
-              <p :if={plan.kept == [] and plan.discarded == []} class="text-sm opacity-70">
+              <p
+                :for={{what, threads} <- [{"Resolve", plan.resolve}, {"Reopen", plan.reopen}]}
+                :if={threads != []}
+                data-resolve-thread
+                class="text-sm"
+              >
+                {what} on the Forge: {Enum.map_join(threads, ", ", &Reviewing.thread_id/1)}
+              </p>
+              <p
+                :if={
+                  plan.kept == [] and plan.discarded == [] and plan.resolve == [] and
+                    plan.reopen == []
+                }
+                class="text-sm opacity-70"
+              >
                 No Drafts: only the Verdict and summary go out.
               </p>
             </div>

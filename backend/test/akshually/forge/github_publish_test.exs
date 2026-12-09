@@ -216,6 +216,69 @@ defmodule Akshually.Forge.GitHubPublishTest do
              ] = inputs(ctx.server, "addPullRequestReviewThreadReply")
     end
 
+    test "marks Threads Resolved and reopens others before the review is submitted", ctx do
+      serve(ctx.server, %{
+        "resolveReviewThread" => fn _ ->
+          %{"resolveReviewThread" => %{"thread" => %{"id" => "PRRT_1"}}}
+        end,
+        "unresolveReviewThread" => fn _ ->
+          %{"unresolveReviewThread" => %{"thread" => %{"id" => "PRRT_2"}}}
+        end
+      })
+
+      review = %Review{verdict: :approve, resolve: ["PRRT_1"], reopen: ["PRRT_2"]}
+
+      assert {:ok, @review_url} = GitHub.publish(ctx.host, ctx.pr, review)
+
+      assert [%{"threadId" => "PRRT_1"}] = inputs(ctx.server, "resolveReviewThread")
+      assert [%{"threadId" => "PRRT_2"}] = inputs(ctx.server, "unresolveReviewThread")
+
+      assert List.last(operations(ctx.server)) == "submitPullRequestReview"
+    end
+
+    test "that fails to resolve a Thread undoes those it did and deletes the pending review",
+         ctx do
+      serve(ctx.server, %{
+        "resolveReviewThread" => fn %{"input" => %{"threadId" => id}} ->
+          %{"resolveReviewThread" => %{"thread" => %{"id" => id}}}
+        end,
+        "unresolveReviewThread" => fn
+          %{"input" => %{"threadId" => "PRRT_2"}} ->
+            {:errors, "Could not resolve"}
+
+          %{"input" => %{"threadId" => id}} ->
+            %{"unresolveReviewThread" => %{"thread" => %{"id" => id}}}
+        end
+      })
+
+      review = %Review{verdict: :approve, resolve: ["PRRT_1"], reopen: ["PRRT_2"]}
+
+      assert {:error, {:api, _host, 200, "Could not resolve"}} =
+               GitHub.publish(ctx.host, ctx.pr, review)
+
+      # The reopening that failed was tried, and the Thread resolved before it is reopened again.
+      assert [%{"threadId" => "PRRT_2"}, %{"threadId" => "PRRT_1"}] =
+               inputs(ctx.server, "unresolveReviewThread")
+
+      assert List.last(operations(ctx.server)) == "deletePullRequestReview"
+      refute "submitPullRequestReview" in operations(ctx.server)
+    end
+
+    test "whose submit answer is lost but went through keeps the Threads as resolved", ctx do
+      serve(ctx.server, %{
+        "resolveReviewThread" => fn _ ->
+          %{"resolveReviewThread" => %{"thread" => %{"id" => "PRRT_1"}}}
+        end,
+        "submitPullRequestReview" => fn _ -> {502, "Bad Gateway"} end,
+        "node" => fn _ -> %{"node" => %{"state" => "APPROVED", "url" => @review_url}} end
+      })
+
+      review = %Review{verdict: :approve, resolve: ["PRRT_1"]}
+
+      assert GitHub.publish(ctx.host, ctx.pr, review) == {:ok, @review_url}
+      refute "unresolveReviewThread" in operations(ctx.server)
+    end
+
     test "that GitHub refuses a Thread of deletes the pending review and submits nothing", ctx do
       serve(ctx.server, %{
         "addPullRequestReviewThread" => fn _ -> {:errors, "Line could not be resolved"} end

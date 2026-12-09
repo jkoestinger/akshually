@@ -337,7 +337,8 @@ defmodule Akshually.Forge.GitLab do
       sending = %{
         notes: notes,
         approve_at: if(approve?, do: refs["head_sha"]),
-        reviewer_state: reviewer_state(review.verdict, version)
+        reviewer_state: reviewer_state(review.verdict, version),
+        resolutions: resolutions(review)
       }
 
       with :ok <- send_review(ctx, pr, sending), do: {:ok, mr["web_url"]}
@@ -379,12 +380,39 @@ defmodule Akshually.Forge.GitLab do
     summary = if review.body == "", do: [], else: [%{"note" => review.body}]
 
     with {:ok, threads} <- new_threads(ctx, pr, review.comments, refs, version) do
-      replies =
-        for reply <- review.replies,
-            do: %{"note" => reply.body, "in_reply_to_discussion_id" => reply.thread}
+      replies = for reply <- review.replies, do: reply_note(reply, review.resolve)
 
       {:ok, summary ++ threads ++ replies}
     end
+  end
+
+  # A reply resolves its Thread as it is published, when the Thread is to be Resolved.
+  defp reply_note(reply, resolve) do
+    note = %{"note" => reply.body, "in_reply_to_discussion_id" => reply.thread}
+    if reply.thread in resolve, do: Map.put(note, "resolve_discussion", true), else: note
+  end
+
+  # The Resolved changes beyond what the replies do: `{thread, resolved?}`.
+  defp resolutions(review) do
+    replied = MapSet.new(review.replies, & &1.thread)
+
+    for(thread <- review.resolve, thread not in replied, do: {thread, true}) ++
+      for thread <- review.reopen, do: {thread, false}
+  end
+
+  # After the draft notes and before the approval, so a refusal leaves little to undo.
+  defp set_resolved(ctx, pr, resolutions, done) do
+    Enum.reduce_while(resolutions, {:ok, done}, fn {thread, resolved?}, {:ok, done} ->
+      url = pull_request_url(ctx, pr, ["discussions", thread])
+
+      case write(ctx, :put, url, %{"resolved" => resolved?}, pr) do
+        {:ok, _response} ->
+          {:cont, {:ok, %{done | resolved: done.resolved ++ [{thread, resolved?}]}}}
+
+        {:error, reason} ->
+          {:halt, {:error, reason, done}}
+      end
+    end)
   end
 
   defp new_threads(_ctx, _pr, [], _refs, _version), do: {:ok, []}
@@ -599,9 +627,10 @@ defmodule Akshually.Forge.GitLab do
   # Creates the draft notes, approves, then bulk publishes the draft notes with the reviewer
   # state; a failure undoes what was sent.
   defp send_review(ctx, pr, sending) do
-    done = %{notes: [], approved: false}
+    done = %{notes: [], approved: false, resolved: []}
 
     with {:ok, done} <- create_notes(ctx, pr, sending.notes, done),
+         {:ok, done} <- set_resolved(ctx, pr, sending.resolutions, done),
          {:ok, done} <- approve(ctx, pr, sending.approve_at, done),
          :ok <- bulk_publish(ctx, pr, sending.reviewer_state, done) do
       :ok
@@ -665,6 +694,17 @@ defmodule Akshually.Forge.GitLab do
       ctx
       |> write(:delete, pull_request_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
       |> warn_unless_done("delete the draft note #{id}")
+    end
+
+    for {thread, resolved?} <- done.resolved do
+      ctx
+      |> write(
+        :put,
+        pull_request_url(ctx, pr, ["discussions", thread]),
+        %{"resolved" => not resolved?},
+        pr
+      )
+      |> warn_unless_done("take back the Resolved change of #{thread}")
     end
 
     if done.approved do

@@ -212,6 +212,23 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # What the human wants of a Thread already on the Forge, which Publish does there.
+  def handle_event("ask_resolution", %{"id" => id, "resolved" => resolved}, socket) do
+    %{session: session, remote_threads: remote_threads} = socket.assigns
+    remote = remote_threads.ok? && Enum.find(remote_threads.result, &(&1.id == id))
+
+    with %Akshually.Forge.RemoteThread{} <- remote,
+         {:ok, _thread} <- Reviewing.set_forge_resolution(session, remote, resolved == "true") do
+      {:noreply, load(socket, session)}
+    else
+      {:error, error} ->
+        {:noreply, put_flash(socket, :error, message(error))}
+
+      _gone ->
+        {:noreply, put_flash(socket, :error, "that Thread is no longer on the Pull Request")}
+    end
+  end
+
   def handle_event("open_publish", _params, socket),
     do: {:noreply, assign(socket, :publishing, true)}
 
@@ -435,7 +452,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
         thread
         | drafts: drafts,
           replying?: thread.id == replying,
-          repliable?: reviewable?(session)
+          repliable?: reviewable?(session),
+          resolution: Enum.find_value(replies, &(&1.forge_id == thread.id && &1.forge_resolution))
       }
     end
   end

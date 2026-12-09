@@ -720,6 +720,56 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The human wants `remote`, a Thread already on the Pull Request's Forge, Resolved (`true`) or
+  open (`false`) there once Publish sends the review. Asking for what the Forge's Thread is
+  already takes back an earlier ask. Errors when the Session is not a Pull Request or has
+  ended.
+  """
+  @spec set_forge_resolution(Session.t(), Forge.RemoteThread.t(), boolean()) ::
+          {:ok, Thread.t() | nil} | {:error, Exception.t()}
+  def set_forge_resolution(%Session{id: id}, %Forge.RemoteThread{} = remote, resolved?) do
+    on_forge? = remote.resolved_by != nil
+
+    resolution =
+      cond do
+        resolved? == on_forge? -> nil
+        resolved? -> :resolve
+        true -> :reopen
+      end
+
+    existing =
+      Thread
+      |> Ash.Query.filter(session_id == ^id and forge_id == ^remote.id)
+      |> Ash.read_one!()
+
+    case {existing, resolution} do
+      {nil, nil} ->
+        {:ok, nil}
+
+      {nil, resolution} ->
+        Thread
+        |> Ash.Changeset.for_create(:resolve_in_forge_thread, %{
+          session_id: id,
+          remote: remote,
+          resolution: resolution
+        })
+        |> Ash.create()
+
+      {%Thread{} = thread, resolution} ->
+        with :ok <- Drafts.check_open(id) |> as_error() do
+          thread
+          |> Ash.Changeset.for_update(:ask_forge_resolution, %{resolution: resolution})
+          |> Ash.update()
+        end
+    end
+  end
+
+  defp as_error(:ok), do: :ok
+
+  defp as_error({:error, message}) when is_binary(message),
+    do: {:error, Ash.Error.to_ash_error(message)}
+
   defp reply_again(thread, body) do
     with :ok <- Drafts.check_open(thread.session_id),
          :ok <- CommentRules.check(%{kind: :file}, body, nil),

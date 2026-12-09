@@ -468,6 +468,62 @@ defmodule Akshually.Forge.GitLabPublishTest do
     end
   end
 
+  describe "resolving and reopening Threads" do
+    setup ctx do
+      gitlab(ctx, "19.2.0")
+      Mock.route(ctx.server, "PUT", @mr <> "/discussions/t2", {200, [], %{}})
+      Mock.route(ctx.server, "PUT", @mr <> "/discussions/t3", {200, [], %{}})
+      :ok
+    end
+
+    test "resolves with the reply that is sent, and the others and reopens after the notes",
+         ctx do
+      review =
+        review(:feedback, "Summary.",
+          replies: [%Review.Reply{thread: "t1", body: "Done."}],
+          resolve: ["t1", "t2"],
+          reopen: ["t3"]
+        )
+
+      assert {:ok, _url} = GitLab.publish(ctx.host, ctx.pr, review)
+
+      assert writes(ctx) == [
+               {"POST", "/draft_notes", %{"note" => "Summary."}},
+               {"POST", "/draft_notes",
+                %{
+                  "note" => "Done.",
+                  "in_reply_to_discussion_id" => "t1",
+                  "resolve_discussion" => true
+                }},
+               {"PUT", "/discussions/t2", %{"resolved" => true}},
+               {"PUT", "/discussions/t3", %{"resolved" => false}},
+               {"POST", "/draft_notes/bulk_publish", %{"reviewer_state" => "reviewed"}}
+             ]
+    end
+
+    test "that fails takes the Resolved changes back, with the draft notes", ctx do
+      Mock.route(ctx.server, "POST", @mr <> "/draft_notes/bulk_publish", {
+        429,
+        [],
+        %{"message" => "Try again later."}
+      })
+
+      review = review(:feedback, "Summary.", resolve: ["t2"], reopen: ["t3"])
+
+      assert {:error, {:api, _host, 429, _message}} = GitLab.publish(ctx.host, ctx.pr, review)
+
+      assert [
+               {"POST", "/draft_notes", _},
+               {"PUT", "/discussions/t2", %{"resolved" => true}},
+               {"PUT", "/discussions/t3", %{"resolved" => false}},
+               {"POST", "/draft_notes/bulk_publish", _},
+               {"DELETE", "/draft_notes/501", nil},
+               {"PUT", "/discussions/t2", %{"resolved" => false}},
+               {"PUT", "/discussions/t3", %{"resolved" => true}}
+             ] = writes(ctx)
+    end
+  end
+
   describe "a failure on the way" do
     test "deletes the draft notes and undoes the approval", ctx do
       gitlab(ctx, "19.2.0")

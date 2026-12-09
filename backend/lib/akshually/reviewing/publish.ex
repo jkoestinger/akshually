@@ -35,6 +35,7 @@ defmodule Akshually.Reviewing.Publish do
 
     with {:ok, on_forge} <- forge_thread_ids(threads, host, pr) do
       %{kept: kept, discarded: discarded} = Publishing.sort(threads, on_forge)
+      %{resolve: resolve, reopen: reopen} = Publishing.resolutions(threads, on_forge)
 
       {:ok,
        %Publishing.Plan{
@@ -43,7 +44,9 @@ defmodule Akshually.Reviewing.Publish do
          own?: own?,
          verdicts: verdicts,
          kept: kept,
-         discarded: discarded
+         discarded: discarded,
+         resolve: resolve,
+         reopen: reopen
        }}
     end
   end
@@ -53,7 +56,7 @@ defmodule Akshually.Reviewing.Publish do
   defp forge_thread_ids(threads, host, pr) do
     if Enum.any?(threads, &is_binary(&1.forge_id)) do
       with {:ok, remote} <- forge_call(Forge.threads(host, pr)),
-           do: {:ok, MapSet.new(remote, & &1.id)}
+           do: {:ok, Map.new(remote, &{&1.id, &1.resolved_by != nil})}
     else
       {:ok, :all}
     end
@@ -93,7 +96,7 @@ defmodule Akshually.Reviewing.Publish do
          {:ok, offered} <- forge_call(Forge.verdicts(host, pr, own?)),
          :ok <- offered?(offered, verdict),
          {:ok, %{kept: kept} = plan} <- plan(session, host, pr, own?, offered),
-         review = Publishing.review(verdict, summary, plan.kept),
+         review = Publishing.review(verdict, summary, plan.kept, plan),
          :ok <- not_empty(review),
          {:ok, url} <- forge_call(Forge.publish(host, pr, review)) do
       record(session, verdict, url, kept)
@@ -102,6 +105,7 @@ defmodule Akshually.Reviewing.Publish do
 
   defp record(session, verdict, url, kept) do
     ids = for {_thread, comments} <- kept, comment <- comments, do: comment.id
+    clear_resolutions(session)
 
     session
     |> Ash.Changeset.for_update(:publish, %{verdict: verdict, url: url, comment_ids: ids})
@@ -115,6 +119,15 @@ defmodule Akshually.Reviewing.Publish do
       {:error, error} ->
         Logger.error("published to #{url} but can't record it: #{Reviewing.message(error)}")
         {:ok, session}
+    end
+  end
+
+  # What the human asked of the Forge's Threads is sent, or moot by now: not asked again.
+  defp clear_resolutions(session) do
+    for %{forge_resolution: asked} = thread when asked != nil <- Reviewing.threads(session) do
+      thread
+      |> Ash.Changeset.for_update(:ask_forge_resolution, %{resolution: nil})
+      |> Ash.update!()
     end
   end
 

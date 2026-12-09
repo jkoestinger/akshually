@@ -309,6 +309,18 @@ defmodule Akshually.Forge.GitHub do
   }
   """
 
+  @resolve_thread """
+  mutation($input: ResolveReviewThreadInput!) {
+    resolveReviewThread(input: $input) { thread { id } }
+  }
+  """
+
+  @unresolve_thread """
+  mutation($input: UnresolveReviewThreadInput!) {
+    unresolveReviewThread(input: $input) { thread { id } }
+  }
+  """
+
   # --- Publish ---
 
   @impl Akshually.Forge
@@ -339,24 +351,62 @@ defmodule Akshually.Forge.GitHub do
          {:ok, review_id} <- start_review(ctx, pr_id, pr) do
       case fill_and_submit(ctx, review_id, review) do
         {:ok, url} -> {:ok, url}
-        {:error, reason} -> undo(ctx, review_id, reason)
+        {:error, reason, done} -> undo(ctx, review_id, reason, done)
       end
     end
   end
 
+  # What the Threads and replies and then the Verdict do, with the Resolved changes made on
+  # the way (`{thread, resolved?}`) when it fails, to be undone.
   defp fill_and_submit(ctx, review_id, review) do
-    with :ok <- fill(ctx, review_id, review), do: submit(ctx, review_id, review)
+    with :ok <- fill(ctx, review_id, review) |> no_changes_yet(),
+         {:ok, done} <- set_resolved(ctx, review) do
+      case submit(ctx, review_id, review) do
+        {:ok, url} -> {:ok, url}
+        {:error, reason} -> {:error, reason, done}
+      end
+    end
+  end
+
+  defp no_changes_yet(:ok), do: :ok
+  defp no_changes_yet({:error, reason}), do: {:error, reason, []}
+
+  # Each Thread to resolve, then each to reopen; stops at the first that fails.
+  defp set_resolved(ctx, review) do
+    changes = Enum.map(review.resolve, &{&1, true}) ++ Enum.map(review.reopen, &{&1, false})
+
+    Enum.reduce_while(changes, {:ok, []}, fn {thread, resolved?}, {:ok, done} ->
+      case set_resolved(ctx, thread, resolved?) do
+        :ok -> {:cont, {:ok, [{thread, resolved?} | done]}}
+        {:error, reason} -> {:halt, {:error, reason, done}}
+      end
+    end)
+  end
+
+  defp set_resolved(ctx, thread, resolved?) do
+    {mutation, field} =
+      if resolved?,
+        do: {@resolve_thread, "resolveReviewThread"},
+        else: {@unresolve_thread, "unresolveReviewThread"}
+
+    with {:ok, data} <- graphql(ctx, mutation, %{"input" => %{"threadId" => thread}}),
+         {:ok, _id} <- string_at(ctx, data, [field, "thread", "id"]) do
+      :ok
+    end
   end
 
   # The submit may have gone through with its answer lost: deleting would take back a review
-  # that went out. Ask; only a review still pending failed, and is deleted (best effort: the
-  # error that stopped Publish is the one to report).
-  defp undo(ctx, review_id, reason) do
+  # that went out, and undoing the Resolved changes would undo what it sent. Ask; only a
+  # review still pending failed, and is deleted with the Resolved changes made taken back
+  # (best effort: the error that stopped Publish is the one to report).
+  defp undo(ctx, review_id, reason, done) do
     case Akshually.Forge.may_have_gone_through?(reason) && submitted_url(ctx, review_id) do
       {:ok, url} ->
         {:ok, url}
 
       _failed ->
+        Enum.each(done, &take_back(ctx, &1))
+
         with {:error, failed} <-
                graphql(ctx, @delete_review, %{"input" => %{"pullRequestReviewId" => review_id}}) do
           Logger.warning(
@@ -365,6 +415,14 @@ defmodule Akshually.Forge.GitHub do
         end
 
         {:error, reason}
+    end
+  end
+
+  defp take_back(ctx, {thread, resolved?}) do
+    with {:error, failed} <- set_resolved(ctx, thread, not resolved?) do
+      Logger.warning(
+        "can't take back the Resolved change of #{thread}: #{Akshually.Forge.error_message(failed)}"
+      )
     end
   end
 

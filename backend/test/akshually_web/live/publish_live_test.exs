@@ -114,6 +114,61 @@ defmodule AkshuallyWeb.PublishLiveTest do
     end
   end
 
+  describe "Resolving a Thread of the Forge" do
+    test "is asked of the Forge at Publish, and the dialog says so", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Resolve") |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-remote-thread="PRT_1"] [data-pending-resolution]),
+               "Resolve"
+             )
+
+      view |> element("button", "Publish…") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#publish [data-resolve-thread]", "Resolve on the Forge: T1")
+    end
+
+    test "is withdrawn by asking for the Thread as it is", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Resolve") |> render_click()
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Keep open") |> render_click()
+
+      refute has_element?(view, "[data-pending-resolution]")
+    end
+
+    test "reopens a Resolved Thread", %{view: view, pr: pr} do
+      Fake.push(pr,
+        threads: [
+          %RemoteThread{
+            id: "PRT_1",
+            kind: :lines,
+            path: "lib.rs",
+            side: :new,
+            start_line: 2,
+            end_line: 2,
+            resolved_by: "carol",
+            comments: [%RemoteThread.Comment{author: "bob", body: "Why?"}]
+          }
+        ]
+      )
+
+      send(view.pid, %Phoenix.Socket.Broadcast{
+        topic: "x",
+        event: "changeset",
+        payload: %{by: :human}
+      })
+
+      render_async(view)
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reopen") |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-remote-thread="PRT_1"] [data-pending-resolution]),
+               "Reopen"
+             )
+    end
+  end
+
   describe "Publish" do
     setup %{view: view} do
       line(view, "new", 2) |> render_click()
