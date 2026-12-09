@@ -103,10 +103,10 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => "draft", "pr" => pr} = request) when is_binary(pr), do: draft(pr, request)
 
-  # Co-review of local work comes with its own slice.
-  defp answer(%{"op" => "draft"}),
-    do:
-      {:error, :failed, "`draft` of local work isn't available yet in this version of akshually"}
+  defp answer(%{"op" => "draft", "cwd" => cwd} = request) when is_binary(cwd),
+    do: draft({:local, cwd}, request)
+
+  defp answer(%{"op" => "draft"}), do: {:error, :bad_request, "`draft` needs a `cwd` or a `pr`"}
 
   defp answer(%{"op" => "test.state"}), do: test_control(&test_state/0)
   defp answer(%{"op" => "test.human", "cmd" => cmd}), do: test_control(fn -> test_human(cmd) end)
@@ -132,13 +132,13 @@ defmodule Akshually.Socket.Connection do
 
   defp answer_thread({:error, error}), do: {:error, :failed, message(error)}
 
-  # The co-Reviewer's Draft: opens the Pull Request's Session if need be, which asks the Forge.
-  defp draft(pr, %{"anchor" => anchor, "body" => body} = request) when is_binary(body) do
+  # The co-Reviewer's Draft: opens the Session if need be, which for a Pull Request asks the Forge.
+  defp draft(place, %{"anchor" => anchor, "body" => body} = request) when is_binary(body) do
     suggestion = request["suggestion"]
 
     with {:ok, anchor} <- decode_anchor(anchor),
          true <- is_nil(suggestion) or is_binary(suggestion),
-         {:ok, thread} <- Reviewing.agent_draft(pr, anchor, body, suggestion) do
+         {:ok, thread} <- add_draft(place, anchor, body, suggestion) do
       {:ok, %{thread: Reviewing.thread_id(thread)}}
     else
       :bad_anchor -> {:error, :bad_request, "`draft` needs an `anchor` it can read"}
@@ -147,7 +147,14 @@ defmodule Akshually.Socket.Connection do
     end
   end
 
-  defp draft(_pr, _request), do: {:error, :bad_request, "`draft` needs an `anchor` and a `body`"}
+  defp draft(_place, _request),
+    do: {:error, :bad_request, "`draft` needs an `anchor` and a `body`"}
+
+  defp add_draft({:local, cwd}, anchor, body, suggestion),
+    do: Reviewing.agent_draft_local(cwd, anchor, body, suggestion)
+
+  defp add_draft(pr, anchor, body, suggestion),
+    do: Reviewing.agent_draft(pr, anchor, body, suggestion)
 
   # The anchor as the CLI writes it (`kind` and the rest, in snake case), without making atoms of its text.
   defp decode_anchor(%{"kind" => "review"}), do: {:ok, %{kind: :review}}

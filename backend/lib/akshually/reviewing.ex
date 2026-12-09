@@ -78,7 +78,7 @@ defmodule Akshually.Reviewing do
   end
 
   @typedoc "How a Session ended, as the agent's `review` call receives it."
-  @type outcome :: :approved | :abandoned | :published
+  @type outcome :: :approved | :abandoned | :closed | :published
 
   @doc """
   The Session for the agent's `review` call in `cwd`: the current one for the repository's
@@ -108,10 +108,17 @@ defmodule Akshually.Reviewing do
          :ok <- Changeset.validate(repo, Keyword.take(opts, [:base, :range])),
          {:ok, _settings} <- settings() do
       case current_session(repo, branch) do
-        {:ok, nil} -> open_session(Map.merge(options, %{repo: repo, branch: branch}))
-        {:ok, %Session{ending: nil} = session} -> attach(session, options, opts[:claim])
-        {:ok, session} -> {:ok, session}
-        {:error, error} -> {:error, error}
+        {:ok, nil} ->
+          open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
+
+        {:ok, %Session{ending: nil} = session} ->
+          attach(session, options, opts[:claim])
+
+        {:ok, session} ->
+          {:ok, session}
+
+        {:error, error} ->
+          {:error, error}
       end
     end
   end
@@ -674,6 +681,34 @@ defmodule Akshually.Reviewing do
   end
 
   @doc """
+  The agent, as co-Reviewer of the local work on the branch `cwd` is on, adds a Draft at
+  `anchor` for the human to keep, edit, discard or question; `suggestion` is code proposed for
+  new-side lines. Opens the branch's Session if it isn't open, in the agent's Turn. Errors when
+  `cwd` is not in a repository, the Anchor isn't in the Changeset, the Comment is empty or
+  takes no suggestion there, the Session has ended, or its Author is another agent.
+  """
+  @spec agent_draft_local(Path.t(), Anchor.t(), String.t(), String.t() | nil) ::
+          {:ok, Thread.t()} | {:error, term()}
+  def agent_draft_local(cwd, anchor, body, suggestion \\ nil) do
+    with {:ok, repo} <- Git.toplevel(cwd),
+         {:ok, branch} <- Git.branch(repo),
+         {:ok, _settings} <- settings(),
+         {:ok, session} <- open_local_co_review(repo, branch) do
+      start_thread(session.id, anchor, body, suggestion, :agent)
+    end
+  end
+
+  defp open_local_co_review(repo, branch) do
+    case current_session(repo, branch) do
+      {:ok, nil} -> open_session(%{repo: repo, branch: branch, agent: :co_reviewer})
+      {:ok, %Session{ending: nil} = session} -> join(session, :co_reviewer)
+      # An ended one is kept for the agent to be told how: it joins nothing.
+      {:ok, session} -> {:ok, session}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc """
   The Session of the agent's `review --pr` call on the Pull Request at `url`: opened if it isn't
   yet (in the agent's Turn), the agent in it as co-Reviewer. Blocks on the Forge.
   """
@@ -690,7 +725,7 @@ defmodule Akshually.Reviewing do
   The agent joins `session` in `role`. Errors when the Session has ended or another agent is in it
   in another role.
   """
-  @spec join(Session.t(), :co_reviewer) :: {:ok, Session.t()} | {:error, Exception.t()}
+  @spec join(Session.t(), :author | :co_reviewer) :: {:ok, Session.t()} | {:error, Exception.t()}
   def join(%Session{id: id}, role) do
     Session |> Ash.get!(id) |> Ash.Changeset.for_update(:join, %{role: role}) |> Ash.update()
   end

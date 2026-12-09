@@ -77,13 +77,6 @@ defmodule Akshually.SocketCoReviewTest do
     assert %{"err" => %{"code" => "bad_request"}} = draft(dir, lines(2, 2), 7)
   end
 
-  test "draft of local work isn't available yet", %{dir: dir} do
-    request = %{v: @version, op: "draft", cwd: "/anywhere", anchor: %{kind: "review"}, body: "x"}
-
-    assert %{"err" => %{"code" => "failed", "message" => message}} = call(dir, request)
-    assert message =~ "isn't available yet"
-  end
-
   test "review --pr hands the Drafts to the human; a question comes back as a Round, answered by reply --pr",
        %{dir: dir} do
     Application.put_env(:akshually, :test_control, true)
