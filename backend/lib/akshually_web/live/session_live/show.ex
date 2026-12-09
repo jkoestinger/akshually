@@ -507,7 +507,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
           >
             Publish…
           </button>
-          <button :if={@session.source == :local} class="btn btn-primary" phx-click="approve">
+          <%!-- A co-review of local work has no Verdict: it is only closed. --%>
+          <button
+            :if={@session.source == :local and @session.agent != :co_reviewer}
+            class="btn btn-primary"
+            phx-click="approve"
+          >
             Approve
           </button>
         </div>
@@ -516,6 +521,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
         <span :if={Reviewing.outcome(@session) == :abandoned} class="badge badge-warning badge-lg">
           Abandoned
+        </span>
+        <span :if={Reviewing.outcome(@session) == :closed} class="badge badge-neutral badge-lg">
+          Closed
         </span>
         <span
           :if={Reviewing.outcome(@session) == :published}

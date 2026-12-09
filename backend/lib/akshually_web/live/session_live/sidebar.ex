@@ -35,7 +35,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
       |> attach_hook(:sidebar_info, :handle_info, &info/2)
       |> attach_hook(:sidebar_event, :handle_event, &event/3)
 
-    case {shown, socket.assigns.sidebar_sessions} do
+    case {shown, Enum.filter(socket.assigns.sidebar_sessions, &ready?/1)} do
       {nil, [_ | _] = rows} -> {:halt, push_navigate(socket, to: path(first(rows)))}
       _ -> {:cont, socket}
     end
@@ -58,18 +58,32 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
 
   # With nothing shown, a Session that opens is shown. A Session shown that is gone gives way to
   # another, or to nothing.
-  defp move_on(%{assigns: %{shown_session: nil}} = socket, [_ | _] = rows),
-    do: push_navigate(socket, to: path(first(rows)))
+  # A Session that is still the agent's Turn (a co-Reviewer's Drafts, before its `review` call) is
+  # out of the human's way: the Window is never moved to it.
+  defp move_on(%{assigns: %{shown_session: nil}} = socket, rows) do
+    case Enum.filter(rows, &ready?/1) do
+      [] -> socket
+      ready -> push_navigate(socket, to: path(first(ready)))
+    end
+  end
 
   defp move_on(%{assigns: %{shown_session: id}} = socket, rows) when is_binary(id) do
-    cond do
-      Enum.any?(rows, &(&1.session.id == id)) -> socket
-      rows == [] -> push_navigate(socket, to: "/")
-      true -> push_navigate(socket, to: path(first(rows)))
+    if Enum.any?(rows, &(&1.session.id == id)) do
+      socket
+    else
+      case Enum.filter(rows, &ready?/1) do
+        [] -> push_navigate(socket, to: "/")
+        ready -> push_navigate(socket, to: path(first(ready)))
+      end
     end
   end
 
   defp move_on(socket, _rows), do: socket
+
+  # Whether the Window may be moved to the Session: it waits on the human or has ended. A
+  # Session the agent is still drafting in is listed, but not shown until its `review` call.
+  defp ready?(%{session: session}),
+    do: Reviewing.outcome(session) != nil or session.turn == :human
 
   defp path(row), do: "/sessions/#{row.session.id}"
 
@@ -145,6 +159,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
     case {Reviewing.outcome(session), session.turn} do
       {:approved, _} -> "Approved"
       {:abandoned, _} -> "Abandoned"
+      {:closed, _} -> "Closed"
       {:published, _} -> "Published"
       {nil, :human} -> "Your Turn"
       {nil, :agent} -> "Agent's Turn"
