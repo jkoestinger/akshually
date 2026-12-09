@@ -1,5 +1,5 @@
 defmodule AkshuallyWeb.ErrorJSONTest do
-  use AkshuallyWeb.ConnCase, async: true
+  use ExUnit.Case, async: true
 
   test "renders 404" do
     assert AkshuallyWeb.ErrorJSON.render("404.json", %{}) == %{errors: %{detail: "Not Found"}}
