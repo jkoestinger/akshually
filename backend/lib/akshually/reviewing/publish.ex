@@ -7,6 +7,8 @@ defmodule Akshually.Reviewing.Publish do
   of `Akshually.Reviewing.Publishing`.
   """
 
+  require Logger
+
   alias Akshually.Forge
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Publishing
@@ -89,8 +91,14 @@ defmodule Akshually.Reviewing.Publish do
     |> Ash.Changeset.for_update(:publish, %{verdict: verdict, url: url, comment_ids: ids})
     |> Ash.update()
     |> case do
-      {:ok, session} -> {:ok, session}
-      {:error, error} -> {:error, Reviewing.message(error)}
+      {:ok, session} ->
+        {:ok, session}
+
+      # The Forge has the review: failing here would make a retry send it twice, so the
+      # failure is logged with the review's page and the Publish counts as done.
+      {:error, error} ->
+        Logger.error("published to #{url} but can't record it: #{Reviewing.message(error)}")
+        {:ok, session}
     end
   end
 
