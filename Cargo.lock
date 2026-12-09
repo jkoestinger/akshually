@@ -114,11 +114,8 @@ version = "0.0.8"
 dependencies = [
  "akshually-core",
  "akshually-testkit",
- "akshually-ui",
  "anyhow",
  "clap",
- "dirs",
- "png 0.18.1",
  "serde_json",
 ]
 

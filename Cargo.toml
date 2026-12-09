@@ -14,7 +14,6 @@ publish = false
 
 [workspace.dependencies]
 akshually-core = { path = "crates/akshually-core" }
-akshually-ui = { path = "crates/akshually-ui" }
 akshually-testkit = { path = "crates/akshually-testkit" }
 
 # Rune is pre-release: pin one `dev` revision and upgrade it deliberately (ADR 0001).
@@ -32,7 +31,6 @@ dirs = "6"
 mockito = "1.7"
 # Desktop notifications on Linux, where rune-notify does nothing.
 notify-rust = "4"
-png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # GitLab line codes name a file by the SHA-1 of its path.

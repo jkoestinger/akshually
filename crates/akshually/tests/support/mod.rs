@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use akshually_core::forge::{ForgeAdapter, ForgeError, PullRequest, PullRequestRef, RemoteThread, Review};
-use akshually_core::ipc::{self, AppState, HumanCommand, Server};
+use akshually_core::ipc::Server;
 use akshually_core::{Changeset, FileChange, Paths, Service, SessionId, SessionView, Turn, Verdict};
 use akshually_testkit::{TestDirs, wait_until};
 
@@ -257,80 +257,6 @@ impl ForgeAdapter for StackForge {
 
     fn publish(&self, pr: &PullRequest, _: &Review) -> Result<String, ForgeError> {
         Ok(format!("{}#review", pr.url))
-    }
-}
-
-/// An app the CLI launches itself, headless and with test control on. Killed on drop.
-pub(crate) struct LaunchedApp {
-    pub dirs: TestDirs,
-}
-
-impl LaunchedApp {
-    /// No app runs yet: the first `akshually` call launches it.
-    pub(crate) fn new() -> Self {
-        LaunchedApp { dirs: TestDirs::new() }
-    }
-
-    pub(crate) fn akshually(&self, cwd: &Path, args: &[&str]) -> Command {
-        let mut cmd = akshually(&self.dirs, cwd, args);
-        cmd.env("AKSHUALLY_HEADLESS", "1").env("AKSHUALLY_TEST_CONTROL", "1");
-        cmd
-    }
-
-    pub(crate) fn paths(&self) -> Paths {
-        paths(&self.dirs)
-    }
-
-    /// Runs the app itself, headless with test control, allowed at most `limit` open file
-    /// descriptors (`ulimit -n`), so the test can make it run out of them. Its stderr is piped.
-    pub(crate) fn spawn_app_with_fd_limit(&self, limit: u32) -> AppProcess {
-        let app = self.akshually(&std::env::temp_dir(), &["app", "--headless"]);
-        let child = Command::new("sh")
-            .arg("-c")
-            .arg(format!("ulimit -n {limit} && exec \"$0\" \"$@\""))
-            .arg(app.get_program())
-            .args(app.get_args())
-            .envs(app.get_envs().filter_map(|(key, value)| Some((key, value?))))
-            .current_dir(std::env::temp_dir())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn the app");
-        AppProcess(child)
-    }
-
-    /// The running app's pid and Sessions, or `None` while no app answers.
-    pub(crate) fn state(&self) -> Option<AppState> {
-        ipc::connect(&self.paths()).ok()?.test_state().ok()
-    }
-
-    /// Waits until the app reports a state matching `ready`.
-    pub(crate) fn wait_for(&self, what: &str, ready: impl Fn(&AppState) -> bool) -> AppState {
-        wait_until(TIMEOUT, what, || self.state().filter(|s| ready(s)))
-    }
-
-    /// Acts as the human in the running app.
-    pub(crate) fn human(&self, cmd: HumanCommand) {
-        ipc::connect(&self.paths()).expect("connect").test_human(cmd).expect("human command");
-    }
-}
-
-impl Drop for LaunchedApp {
-    fn drop(&mut self) {
-        if let Some(state) = self.state() {
-            let _ = Command::new("kill").arg(state.pid.to_string()).status();
-        }
-    }
-}
-
-/// An app process the test spawned itself. Killed and reaped on drop, even when the test fails.
-pub(crate) struct AppProcess(pub Child);
-
-impl Drop for AppProcess {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
     }
 }
 

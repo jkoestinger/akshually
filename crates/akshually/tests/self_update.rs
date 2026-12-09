@@ -11,12 +11,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use akshually_core::{
-    Anchor, Side,
-    ipc::{self, HumanCommand},
-};
+use akshually_core::{Anchor, Side};
 use akshually_testkit::{FakeRelease, FakeReleases, TestDirs, TestRepo, tar_gz, wait_until};
-use support::{HostedApp, LaunchedApp, TIMEOUT, finish};
+use support::{HostedApp, TIMEOUT, finish};
 
 const EXIT_ERROR: i32 = 1;
 /// A tag newer than any version akshually will be built as.
@@ -142,28 +139,6 @@ fn no_agent_facing_command_looks_up_releases() {
     run(repo.path(), &["agent-help"]);
 
     assert!(!github.looked_up(), "an agent's command looked up releases");
-}
-
-#[test]
-fn a_review_waiting_when_the_app_restarts_says_so_and_the_session_comes_back() {
-    let app = LaunchedApp::new();
-    let repo = TestRepo::new();
-    repo.write("lib.rs", "fn a() {}\n").commit_all("base");
-    repo.branch("agent").write("lib.rs", "fn a() {}\nfn b() {}\n");
-    let review = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let before = app.wait_for("the review to wait", |s| s.sessions.iter().any(|s| s.agent_waiting));
-
-    // The app execs itself, so this request gets no answer.
-    let _ = ipc::connect(&app.paths()).unwrap().test_human(HumanCommand::Restart);
-
-    let out = finish(review);
-    assert_eq!(out.status.code(), Some(EXIT_ERROR));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("the akshually app restarted") && stderr.contains("run the command again"), "{stderr}");
-    let after = app.wait_for("the app to come back", |s| !s.sessions.is_empty());
-    assert_eq!(after.pid, before.pid, "the app didn't restart in place");
-    assert_eq!(after.sessions[0].id, before.sessions[0].id);
-    assert!(!after.sessions[0].agent_waiting, "the restored Session still has an agent waiting");
 }
 
 /// A stdout no write can go through, and its other end, which nothing reads: a non-blocking

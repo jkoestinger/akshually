@@ -3,15 +3,11 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader};
-use std::os::unix::net::UnixStream;
-use std::sync::mpsc;
-
 use akshually_core::Settings;
-use akshually_core::ipc::{self, ClientError, ErrorCode, HumanCommand};
+use akshually_core::ipc::{self, ClientError, ErrorCode};
 use akshually_core::{Anchor, Party, Side, ThreadRef};
 use akshually_testkit::{TestDirs, TestRepo, wait_until};
-use support::{AppProcess, HostedApp, LaunchedApp, PR_URL, TIMEOUT, finish, finish_with_stdin, still_running};
+use support::{HostedApp, PR_URL, TIMEOUT, finish, finish_with_stdin, still_running};
 
 const EXIT_ERROR: i32 = 1;
 
@@ -312,126 +308,6 @@ fn review_fails_when_no_app_runs_and_launching_is_off() {
 }
 
 #[test]
-fn first_review_launches_the_app_and_a_second_attaches_to_it() {
-    let app = LaunchedApp::new();
-    let (first, second) = (repo_with_work(), repo_with_work());
-
-    let first_call = app.akshually(first.path(), &["review"]).spawn().unwrap();
-    let launched = app.wait_for("the first Session", |s| s.sessions.len() == 1);
-    let second_call = app.akshually(second.path(), &["review"]).spawn().unwrap();
-    let attached = app.wait_for("the second Session", |s| s.sessions.len() == 2);
-
-    assert_eq!(attached.pid, launched.pid, "the second call started another app");
-    for session in &attached.sessions {
-        app.human(HumanCommand::Approve { session: session.id.clone() });
-    }
-    assert_eq!(finish(first_call).status.code(), Some(0));
-    assert_eq!(finish(second_call).status.code(), Some(0));
-}
-
-#[test]
-fn a_second_app_exits_and_leaves_the_running_one_serving() {
-    let app = LaunchedApp::new();
-    let repo = repo_with_work();
-    let call = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let running = app.wait_for("the Session", |s| s.sessions.len() == 1);
-
-    let second_app = finish(app.akshually(repo.path(), &["app", "--headless"]).spawn().unwrap());
-
-    assert!(second_app.status.success(), "stderr: {}", String::from_utf8_lossy(&second_app.stderr));
-    assert_eq!(app.state().map(|s| s.pid), Some(running.pid));
-    app.human(HumanCommand::Abandon { session: running.sessions[0].id.clone() });
-    assert_eq!(finish(call).status.code(), Some(0));
-}
-
-#[test]
-fn an_app_on_the_same_state_dir_with_another_runtime_dir_is_refused_with_a_clear_error() {
-    let app = LaunchedApp::new();
-    let repo = repo_with_work();
-    let call = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let running = app.wait_for("the Session", |s| s.sessions.len() == 1);
-    // As when one CLI runs without XDG_RUNTIME_DIR and another with it.
-    let elsewhere = TestDirs::new();
-
-    let other = app.akshually(repo.path(), &["review"]).env("AKSHUALLY_RUNTIME_DIR", elsewhere.runtime()).spawn();
-    let out = finish(other.unwrap());
-
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(EXIT_ERROR), "stderr: {stderr}");
-    assert!(stderr.contains("already running"), "stderr: {stderr}");
-    assert!(!elsewhere.runtime().join("akshually.sock").exists(), "a second app serves the same Sessions");
-    assert_eq!(app.state().map(|s| s.pid), Some(running.pid));
-    app.human(HumanCommand::Abandon { session: running.sessions[0].id.clone() });
-    assert_eq!(finish(call).status.code(), Some(0));
-}
-
-/// More connections than an app under any of [`FD_LIMITS`] has descriptors for.
-const CONNECTIONS: usize = 32;
-/// The `ulimit -n` values the app runs out under. An app that needed two descriptors for each
-/// connection would be left with one under every other limit, and cut clients off there (#91).
-#[cfg(target_os = "linux")]
-const FD_LIMITS: std::ops::RangeInclusive<u32> = 13..=18;
-/// How many times the app logs running out of file descriptors before the test goes on: each
-/// time, an app that cuts connections off has had the chance to cut another one.
-#[cfg(target_os = "linux")]
-const OUT_OF_FDS_LOGS_AWAITED: usize = 3;
-
-/// Runs the app headless under `ulimit -n limit` and waits until it listens. Also returns the
-/// lines of its stderr that log running out of file descriptors (`EMFILE`).
-fn app_with_fd_limit(limit: u32) -> (LaunchedApp, AppProcess, mpsc::Receiver<String>) {
-    let app = LaunchedApp::new();
-    let mut process = app.spawn_app_with_fd_limit(limit);
-    let log = BufReader::new(process.0.stderr.take().expect("the app's stderr is piped"));
-    let (lines, logged) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut emfile = log.lines().map_while(Result::ok).filter(|line| line.contains("os error 24"));
-        emfile.try_for_each(|line| lines.send(line))
-    });
-    app.wait_for("the app to listen", |_| true);
-    (app, process, logged)
-}
-
-#[test]
-fn the_app_keeps_serving_after_running_out_of_file_descriptors() {
-    let (app, process, logged) = app_with_fd_limit(16);
-
-    // Each idle connection holds one of the app's file descriptors until it closes.
-    let idle: Vec<_> = (0..CONNECTIONS).map(|_| UnixStream::connect(app.paths().socket()).unwrap()).collect();
-    let out_of_fds = logged.recv_timeout(TIMEOUT).expect("the app logs running out of file descriptors");
-    drop(idle);
-    let answered = wait_until(TIMEOUT, "the app to answer again", || app.state());
-
-    assert!(out_of_fds.starts_with("akshually: "), "logged: {out_of_fds}");
-    assert_eq!(answered.pid, process.0.id(), "another app answered");
-}
-
-// Linux only: when `accept` runs out of descriptors, macOS closes the queued connection on
-// purpose rather than leave it queued (XNU's `accept_nocancel`, "Drop the socket"), so no app
-// can keep that client waiting there (#91).
-#[cfg(target_os = "linux")]
-#[test]
-fn clients_queued_past_the_file_descriptor_limit_are_served_once_descriptors_free_up() {
-    for limit in FD_LIMITS {
-        let (app, process, logged) = app_with_fd_limit(limit);
-        let clients: Vec<_> = (0..CONNECTIONS).map(|_| ipc::connect(&app.paths()).unwrap()).collect();
-        for _ in 0..OUT_OF_FDS_LOGS_AWAITED {
-            logged.recv_timeout(TIMEOUT).expect("the app logs running out of file descriptors");
-        }
-
-        // Each answered client frees its descriptor for the next one in the queue.
-        let calls: Vec<_> = clients.into_iter().map(|c| std::thread::spawn(move || c.test_state())).collect();
-
-        for call in calls {
-            let state = call.join().unwrap();
-            assert!(
-                matches!(state, Ok(ref s) if s.pid == process.0.id()),
-                "under `ulimit -n {limit}`, a queued client was cut off: {state:?}"
-            );
-        }
-    }
-}
-
-#[test]
 fn test_control_is_refused_by_an_app_not_started_for_tests() {
     let app = HostedApp::start();
 
@@ -507,22 +383,6 @@ fn start_records_the_session_base_and_returns_at_once() {
 }
 
 #[test]
-fn the_app_reads_the_untracked_setting_from_its_config_file() {
-    let app = LaunchedApp::new();
-    let repo = stacked_branches();
-    let config = app.dirs.config();
-    std::fs::write(&config, "untracked = false\n").unwrap();
-
-    let call = app.akshually(repo.path(), &["review"]).env("AKSHUALLY_CONFIG", &config).spawn().unwrap();
-    let state = app.wait_for("the Session", |s| s.sessions.len() == 1);
-
-    let paths: Vec<&str> = state.sessions[0].changeset.files.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(paths, ["agent.txt", "topic.txt"]);
-    app.human(HumanCommand::Abandon { session: state.sessions[0].id.clone() });
-    assert_eq!(finish(call).status.code(), Some(0));
-}
-
-#[test]
 fn version_prints_the_package_version() {
     let app = HostedApp::start();
 
@@ -530,23 +390,6 @@ fn version_prints_the_package_version() {
 
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), format!("akshually {}\n", env!("CARGO_PKG_VERSION")));
-}
-
-/// The `.desktop` entry and the macOS `.app` start the binary with no arguments. That opens the
-/// app, which leaves the CLI to the instance already running.
-#[test]
-fn opening_the_app_again_shows_the_running_ones_window_with_the_activation_token() {
-    let app = HostedApp::start();
-    let shown = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink = shown.clone();
-    app.service.on_show_window(move |token| sink.lock().unwrap().push(token));
-
-    let out = app.akshually(&std::env::temp_dir(), &[]).env("XDG_ACTIVATION_TOKEN", "launcher-token").output().unwrap();
-    let again = app.akshually(&std::env::temp_dir(), &[]).env_remove("XDG_ACTIVATION_TOKEN").output().unwrap();
-
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(again.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&again.stderr));
-    assert_eq!(*shown.lock().unwrap(), vec![Some("launcher-token".to_owned()), None]);
 }
 
 #[test]

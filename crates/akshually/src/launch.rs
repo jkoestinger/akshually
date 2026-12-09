@@ -21,8 +21,7 @@ const MAX_RETRY: Duration = Duration::from_millis(200);
 
 /// Connects to the running app, launching it when none answers.
 ///
-/// Environment: `AKSHUALLY_NO_LAUNCH` fails instead of launching; `AKSHUALLY_HEADLESS` launches
-/// the app without UI (tests).
+/// Environment: `AKSHUALLY_NO_LAUNCH` fails instead of launching.
 pub(crate) fn connect_or_launch(paths: &Paths) -> Result<Connection> {
     match ipc::connect(paths) {
         Err(e) if no_app(&e) => {}
@@ -74,11 +73,9 @@ fn launch(paths: &Paths) -> Result<Child> {
     // Canonical, so on macOS the PATH symlink resolves into the app bundle.
     let exe = std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually binary")?;
     let mut cmd = Command::new(exe);
-    cmd.arg("app");
-    if std::env::var_os("AKSHUALLY_HEADLESS").is_some() {
-        cmd.arg("--headless");
-    }
-    cmd.stdin(Stdio::null())
+    // Headless only: the Tauri shell (#124) brings the Window.
+    cmd.args(["app", "--headless"])
+        .stdin(Stdio::null())
         .stdout(log.try_clone().with_context(|| format!("can't open {}", paths.app_log().display()))?)
         .stderr(log)
         .process_group(0)

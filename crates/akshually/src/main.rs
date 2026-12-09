@@ -2,46 +2,25 @@
 
 #![warn(clippy::unwrap_used)] // Tests may unwrap; production code may not (CODING_STANDARDS.md).
 
+mod backend;
 mod launch;
 mod render;
 
 use std::io::{self, Write};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use akshually_core::{
-    Anchor, LocalOptions, NewComment, Outcome, Paths, Service, Settings, Side, ThreadId, forge,
-    ipc::{self, BindError, ClientError, Connection, ErrorCode, Server},
-    update::{self, Releases, Updater},
+    Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId,
+    ipc::{self, ClientError, Connection, ErrorCode},
+    update::{Releases, Updater},
 };
 
 /// The agent skill `agent-help` prints.
 const SKILL: &str = include_str!("../../../skills/akshually/SKILL.md");
-
-/// How often the app looks for changes on disk in Sessions waiting on the human.
-const DISK_CHECK_INTERVAL: Duration = Duration::from_secs(2);
-/// How often open Pull Requests are polled for pushes. Each poll is a conditional request,
-/// which GitHub doesn't count against the rate limit while nothing changed.
-const PUSH_CHECK_INTERVAL: Duration = Duration::from_secs(60);
-
-/// How often the app refreshes the Inbox: 2 search requests per GitHub host each time, well
-/// within GitHub's 30 searches a minute.
-const INBOX_REFRESH_INTERVAL: Duration = Duration::from_secs(3 * 60);
-
-/// How often the running app looks for a newer release, after the look at launch (ADR 0003).
-const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
-
-/// How long a second app waits for the running one to listen: it may have only just taken the
-/// lock, and listens moments later.
-const RUNNING_APP_TIMEOUT: Duration = Duration::from_secs(2);
-/// How often a second app tries to reach the running one meanwhile.
-const RUNNING_APP_RETRY: Duration = Duration::from_millis(50);
 
 /// What a call that fails exits with, its error explained on stderr. 2 is left to usage errors,
 /// which clap reports with it. Every outcome of `review` exits 0: agent shells show any other
@@ -105,15 +84,13 @@ enum Command {
     /// pre-release installed, the newest of any. Tells a running app, which then offers to
     /// restart into it. Exits 0 when it updated or was already up to date, 1 on error.
     Update,
-    /// Run the app (launched by the first CLI call). Arguments after the options go to Rune,
-    /// e.g. `--snap out.png --scene session` for a headless render.
+    /// Run the app (launched by the first CLI call).
     #[command(hide = true)]
     App {
-        /// Serve the CLI without any UI (for tests).
+        /// Serve the CLI without a window: the page is for a browser. Until the Tauri shell
+        /// (#124) there is no other way to run the app.
         #[arg(long)]
         headless: bool,
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        rune_args: Vec<String>,
     },
 }
 
@@ -242,8 +219,8 @@ fn main() -> ExitCode {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Update) => update(),
-        Some(Command::App { headless, rune_args }) => app(headless, rune_args),
-        None => app(false, Vec::new()),
+        Some(Command::App { headless }) => backend::run(&Paths::from_env(), headless),
+        None => backend::run(&Paths::from_env(), false),
     };
     result.unwrap_or_else(|error| {
         eprintln!("akshually: {error:#}{}", hint(&error, pr.as_deref(), reviewing));
@@ -356,116 +333,6 @@ fn update() -> Result<ExitCode> {
             println!("updated akshually {running} → {version}; restart the app to use it");
         }
         Err(_) => println!("updated akshually {running} → {version}"),
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-/// Replaces this process with `akshually app` from `exe`, as the update notice's Restart does:
-/// the single-instance lock and the socket close with the old image, so the new one takes
-/// them, and Sessions come back from disk. Returns only if it couldn't.
-fn relaunch(exe: &Path, headless: bool) -> io::Error {
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg("app");
-    if headless {
-        cmd.arg("--headless");
-    }
-    cmd.exec()
-}
-
-/// The app already running on this state dir. It may have only just taken the lock (two
-/// launches racing), so give it a moment to listen. One that never answers here listens
-/// elsewhere: it was started with another runtime dir.
-fn connect_to_running(paths: &Paths) -> Result<Connection> {
-    let deadline = std::time::Instant::now() + RUNNING_APP_TIMEOUT;
-    loop {
-        match ipc::connect(paths) {
-            Ok(connection) => return Ok(connection),
-            Err(_) if std::time::Instant::now() < deadline => std::thread::sleep(RUNNING_APP_RETRY),
-            Err(error) => anyhow::bail!(
-                "another akshually app is already running on {}, but it doesn't listen at {} ({error}): it was \
-                 started with another XDG_RUNTIME_DIR or AKSHUALLY_RUNTIME_DIR. Run akshually with the same \
-                 environment as that app, or quit it",
-                paths.state.display(),
-                paths.socket().display()
-            ),
-        }
-    }
-}
-
-/// Brings the Linux launcher entry and icon up to this version's, when the entry is installed: an
-/// update replaces only the binary, so this is how an existing install gets the icon. Logged, never
-/// fatal: the launcher is cosmetic.
-fn repair_launcher() {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let Some(data_home) = dirs::data_dir() else { return };
-    if let Err(error) = akshually_core::repair_launcher(&data_home) {
-        eprintln!("akshually: can't update the launcher entry: {error}");
-    }
-}
-
-fn app(headless: bool, rune_args: Vec<String>) -> Result<ExitCode> {
-    let settings = Settings::load(&Settings::file_from_env())?;
-    if !headless && akshually_ui::is_headless_run(&rune_args) {
-        // A headless render (`--snap`, ...) of the UI alone: no socket, no state.
-        let service = Arc::new(Service::new());
-        service.set_settings(settings);
-        akshually_ui::run(service, rune_args).map_err(anyhow::Error::msg)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    let paths = Paths::from_env();
-    let exe = install_path()?;
-    // Only reads the saved Sessions: it writes nothing until a Session changes, which a
-    // second instance never sees, since it quits below.
-    let forges = forge::adapters(&settings.hosts, &forge::CredentialSources::from_env());
-    let service = Service::open(&paths.state)
-        .with_context(|| format!("can't open the saved Sessions in {}", paths.state.display()))?
-        .with_forges(forges)
-        .with_updater(Updater::new(Releases::from_env(), exe.clone()));
-    // No window means nothing to notify about, and tests never show real notifications.
-    let service = Arc::new(if headless { service } else { service.with_notifier(akshually_ui::DesktopNotifier) });
-    service.set_settings(settings);
-    // An Update may have renamed the macOS bundle, so the binary to start isn't always at `exe`.
-    service.on_restart(move || relaunch(&update::installed_exe(&exe), headless));
-    let server = match Server::bind(&paths, service.clone()) {
-        Ok(server) => server,
-        // Another instance serves the CLI already; leave it to that one, and bring its window
-        // up, which may have been closed: this is the human opening akshually again.
-        Err(BindError::AlreadyRunning) => {
-            let running = connect_to_running(&paths)?;
-            if !headless {
-                let token = std::env::var("XDG_ACTIVATION_TOKEN").ok().filter(|t| !t.is_empty());
-                running.show(token).context("can't show the running akshually app")?;
-            }
-            return Ok(ExitCode::SUCCESS);
-        }
-        Err(error) => return Err(error.into()),
-    };
-    if headless {
-        let server =
-            if std::env::var_os("AKSHUALLY_TEST_CONTROL").is_some() { server.with_test_control() } else { server };
-        server.serve().context("can't serve the CLI")?;
-    } else {
-        repair_launcher();
-        let notifying_service = service.clone();
-        std::thread::spawn(move || {
-            // Logged and notified rather than fatal: the window stays up (ADR 0002), though
-            // agents can't reach the app any more (#36).
-            if let Err(error) = server.serve().context("can't serve the CLI") {
-                eprintln!("akshually: {error:#}");
-                notifying_service.local_channel_lost();
-            }
-        });
-        // Offers changes on disk during the human's Turn as reloads (the banner).
-        service.watch_disk(DISK_CHECK_INTERVAL);
-        // The headless app (tests) never asks the Forges on its own.
-        service.watch_inbox(INBOX_REFRESH_INTERVAL);
-        // Offers pushes to open Pull Requests as reloads (the banner).
-        service.watch_pull_requests(PUSH_CHECK_INTERVAL);
-        // At launch, then daily; the headless app (tests) never looks.
-        service.watch_updates(UPDATE_CHECK_INTERVAL);
-        akshually_ui::run(service, rune_args).map_err(anyhow::Error::msg)?;
     }
     Ok(ExitCode::SUCCESS)
 }
