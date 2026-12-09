@@ -683,9 +683,11 @@ defmodule Akshually.Forge.GitLab do
 
   @spec context(Host.t()) :: {:ok, context()} | {:error, Akshually.Forge.reason()}
   defp context(%Host{} = host) do
-    case Credentials.gitlab_token(host, Credentials.from_env()) do
+    sources = Credentials.from_env()
+
+    case Credentials.gitlab_token(host, sources) do
       {:ok, token} -> {:ok, %{host: host, api: api_base(host), token: token}}
-      {:error, :none} -> {:error, {:no_credentials, host, Credentials.from_env().config}}
+      {:error, :none} -> {:error, {:no_credentials, host, sources.config}}
     end
   end
 

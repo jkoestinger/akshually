@@ -473,13 +473,15 @@ defmodule Akshually.Forge.GitHub do
 
   @spec context(Host.t()) :: {:ok, context()} | {:error, Akshually.Forge.reason()}
   defp context(%Host{} = host) do
-    case Credentials.github_token(host, Credentials.from_env()) do
+    sources = Credentials.from_env()
+
+    case Credentials.github_token(host, sources) do
       {:ok, token} ->
         api = api_base(host)
         {:ok, %{host: host, api: api, graphql: graphql_url(api), token: token}}
 
       {:error, :none} ->
-        {:error, {:no_credentials, host, Credentials.from_env().config}}
+        {:error, {:no_credentials, host, sources.config}}
     end
   end
 

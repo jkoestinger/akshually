@@ -25,6 +25,19 @@ defmodule Akshually.Forge.CredentialsTest do
              {:ok, "ghp_from_gh"}
   end
 
+  test "gives up on a `gh` that doesn't answer in time and goes on to the next source", %{
+    tmp_dir: dir
+  } do
+    gh = gh(dir, "sleep 5")
+    host = %Host{kind: :github, host: "github.com"}
+    sources = Map.put(sources(gh, %{"GITHUB_TOKEN" => "from_env"}), :timeout, 100)
+
+    {microseconds, token} = :timer.tc(fn -> Credentials.github_token(host, sources) end)
+
+    assert token == {:ok, "from_env"}
+    assert microseconds < 2_000_000
+  end
+
   test "falls back to GITHUB_TOKEN for github.com when `gh` has none", %{tmp_dir: dir} do
     gh = gh(dir, "exit 1")
     host = %Host{kind: :github, host: "github.com", token: "pasted"}
