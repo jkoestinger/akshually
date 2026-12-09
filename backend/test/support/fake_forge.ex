@@ -57,9 +57,11 @@ defmodule Akshually.Forge.Fake do
   @spec push(PullRequest.t(), keyword()) :: PullRequest.t()
   def push(place, attrs) do
     {changeset, attrs} = Keyword.pop(attrs, :changeset)
+    {new_threads, attrs} = Keyword.pop(attrs, :threads)
 
     Agent.get_and_update(__MODULE__, fn state ->
       {pr, default, threads} = Map.fetch!(state.pull_requests, key(place))
+      threads = new_threads || threads
       pr = struct!(pr, attrs)
       state = put_in(state.pull_requests[key(place)], {pr, default, threads})
 
@@ -76,6 +78,15 @@ defmodule Akshually.Forge.Fake do
   @spec fail(PullRequest.t(), Akshually.Forge.reason()) :: :ok
   def fail(pr, reason), do: Agent.update(__MODULE__, &put_in(&1.failures[key(pr)], reason))
 
+  @doc "Ends `fail/2`: the Pull Request answers again."
+  @spec heal(PullRequest.t()) :: :ok
+  def heal(pr),
+    do: Agent.update(__MODULE__, &update_in(&1.failures, fn f -> Map.delete(f, key(pr)) end))
+
+  @doc "Forgets the calls made so far."
+  @spec reset_calls() :: :ok
+  def reset_calls, do: Agent.update(__MODULE__, &%{&1 | calls: []})
+
   @doc "The calls made, oldest first."
   @spec calls() :: [{atom(), PullRequest.t()}]
   def calls, do: Agent.get(__MODULE__, &Enum.reverse(&1.calls))
@@ -90,7 +101,9 @@ defmodule Akshually.Forge.Fake do
     do: answer(:pull_request, pr, fn {found, _cs, _threads}, _state -> found end)
 
   @impl Akshually.Forge
-  def changeset(_host, pr), do: answer(:changeset, pr, fn {_pr, default, _}, state -> changeset_at(state, pr, default) end)
+  def changeset(_host, pr),
+    do:
+      answer(:changeset, pr, fn {_pr, default, _}, state -> changeset_at(state, pr, default) end)
 
   # The Changeset a push made, for the head asked about, else the Pull Request's own.
   defp changeset_at(state, pr, default),

@@ -27,7 +27,15 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   @spec init(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def init(socket) do
     if connected?(socket), do: schedule()
-    assign(socket, offered: false, view: :full, since_available: false)
+
+    assign(socket,
+      offered: false,
+      view: :full,
+      since_available: false,
+      forge_etag: nil,
+      forge_timer: false,
+      pull_request_state: :open
+    )
   end
 
   @doc """
@@ -41,8 +49,56 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
     socket
     |> assign(since_available: Reviewing.last_round_tree(session) != nil)
-    |> assign(:offered, socket.assigns.offered and checking?(session))
+    |> assign(:offered, socket.assigns.offered and (checking?(session) or watching?(session)))
+    |> start_forge_timer()
   end
+
+  # The Forge is polled for as long as the Window shows a Pull Request that is open, and for
+  # nothing else: the timer starts once, when the Window connects.
+  defp start_forge_timer(%{assigns: %{forge_timer: false, session: session}} = socket) do
+    if connected?(socket) and watching?(session) do
+      schedule_forge()
+      assign(socket, :forge_timer, true)
+    else
+      socket
+    end
+  end
+
+  defp start_forge_timer(socket), do: socket
+
+  @doc "The forge timer ran: ask the Forge, and again later while the Pull Request is open."
+  @spec tick_forge(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def tick_forge(socket) do
+    if watching?(socket.assigns.session), do: schedule_forge()
+    check_forge(socket)
+  end
+
+  @doc """
+  Asks the Forge, off the page's process, whether the Pull Request was pushed to, merged or
+  closed. Nothing is asked of a Window that isn't on an open Pull Request.
+  """
+  @spec check_forge(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def check_forge(socket) do
+    %{session: session, forge_etag: etag} = socket.assigns
+
+    if watching?(session) do
+      start_async(socket, :check_forge, fn -> Reviewing.check_pull_request(session, etag) end)
+    else
+      socket
+    end
+  end
+
+  @doc """
+  What the Forge answered: a push is offered as a reload, and a merged or closed Pull Request
+  is said so. A poll that failed (offline, rate limited) changes nothing: the next one is the
+  retry.
+  """
+  @spec forge_checked(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def forge_checked(socket, {:ok, {:ok, %{pushed?: pushed?, state: state}, etag}}) do
+    assign(socket, offered: pushed?, pull_request_state: state, forge_etag: etag)
+  end
+
+  def forge_checked(socket, _unchanged_or_failed), do: socket
 
   @doc "Reads the Changeset in the view chosen, off the page's process."
   @spec load_changeset(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -94,7 +150,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   @spec reload(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def reload(socket) do
     session = socket.assigns.session
-    start_async(socket, :reload, fn -> Reviewing.reanchor(session, :human) end)
+    start_async(socket, :reload, fn -> reload_session(session) end)
   end
 
   @doc "Reloading failed."
@@ -121,7 +177,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
       end
 
     socket
-    |> assign(session: session, view: view, offered: false)
+    |> assign(session: session, view: view, offered: false, forge_etag: nil)
     |> redraw()
   end
 
@@ -160,6 +216,21 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   defp checking?(session),
     do: session.source == :local and session.ending == nil and session.turn == :human
 
+  defp reload_session(%{source: :pull_request} = session),
+    do: Reviewing.reload_pull_request(session, :human)
+
+  defp reload_session(session), do: Reviewing.reanchor(session, :human)
+
+  defp watching?(session), do: session.source == :pull_request and session.ending == nil
+
+  defp schedule_forge do
+    Process.send_after(
+      self(),
+      :tick_forge,
+      Application.get_env(:akshually, :forge_poll_ms, 60_000)
+    )
+  end
+
   defp schedule do
     Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))
   end
@@ -167,12 +238,23 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   attr :offered, :boolean, required: true
   attr :view, :atom, required: true
   attr :since_available, :boolean, required: true
+  attr :source, :atom, default: :local
+  attr :pull_request_state, :atom, default: :open
 
   @doc "The banner offering a reload, and the choice of which changes to see."
   def bar(assigns) do
     ~H"""
+    <div
+      :if={@pull_request_state != :open}
+      data-pull-request-state={@pull_request_state}
+      role="status"
+      class="alert alert-warning"
+    >
+      This Pull Request was {@pull_request_state} on its Forge. Your Threads and Drafts are kept.
+    </div>
     <div :if={@offered} data-reload-offer role="alert" class="alert alert-info flex justify-between">
-      <span>The work changed on disk.</span>
+      <span :if={@source == :local}>The work changed on disk.</span>
+      <span :if={@source == :pull_request}>New commits were pushed to the Pull Request.</span>
       <button class="btn btn-sm" phx-click="reload">Reload</button>
     </div>
     <div :if={@since_available} class="join" role="group" aria-label="Changes shown">

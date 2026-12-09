@@ -71,7 +71,10 @@ defmodule Akshually.PullRequestPushTest do
       kept = thread_on(session, 1, 2, "fn b() {}\n")
       gone = thread_on(session, 2, 1, "fn c() {}\n")
 
-      Fake.push(place, head_sha: "head2", changeset: changeset(["fn new() {}", "fn a() {}", "fn b() {}"]))
+      Fake.push(place,
+        head_sha: "head2",
+        changeset: changeset(["fn new() {}", "fn a() {}", "fn b() {}"])
+      )
 
       assert :ok = Reviewing.reload_pull_request(session, :human)
 

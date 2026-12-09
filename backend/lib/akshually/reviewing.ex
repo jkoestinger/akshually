@@ -233,6 +233,26 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  Asks the Forge whether the Pull Request of `session` received a push, or was merged or
+  closed, since its Review was pinned. `etag` is the one the last answer came with: the answer
+  is `:unchanged` while the Forge says nothing changed since, which costs no rate limit.
+  Blocks on the network.
+  """
+  @spec check_pull_request(Session.t(), String.t() | nil) ::
+          {:ok, :unchanged}
+          | {:ok, %{pushed?: boolean(), state: :open | :merged | :closed}, String.t() | nil}
+          | {:error, String.t()}
+  def check_pull_request(%Session{source: :pull_request} = session, etag) do
+    with {:ok, host, pinned} <- forge_pull_request(session),
+         {:ok, now, etag} <- Forge.update(host, pinned, etag) do
+      {:ok, %{pushed?: now.head_sha != pinned.head_sha, state: now.state}, etag}
+    else
+      {:ok, :unchanged} -> {:ok, :unchanged}
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
   defp repin(session, pr) do
     [review | _] = reviews(session)
 

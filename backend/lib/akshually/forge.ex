@@ -49,7 +49,9 @@ defmodule Akshually.Forge do
   cost against the Forge's rate limit where it supports that. The caller keeps the ETag.
   """
   @callback update(Host.t(), PullRequest.t(), etag :: String.t() | nil) ::
-              {:ok, :unchanged} | {:ok, PullRequest.t(), etag :: String.t() | nil} | {:error, reason()}
+              {:ok, :unchanged}
+              | {:ok, PullRequest.t(), etag :: String.t() | nil}
+              | {:error, reason()}
 
   @github_com "github.com"
 
