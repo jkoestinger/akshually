@@ -26,6 +26,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.SessionBase
   alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.ThreadRules
+  alias Akshually.Reviewing.ViewedFile
 
   require Ash.Query
 
@@ -60,6 +61,8 @@ defmodule Akshually.Reviewing do
     end
 
     resource Round
+
+    resource ViewedFile
 
     resource SessionBase do
       define :record_session_base, action: :record, args: [:repo, :branch, :tree]
@@ -589,6 +592,51 @@ defmodule Akshually.Reviewing do
       suggestion: suggestion
     })
     |> Ash.create()
+  end
+
+  # --- Viewed files ---
+
+  @doc """
+  The paths of `session`'s files ticked as viewed that still are: a tick whose file changed
+  since is dropped here, and for good. `changeset` is any view of the Changeset: a file has the
+  same fingerprint in all of them. Blocks on `git`.
+  """
+  @spec viewed_paths(Session.t(), Changeset.t()) :: MapSet.t(String.t())
+  def viewed_paths(%Session{id: id}, changeset) do
+    ViewedFile
+    |> Ash.Query.for_read(:for_session, %{session_id: id})
+    |> Ash.read!()
+    |> Enum.reduce(MapSet.new(), fn tick, paths ->
+      if tick.fingerprint == Changeset.fingerprint(changeset, tick.path) do
+        MapSet.put(paths, tick.path)
+      else
+        Ash.destroy!(tick)
+        paths
+      end
+    end)
+  end
+
+  @doc "Ticks `path` of `changeset` as viewed, as the file is now. Blocks on `git`."
+  @spec mark_viewed(Session.t(), Changeset.t(), String.t()) :: :ok
+  def mark_viewed(%Session{id: id}, changeset, path) do
+    ViewedFile
+    |> Ash.Changeset.for_create(:tick, %{
+      session_id: id,
+      path: path,
+      fingerprint: Changeset.fingerprint(changeset, path)
+    })
+    |> Ash.create!()
+
+    :ok
+  end
+
+  @doc "Unticks `path`."
+  @spec unmark_viewed(Session.t(), String.t()) :: :ok
+  def unmark_viewed(%Session{id: id}, path) do
+    ViewedFile
+    |> Ash.Query.filter(session_id == ^id and path == ^path)
+    |> Ash.read!()
+    |> Enum.each(&Ash.destroy!/1)
   end
 
   @doc """
