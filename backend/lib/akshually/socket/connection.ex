@@ -71,13 +71,42 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => "start"}), do: {:error, :bad_request, "`start` needs a `cwd`"}
 
-  defp answer(%{"op" => op}) when op in ["reply", "resolve", "draft"],
-    do: {:error, :failed, "`#{op}` isn't available yet in this version of akshually"}
+  # Answering a Pull Request's Threads comes with Pull Requests.
+  defp answer(%{"op" => op, "pr" => pr}) when op in ["reply", "resolve"] and is_binary(pr),
+    do: {:error, :failed, "`#{op} --pr` isn't available yet in this version of akshually"}
+
+  defp answer(%{"op" => "reply", "cwd" => cwd, "thread" => thread, "body" => body})
+       when is_binary(cwd) and is_binary(thread) and is_binary(body),
+       do: answer_thread(Reviewing.agent_reply(cwd, thread, body))
+
+  defp answer(%{"op" => "resolve", "cwd" => cwd, "thread" => thread})
+       when is_binary(cwd) and is_binary(thread),
+       do: answer_thread(Reviewing.agent_resolve(cwd, thread))
+
+  defp answer(%{"op" => op}) when op in ["reply", "resolve"],
+    do: {:error, :bad_request, "`#{op}` needs a `cwd` and a `thread`#{if op == "reply", do: " and a `body`"}"}
+
+  defp answer(%{"op" => "draft"}),
+    do: {:error, :failed, "`draft` isn't available yet in this version of akshually"}
 
   defp answer(%{"op" => "test.state"}), do: test_control(&test_state/0)
   defp answer(%{"op" => "test.human", "cmd" => cmd}), do: test_control(fn -> test_human(cmd) end)
   defp answer(%{"op" => op}), do: {:error, :bad_request, "unknown request `#{op}`"}
   defp answer(_request), do: {:error, :bad_request, "the request has no `op`"}
+
+  defp answer_thread({:ok, _changed}), do: {:ok, %{}}
+
+  defp answer_thread({:error, {:no_session, repo, branch}}),
+    do: {:error, :no_session, "no Session for #{repo} on branch #{branch}"}
+
+  defp answer_thread({:error, :ended}), do: {:error, :ended, "this Session has ended"}
+
+  defp answer_thread({:error, {:unknown_thread, name}}) do
+    {:error, :failed,
+     "no Thread #{name} in this Session: run `akshually review` for the Threads the human handed over"}
+  end
+
+  defp answer_thread({:error, error}), do: {:error, :failed, message(error)}
 
   defp test_control(fun) do
     if Application.get_env(:akshually, :test_control, false),
