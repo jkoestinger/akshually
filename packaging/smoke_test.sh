@@ -15,6 +15,8 @@ if [[ $# -ne 2 ]] || [[ $1 != linux && $1 != macos ]]; then
     echo "usage: $0 linux|macos <asset>" >&2
     exit 2
 fi
+# The socket protocol's version (`Akshually.Socket.version/0`), which every request carries.
+protocol=3
 platform=$1 asset=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 
 # Under /tmp, not TMPDIR (long on macOS): a unix socket's path is limited to about 104 bytes.
@@ -73,7 +75,7 @@ print(value)
 ' "$1"
 }
 
-has_session() { [[ $(socket_call '{"v":3,"op":"test.state"}' 2>/dev/null) == *'"repo"'* ]]; }
+has_session() { [[ $(socket_call "{\"v\":$protocol,\"op\":\"test.state\"}" 2>/dev/null) == *'"repo"'* ]]; }
 
 mkdir -p "$work/pkg" "$work/home" "$work/state" "$work/run" "$work/repo"
 case $platform in
@@ -103,7 +105,7 @@ echo changed >"$work/repo/file.txt"
 review_pid=$!
 
 wait_until "the review call never reached the app (see $work/state/app.log)" has_session
-state=$(socket_call '{"v":3,"op":"test.state"}')
+state=$(socket_call "{\"v\":$protocol,\"op\":\"test.state\"}")
 app_pid=$(json_field pid <<<"$state")
 session=$(json_field sessions.0.id <<<"$state")
 
@@ -113,7 +115,7 @@ if [[ $platform == linux ]]; then
     [[ -x $unpacked ]] || fail "the backend wasn't unpacked under the state directory"
 fi
 
-approved=$(socket_call "{\"v\":3,\"op\":\"test.human\",\"cmd\":{\"approve\":{\"session\":\"$session\"}}}")
+approved=$(socket_call "{\"v\":$protocol,\"op\":\"test.human\",\"cmd\":{\"approve\":{\"session\":\"$session\"}}}")
 [[ $approved == *'"ok"'* ]] || fail "approving the Session failed: $approved"
 wait "$review_pid" || fail "review exited $?: $(cat "$work/review.err")"
 review_pid=""

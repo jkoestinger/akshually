@@ -2,12 +2,12 @@
 //! launch only, learns when it serves, and stops it, whether the Window closes or the shell dies.
 //! The backends here are `sh` scripts that behave like the real one in the ways that matter.
 
-use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use akshually_shell::{Backend, Launch, ReadyError};
+use akshually_shell::{Backend, ReadyError};
+use akshually_testkit::{sh_script, wait_for_file};
 
 /// A backend that records what the shell gave it, then runs until its stdin is closed.
 const LISTENS_UNTIL_STDIN_CLOSES: &str = r#"
@@ -27,20 +27,7 @@ exec sleep 60
 const EXITS_AT_ONCE: &str = "exit 3";
 
 fn launch(dir: &Path, script: &str) -> Backend {
-    Backend::launch(Launch::new("sh").args(["-c", script, "backend"]).arg(dir)).expect("launch the backend")
-}
-
-fn wait_for_file(path: &Path) -> String {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(text) = fs::read_to_string(path)
-            && !text.is_empty()
-        {
-            return text;
-        }
-        assert!(Instant::now() < deadline, "{} never appeared", path.display());
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    Backend::launch(sh_script(script, dir)).expect("launch the backend")
 }
 
 fn alive(pid: &str) -> bool {

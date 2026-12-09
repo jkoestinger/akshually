@@ -11,64 +11,28 @@ mod relaunch;
 mod serve;
 mod updates;
 
-pub use relaunch::relaunch;
+pub use link::LinkError;
+pub use relaunch::{RelaunchError, relaunch};
 pub use serve::{Desktop, serve};
 pub use updates::{CHECK_EVERY, InstallError, Updates, check_and_report, watch_updates};
 
-use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use akshually_core::backend::{PORT_ENV, free_port};
+use thiserror::Error;
 
-/// The environment variable that carries the port the backend serves the Window's pages on.
-const PORT_ENV: &str = "AKSHUALLY_PORT";
 /// The environment variable that carries the token the Window opens its pages with.
 const TOKEN_ENV: &str = "AKSHUALLY_TOKEN";
 /// Tells the backend to stop when its stdin closes, which is how the shell ends it.
 const EXIT_ON_EOF_ENV: &str = "AKSHUALLY_EXIT_ON_STDIN_EOF";
 /// How often to look whether the backend serves, or has stopped.
 const POLL: Duration = Duration::from_millis(20);
-
-/// The command that runs a backend, and what is passed to it besides the shell's own settings.
-pub struct Launch {
-    command: Command,
-}
-
-impl Launch {
-    /// Runs `program`.
-    pub fn new(program: impl Into<OsString>) -> Self {
-        Launch { command: Command::new(program.into()) }
-    }
-
-    /// Adds an argument.
-    #[must_use]
-    pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
-        self.command.arg(arg.into());
-        self
-    }
-
-    /// Adds arguments.
-    #[must_use]
-    pub fn args<I, S>(mut self, args: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<OsString>,
-    {
-        self.command.args(args.into_iter().map(Into::into));
-        self
-    }
-
-    /// Sets an environment variable of the backend.
-    #[must_use]
-    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
-        self.command.env(key.into(), value.into());
-        self
-    }
-}
+/// How long to wait for one connection to the backend's port while waiting for it to serve.
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
 
 /// A running backend that the shell started.
 pub struct Backend {
@@ -77,6 +41,21 @@ pub struct Backend {
     stdin: Option<ChildStdin>,
     port: u16,
     token: String,
+}
+
+/// Why a backend couldn't be started.
+#[derive(Debug, Error)]
+pub enum LaunchError {
+    #[error("can't find a free port")]
+    Port(#[source] io::Error),
+    #[error("can't make a token for this launch")]
+    Token(#[source] io::Error),
+    #[error("can't start the backend {program:?}")]
+    Start {
+        program: std::ffi::OsString,
+        #[source]
+        source: io::Error,
+    },
 }
 
 /// Why a backend isn't serving.
@@ -89,19 +68,18 @@ pub enum ReadyError {
 }
 
 impl Backend {
-    /// Starts the backend with a free loopback port, a token for this launch and its stdin
-    /// piped from here; its output stays where the shell's goes.
-    pub fn launch(launch: Launch) -> Result<Backend> {
-        let port = free_port()?;
-        let token = new_token()?;
-        let mut command = launch.command;
+    /// Runs `command` as the backend, with a free loopback port, a token for this launch and its
+    /// stdin piped from here; its output stays where the shell's goes.
+    pub fn launch(mut command: Command) -> Result<Backend, LaunchError> {
+        let port = free_port().map_err(LaunchError::Port)?;
+        let token = new_token().map_err(LaunchError::Token)?;
         let mut child = command
             .env(PORT_ENV, port.to_string())
             .env(TOKEN_ENV, &token)
             .env(EXIT_ON_EOF_ENV, "1")
             .stdin(Stdio::piped())
             .spawn()
-            .with_context(|| format!("can't start the backend {:?}", command.get_program()))?;
+            .map_err(|source| LaunchError::Start { program: command.get_program().to_owned(), source })?;
         let stdin = child.stdin.take();
         Ok(Backend { child, stdin, port, token })
     }
@@ -130,7 +108,7 @@ impl Backend {
             if let Some(status) = self.exited() {
                 return Err(ReadyError::Exited(status));
             }
-            if TcpStream::connect_timeout(&address, POLL * 10).is_ok() {
+            if TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_ok() {
                 return Ok(());
             }
             if Instant::now() >= deadline {
@@ -162,19 +140,9 @@ impl Backend {
     }
 }
 
-/// A free loopback port. Another program could take it before the backend binds it, which the
-/// backend reports by not starting.
-fn free_port() -> Result<u16> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("can't find a free port")?;
-    Ok(listener.local_addr().context("can't read the free port")?.port())
-}
-
 /// 32 random bytes as hex, from the system's source.
-fn new_token() -> Result<String> {
+fn new_token() -> io::Result<String> {
     let mut bytes = [0u8; 32];
-    File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
-        .map_err(|e: io::Error| anyhow::Error::new(e))
-        .context("can't make a token for this launch")?;
+    File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut bytes))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }

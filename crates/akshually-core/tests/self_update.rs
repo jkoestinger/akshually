@@ -7,8 +7,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use akshually_core::update::{
-    Archive, Asset, Release, Releases, Target, UpdateError, Updater, Version, installed_exe, release_offered,
-    clear_replaced,
+    Archive, Asset, Release, Releases, Target, UpdateError, Updater, Version, clear_replaced, installed_exe,
+    release_offered,
 };
 use akshually_testkit::{FakeRelease, FakeReleases, TestDirs, tar_gz, write_executable, zip};
 

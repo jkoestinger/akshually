@@ -6,7 +6,7 @@
 #![warn(clippy::unwrap_used)] // Tests may unwrap; production code may not (CODING_STANDARDS.md).
 
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,16 +14,20 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
+use akshually_core::backend::{CLI_ENV, current_exe};
 use akshually_core::update::{Releases, Updater, clear_replaced, installed_exe};
 use akshually_core::{Paths, Settings, ipc};
-use akshually_shell::{Backend, CHECK_EVERY, Desktop, Launch, ReadyError, Updates, relaunch, serve, watch_updates};
+use akshually_shell::{Backend, CHECK_EVERY, Desktop, ReadyError, Updates, relaunch, serve, watch_updates};
 
-/// Names the `akshually` binary to run as the backend, when it isn't the one beside the shell.
-const CLI_ENV: &str = "AKSHUALLY_CLI";
 /// How long the backend has to start serving: it migrates its database first.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the backend has to stop on its own, which frees its port and socket, before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The Window's title: the app's name, as people read it (GLOSSARY.md).
+const WINDOW_TITLE: &str = "Akshually";
+/// The size the Window opens at.
+const WINDOW_WIDTH: f64 = 1280.0;
+const WINDOW_HEIGHT: f64 = 800.0;
 /// How often to look whether the backend died under the open Window.
 const WATCH: Duration = Duration::from_millis(250);
 
@@ -60,7 +64,9 @@ fn run() -> Result<()> {
     if let Ok(exe) = cli().and_then(|cli| Ok(cli.canonicalize()?)) {
         clear_replaced(&installed_exe(&exe));
     }
-    let mut backend = Backend::launch(Launch::new(cli()?).args(["app", "--headless"]))?;
+    let mut command = Command::new(cli()?);
+    command.args(["app", "--headless"]);
+    let mut backend = Backend::launch(command)?;
     match backend.wait_ready(START_TIMEOUT) {
         Ok(()) => {}
         // Another launch won the race to the socket, so this one has nothing to show.
@@ -86,8 +92,8 @@ fn run() -> Result<()> {
     let app = tauri::Builder::default()
         .setup(move |app| {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("akshually")
-                .inner_size(1280.0, 800.0)
+                .title(WINDOW_TITLE)
+                .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
                 .build()?;
             // The Window has no menu of its own to offer on Linux.
             #[cfg(target_os = "linux")]
@@ -193,7 +199,7 @@ impl Desktop for AppDesktop {
         let (handle, paths, installed) = (self.handle.clone(), self.paths.clone(), self.installed.clone());
         std::thread::spawn(move || {
             let restarted = match backend {
-                Some(backend) => relaunch(backend, &paths, &installed, STOP_GRACE),
+                Some(backend) => relaunch(backend, &paths, &installed, STOP_GRACE).map_err(anyhow::Error::new),
                 None => Err(anyhow::anyhow!("the backend is already gone")),
             };
             match restarted {
@@ -213,7 +219,7 @@ fn cli() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os(CLI_ENV) {
         return Ok(PathBuf::from(path));
     }
-    let shell = std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually shell")?;
+    let shell = current_exe().context("can't find the akshually shell")?;
     let beside = shell.with_file_name("akshually");
     if !beside.is_file() {
         bail!("can't find the akshually binary beside the shell, at {}", beside.display());

@@ -5,6 +5,7 @@
 
 #![warn(clippy::unwrap_used)] // Tests may unwrap; production code may not (CODING_STANDARDS.md).
 
+pub mod backend;
 mod changeset;
 pub mod forge;
 pub mod git;

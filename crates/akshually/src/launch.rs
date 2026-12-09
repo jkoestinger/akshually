@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 use akshually_core::Paths;
+use akshually_core::backend::current_exe;
 use akshually_core::ipc::{self, Connection};
 
 /// How long a CLI call waits for the app it launched to listen before giving up. The first start
@@ -74,7 +75,7 @@ fn launch(paths: &Paths) -> Result<Child> {
         .open(paths.app_log())
         .with_context(|| format!("can't open {}", paths.app_log().display()))?;
     // Canonical, so on macOS the PATH symlink resolves into the app bundle.
-    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually binary")?;
+    let exe = current_exe().context("can't find the akshually binary")?;
     let mut cmd = Command::new(exe);
     cmd.arg("app");
     // The Window is the default; tests and servers with no display ask for none.

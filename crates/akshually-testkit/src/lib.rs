@@ -155,6 +155,24 @@ pub fn wait_until<T>(timeout: Duration, what: &str, mut check: impl FnMut() -> O
     }
 }
 
+/// `sh -c script` with `dir` as its first argument: a stand-in for a program that a test lets
+/// behave as the script says.
+pub fn sh_script(script: &str, dir: &Path) -> Command {
+    let mut command = Command::new("sh");
+    command.args(["-c", script, "script"]).arg(dir);
+    command
+}
+
+/// How long a file has to appear: whatever writes it is a script that starts at once.
+const FILE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Waits until the file at `path` has some text in it, and returns the text.
+pub fn wait_for_file(path: &Path) -> String {
+    wait_until(FILE_TIMEOUT, &format!("{} to appear", path.display()), || {
+        fs::read_to_string(path).ok().filter(|text| !text.is_empty())
+    })
+}
+
 /// How long a fake CLI may stay unrunnable after it is written.
 const FAKE_CLI_TIMEOUT: Duration = Duration::from_secs(5);
 

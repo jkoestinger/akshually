@@ -5,13 +5,14 @@ use std::path::PathBuf;
 
 use akshually::payload::Unpacked;
 use akshually_core::Paths;
+use akshually_core::backend::{RELEASE_BINARY, current_exe};
 
 /// The backend's release in the bundle this binary is in (`Akshually.app/Contents/Resources/backend`),
 /// if it is in one.
 pub(crate) fn bundled_release() -> Option<PathBuf> {
-    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok()?;
+    let exe = current_exe().ok()?;
     let release = exe.parent()?.parent()?.join("Resources/backend");
-    release.join("bin/akshually").is_file().then_some(release)
+    release.join(RELEASE_BINARY).is_file().then_some(release)
 }
 
 /// The payload embedded in this binary, unpacked into the state directory.

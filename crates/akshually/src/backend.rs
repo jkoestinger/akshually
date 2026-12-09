@@ -1,13 +1,13 @@
 //! Running the app: starting the Elixir backend, which serves the CLI's socket and the Window's
 //! pages (ADR 0005). The backend holds all the review logic; this binary only starts it.
 
-use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context, Result, bail};
 
+use akshually_core::backend::{PORT_ENV, RELEASE_BINARY, free_port};
 use akshually_core::{Paths, ipc};
 
 use crate::embedded;
@@ -16,9 +16,6 @@ use crate::window;
 /// The directory of a backend's release (`MIX_ENV=prod mix release`, in `backend/`), which a
 /// developer names to run it instead of the one in the bundle or in the binary.
 const BACKEND_ENV: &str = "AKSHUALLY_BACKEND";
-/// The port the Window's pages are served on, for a URL that stays the same between runs; a free
-/// one is picked otherwise.
-const PORT_ENV: &str = "AKSHUALLY_PORT";
 
 /// `akshually app`: serves the CLI and the Window's pages until the process is stopped, by
 /// becoming the backend. Does nothing, successfully, when an app already serves this state.
@@ -38,7 +35,7 @@ pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
     let port = port()?;
     println!("akshually: serving the Window at http://127.0.0.1:{port}");
     // `exec` replaces this process, so a signal sent to the app reaches the backend itself.
-    let error = Command::new(release.join("bin/akshually"))
+    let error = Command::new(release.join(RELEASE_BINARY))
         .arg("start")
         .env("AKSHUALLY_STATE_DIR", &paths.state)
         .env("AKSHUALLY_RUNTIME_DIR", &paths.runtime)
@@ -66,7 +63,7 @@ fn find_release(paths: &Paths) -> Result<PathBuf> {
 }
 
 fn is_release(dir: &Path) -> bool {
-    dir.join("bin/akshually").is_file()
+    dir.join(RELEASE_BINARY).is_file()
 }
 
 /// The port from the environment, else a free loopback one. Another program could take a free
@@ -75,6 +72,5 @@ fn port() -> Result<u16> {
     if let Some(port) = std::env::var_os(PORT_ENV) {
         return port.to_string_lossy().parse().with_context(|| format!("{PORT_ENV} is not a port number"));
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0)).context("can't find a free port")?;
-    Ok(listener.local_addr().context("can't read the free port")?.port())
+    free_port().context("can't find a free port")
 }

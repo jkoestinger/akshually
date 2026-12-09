@@ -17,6 +17,7 @@ use clap::{Parser, Subcommand};
 
 use akshually_core::{
     Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId,
+    backend::current_exe,
     ipc::{self, ClientError, Connection, ErrorCode},
     update::{Releases, Updater},
 };
@@ -51,8 +52,7 @@ enum Command {
     /// Exits 1 on error. After `draft` on this branch, it hands your Drafts to the human
     /// instead: a Round holds their questions, and `Closed: …` ends the co-review. With
     /// `--pr <url>`, hand your Drafts on that Pull Request to the human: `Published with the
-    /// Verdict …` gives the Verdict and the review's link; on a Stack of Pull Requests, `Published: …`
-    /// lists each one.
+    /// Verdict …` gives the Verdict and the review's link.
     Review(ReviewArgs),
     /// Reply to a Thread of this branch's Session (or with `--pr`, of that Pull Request's),
     /// e.g. `akshually reply T3 "Done: …"`. The human sees it at once; returns immediately.
@@ -312,7 +312,7 @@ fn agent_call(f: impl FnOnce(Connection, &Path) -> Result<()>) -> Result<ExitCod
 /// the binary a restart runs. Resolve it before any update, as Linux then names the replaced
 /// binary "(deleted)".
 fn install_path() -> Result<std::path::PathBuf> {
-    std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually binary")
+    current_exe().context("can't find the akshually binary")
 }
 
 /// `update`: installs the newest release this install is offered, then tells the running app,
