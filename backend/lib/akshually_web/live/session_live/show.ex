@@ -21,9 +21,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.Conversing
   alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.ReadingAids
   alias AkshuallyWeb.SessionLive.Reloading
   alias AkshuallyWeb.SessionLive.SearchBar
   alias AkshuallyWeb.SessionLive.Searching
+  alias AkshuallyWeb.SessionLive.Viewing
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -197,6 +199,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("near", %{"path" => path}, socket), do: {:noreply, colour_file(socket, path)}
 
   def handle_event("reload", _params, socket), do: {:noreply, Reloading.reload(socket)}
+
+  def handle_event("toggle_viewed", %{"path" => path}, socket),
+    do: {:noreply, Viewing.toggle(socket, path)}
 
   def handle_event("show_changes", %{"view" => view}, socket),
     do: {:noreply, Reloading.show(socket, view)}
@@ -410,6 +415,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         Waiting for the agent. You can go on writing Comments: they go with the next Round.
       </p>
 
+      <ReadingAids.bar changeset={@changeset} />
       <Reloading.bar offered={@offered} view={@view} since_available={@since_available} />
       <SearchBar.bar search={@search} />
 
@@ -482,6 +488,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             composer={composer_in(@composer, file.path)}
             editing={@editing}
             open?={reviewable?(@session)}
+            viewed?={Viewing.viewed?(@viewed, file.path)}
           />
         </.async_result>
       </div>
