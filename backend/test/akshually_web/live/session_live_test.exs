@@ -166,6 +166,21 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :approved
     end
 
+    test "an ended Session's Drafts can no longer be edited or discarded", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      assert has_element?(view, ~s([data-thread="T1"] button), "Edit")
+
+      {:ok, _} = Reviewing.approve(session)
+
+      assert has_element?(view, ~s([data-thread="T1"]), "Why?")
+      refute has_element?(view, ~s([data-thread="T1"] button), "Edit")
+      refute has_element?(view, ~s([data-thread="T1"] button), "Discard")
+    end
+
     test "Approve is not offered during the agent's Turn", %{conn: conn, session: session} do
       {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
       {:ok, _round} = Reviewing.hand_over_round(session)

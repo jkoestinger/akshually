@@ -699,6 +699,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           }
           thread={thread}
           editing={@editing}
+          open?={reviewable?(@session)}
         />
         <.async_result :let={_threads} assign={@remote_threads}>
           <:failed :let={{:error, message}}>
@@ -736,6 +737,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           }
           thread={thread}
           editing={@editing}
+          open?={reviewable?(@session)}
         />
       </section>
 

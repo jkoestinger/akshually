@@ -143,6 +143,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           :for={thread <- shown_above(@threads, @coloured, @rendered)}
           thread={thread}
           editing={@editing}
+          open?={@open?}
         />
         <div
           :if={state(@file, @coloured, @rendered) == "waiting"}
@@ -168,6 +169,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
               composer={@composer}
               numbers={{line.old, line.new}}
               editing={@editing}
+              open?={@open?}
             />
           <% end %>
         </div>
@@ -184,6 +186,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
               composer={@composer}
               numbers={{row_old(row), row_new(row)}}
               editing={@editing}
+              open?={@open?}
             />
           <% end %>
         </div>
@@ -266,10 +269,11 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :composer, :map, default: nil
   attr :numbers, :any, required: true, doc: "the old and new line numbers it follows"
   attr :editing, :string, default: nil
+  attr :open?, :boolean, default: true
 
   defp annotations(assigns) do
     ~H"""
-    <.thread :for={thread <- @threads} thread={thread} editing={@editing} />
+    <.thread :for={thread <- @threads} thread={thread} editing={@editing} open?={@open?} />
     <.composer :if={composer_after?(@composer, @numbers)} anchor={@composer.anchor} />
     """
   end

@@ -32,6 +32,10 @@ defmodule AkshuallyWeb.ThreadComponents do
 
   attr :editing, :string, default: nil, doc: "the id of the Comment being edited, if any"
 
+  attr :open?, :boolean,
+    default: true,
+    doc: "whether the Session is still open: a Draft of an ended one is read only"
+
   @doc """
   A Thread: its name, Anchor and Comments, with Edit and Discard on the human's own Drafts,
   and Reply, Resolve and Reopen where the Session takes them.
@@ -61,9 +65,9 @@ defmodule AkshuallyWeb.ThreadComponents do
         <summary class="cursor-pointer text-xs">
           Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
         </summary>
-        <.conversation thread={@thread} editing={@editing} />
+        <.conversation thread={@thread} editing={@editing} open?={@open?} />
       </details>
-      <.conversation :if={!@thread.resolved_by} thread={@thread} editing={@editing} />
+      <.conversation :if={!@thread.resolved_by} thread={@thread} editing={@editing} open?={@open?} />
     </article>
     """
   end
@@ -73,6 +77,7 @@ defmodule AkshuallyWeb.ThreadComponents do
 
   attr :thread, :map, required: true
   attr :editing, :string, default: nil
+  attr :open?, :boolean, default: true
 
   defp conversation(assigns) do
     assigns = assign(assigns, :name, Reviewing.thread_id(assigns.thread))
@@ -116,7 +121,7 @@ defmodule AkshuallyWeb.ThreadComponents do
           </span>
           <span :if={comment.published_at} class="badge badge-sm badge-success">Published</span>
           <button
-            :if={Reviewing.agent_draft?(comment) and @thread.open?}
+            :if={@open? and Reviewing.agent_draft?(comment) and @thread.open?}
             class="link"
             phx-click="keep_comment"
             phx-value-id={comment.id}
@@ -124,7 +129,7 @@ defmodule AkshuallyWeb.ThreadComponents do
             Keep
           </button>
           <button
-            :if={editable?(comment)}
+            :if={@open? and editable?(comment)}
             class="link"
             phx-click="edit_comment"
             phx-value-id={comment.id}
@@ -132,7 +137,7 @@ defmodule AkshuallyWeb.ThreadComponents do
             Edit
           </button>
           <button
-            :if={editable?(comment)}
+            :if={@open? and editable?(comment)}
             class="link"
             phx-click="discard_comment"
             phx-value-id={comment.id}
