@@ -115,7 +115,7 @@ defmodule Akshually.Forge.GitLab do
 
       _preparing ->
         {:error,
-         {:unexpected, ctx.host, "#{Http.pr_name(pr, "#")} has no diff yet; try again shortly"}}
+         {:unexpected, ctx.host, "#{Http.pr_name(pr, "!")} has no diff yet; try again shortly"}}
     end
   end
 
@@ -351,12 +351,12 @@ defmodule Akshually.Forge.GitLab do
 
       _preparing ->
         {:error,
-         {:unexpected, ctx.host, "#{Http.pr_name(pr, "#")} has no diff yet; try again shortly"}}
+         {:unexpected, ctx.host, "#{Http.pr_name(pr, "!")} has no diff yet; try again shortly"}}
     end
   end
 
   defp not_moved(pr, %{"head_sha" => head}) do
-    if head == pr.head_sha, do: :ok, else: {:error, {:moved, Http.pr_name(pr, "#")}}
+    if head == pr.head_sha, do: :ok, else: {:error, {:moved, Http.pr_name(pr, "!")}}
   end
 
   defp takes_verdict(ctx, %{verdict: :request_changes}, version)
@@ -369,7 +369,7 @@ defmodule Akshually.Forge.GitLab do
     with {:ok, left} <- get_json(ctx, pull_request_url(ctx, pr, ["draft_notes"]), pr) do
       if left == [],
         do: :ok,
-        else: {:error, {:drafts_in_browser, Http.pr_name(pr, "#"), length(left)}}
+        else: {:error, {:drafts_in_browser, Http.pr_name(pr, "!"), length(left)}}
     end
   end
 
@@ -722,7 +722,7 @@ defmodule Akshually.Forge.GitLab do
 
   defp encode(segment), do: URI.encode(segment, &URI.char_unreserved?/1)
 
-  defp not_found(pr), do: {:not_found, Http.pr_name(pr, "#")}
+  defp not_found(pr), do: {:not_found, Http.pr_name(pr, "!")}
 
   defp send_request(ctx, method, url, headers, json \\ nil) do
     # Every token goes as a Bearer token: glab may hold an OAuth token, which needs one, and

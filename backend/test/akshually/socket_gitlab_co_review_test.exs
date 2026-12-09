@@ -33,6 +33,7 @@ defmodule Akshually.SocketGitLabCoReviewTest do
       repo: "platform/infra",
       number: 97,
       title: "Rotate credentials",
+      url: @url,
       author: "tom",
       changeset: %Changeset{
         files: [%FileDiff{path: "login.rs", status: :modified}],
@@ -54,7 +55,7 @@ defmodule Akshually.SocketGitLabCoReviewTest do
     assert %{"ok" => %{"thread" => "T1"}} = call(dir, Map.put(request, :body, "Which state?"))
 
     assert [session] = Reviewing.list_sessions!()
-    assert Reviewing.name(session) == "platform/infra #97"
+    assert Reviewing.name(session) == "platform/infra !97"
     assert session.agent == :co_reviewer
 
     sock = connect(dir)

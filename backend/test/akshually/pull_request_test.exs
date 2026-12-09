@@ -112,7 +112,8 @@ defmodule Akshually.PullRequestTest do
         host: "gitlab.example.com",
         repo: "platform/infra",
         number: 97,
-        title: "Rotate credentials"
+        title: "Rotate credentials",
+        url: "https://gitlab.example.com/platform/infra/-/merge_requests/97"
       )
 
       url = "https://gitlab.example.com/platform/infra/-/merge_requests/97/diffs"
@@ -121,7 +122,7 @@ defmodule Akshually.PullRequestTest do
       assert {session.forge_host, session.repo, session.number, session.title} ==
                {"gitlab.example.com", "platform/infra", 97, "Rotate credentials"}
 
-      assert Reviewing.name(session) == "platform/infra #97"
+      assert Reviewing.name(session) == "platform/infra !97"
       assert {:ok, same} = Reviewing.open_pull_request(String.replace_suffix(url, "/diffs", ""))
       assert same.id == session.id
     end

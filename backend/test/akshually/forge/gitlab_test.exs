@@ -123,7 +123,7 @@ defmodule Akshually.Forge.GitLabTest do
 
     test "that doesn't exist is Not found, naming it as a Pull Request", ctx do
       assert GitLab.pull_request(ctx.host, ctx.pr) ==
-               {:error, {:not_found, "gitlab.example.com/platform/infra#97"}}
+               {:error, {:not_found, "gitlab.example.com/platform/infra!97"}}
     end
 
     test "that the token can't read is Unauthorized", ctx do
@@ -511,7 +511,7 @@ defmodule Akshually.Forge.GitLabTest do
       Mock.route(ctx.server, "GET", @mr <> "/discussions", {404, [], %{"message" => "404"}})
 
       assert GitLab.threads(ctx.host, ctx.pr) ==
-               {:error, {:not_found, "gitlab.example.com/platform/infra#97"}}
+               {:error, {:not_found, "gitlab.example.com/platform/infra!97"}}
     end
   end
 

@@ -187,7 +187,7 @@ defmodule Akshually.Forge.GitLabPublishTest do
 
     test "fail with the Forge's error when it can't be asked", ctx do
       assert GitLab.verdicts(ctx.host, ctx.pr, false) ==
-               {:error, {:not_found, "gitlab.example.com/platform/infra#97"}}
+               {:error, {:not_found, "gitlab.example.com/platform/infra!97"}}
     end
   end
 
@@ -415,13 +415,13 @@ defmodule Akshually.Forge.GitLabPublishTest do
       gitlab(ctx, "19.2.0", left: [%{"id" => 9, "note" => "half a thought"}, %{"id" => 10}])
 
       assert GitLab.publish(ctx.host, ctx.pr, review(:feedback, "Looks good.")) ==
-               {:error, {:drafts_in_browser, "gitlab.example.com/platform/infra#97", 2}}
+               {:error, {:drafts_in_browser, "gitlab.example.com/platform/infra!97", 2}}
 
       assert writes(ctx) == []
 
       message =
         Akshually.Forge.error_message(
-          {:drafts_in_browser, "gitlab.example.com/platform/infra#97", 2}
+          {:drafts_in_browser, "gitlab.example.com/platform/infra!97", 2}
         )
 
       assert message =~ "browser"
@@ -434,7 +434,7 @@ defmodule Akshually.Forge.GitLabPublishTest do
       stale = %{ctx.pr | head_sha: "head0"}
 
       assert GitLab.publish(ctx.host, stale, review(:feedback, "Looks good.")) ==
-               {:error, {:moved, "gitlab.example.com/platform/infra#97"}}
+               {:error, {:moved, "gitlab.example.com/platform/infra!97"}}
 
       assert writes(ctx) == []
     end

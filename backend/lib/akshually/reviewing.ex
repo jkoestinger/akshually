@@ -315,9 +315,16 @@ defmodule Akshually.Reviewing do
     :ok
   end
 
-  @doc "How `session` is named: its branch for local work, `acme/web #482` for a Pull Request."
+  @doc """
+  How `session` is named: its branch for local work, for a Pull Request as its Forge names it,
+  `acme/web #482` on GitHub and `platform/infra !97` on GitLab.
+  """
   @spec name(Session.t()) :: String.t()
-  def name(%Session{source: :pull_request, repo: repo, number: number}), do: "#{repo} ##{number}"
+  def name(%Session{source: :pull_request, repo: repo, number: number, url: url}) do
+    mark = if String.contains?(url || "", "/merge_requests/"), do: "!", else: "#"
+    "#{repo} #{mark}#{number}"
+  end
+
   def name(%Session{branch: branch}), do: branch
 
   @doc """
