@@ -4,7 +4,7 @@ How code in this repo is written. Most of these rules describe what the code alr
 
 Read [`GLOSSARY.md`](GLOSSARY.md) and the ADRs in [`docs/adr/`](docs/adr/) first: several rules below point at them.
 
-Akshually is being rewritten on Phoenix LiveView and Ash in a Tauri shell ([ADR 0005](docs/adr/0005-phoenix-and-ash-in-a-tauri-shell.md)). The Elixir backend in `backend/` is where the product lives. The crates under `crates/` are the old app, frozen until the cutover (#143): they get bug fixes only and are not held to the new rules, and the Rust part below applies to the shell that replaces them.
+Akshually is a Phoenix LiveView and Ash app in a Tauri shell ([ADR 0005](docs/adr/0005-phoenix-and-ash-in-a-tauri-shell.md)). The Elixir backend in `backend/` is where the product lives. The two crates under `crates/` are the `akshually` binary that starts it (`akshually`) and the Window's shell (`akshually-shell`).
 
 ## Product rules
 
@@ -100,11 +100,11 @@ In `backend/` (`mix precommit` runs the first five, in order):
 - `mix test --warnings-as-errors`, on Linux and macOS.
 - A release build (`MIX_ENV=prod mix release`) and `test/release_smoke.sh` against it: starts with no mix, creates and migrates its database, binds loopback only, leaves the old app's files alone, serves no page without the shell's token.
 
-For the Rust code (the old crates until the cutover, then the shell):
+For the Rust code:
 
 - `cargo fmt --all --check`, with `rustfmt.toml` (`max_width = 120`).
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`, with the lints in `[workspace.lints]` in `Cargo.toml`: no `unsafe`, no `dbg!`, `todo!` or `unimplemented!`, and no `pub` items that can't be reached.
-- `clippy::unwrap_used` in the production crates, set at each crate root, so tests and the testkit can still `unwrap()`.
+- `clippy::unwrap_used` in the production crates, set at each crate root, so tests can still `unwrap()`.
 - `cargo test --workspace --locked` on Linux and macOS.
 
 For the scripts:

@@ -1,7 +1,7 @@
 defmodule Akshually.Reviewing.Wire do
   @moduledoc """
   The shapes the agent's `review` call receives over the socket: how a Session ended, or the
-  Round the human handed over, as the CLI reads them (`akshually-core`'s `Outcome`).
+  Round the human handed over, as the CLI reads them (`Outcome` in `crates/akshually`).
 
   `Akshually.Reviewing` delegates here.
   """
@@ -13,7 +13,7 @@ defmodule Akshually.Reviewing.Wire do
 
   @doc """
   The ending of `session` as the agent's `review` call receives it: its outcome, and for a
-  Published one the Verdict and the review's page (`akshually-core`'s `Outcome::Published`).
+  Published one the Verdict and the review's page (`Outcome::Published`).
   """
   @spec ending(Session.t(), Reviewing.outcome()) :: map()
   def ending(%Session{} = session, :published) do
@@ -25,7 +25,7 @@ defmodule Akshually.Reviewing.Wire do
 
   @doc """
   `round` as the agent's `review` call receives it: the outcome `round` with its number and
-  Threads, in the shape the CLI reads (`akshually-core`'s `Outcome::Round`).
+  Threads, in the shape the CLI reads (`Outcome::Round`).
   """
   @spec round(Round.t()) :: map()
   def round(%Round{number: number} = round) do

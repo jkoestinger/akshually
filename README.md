@@ -4,9 +4,9 @@
 
 A desktop code review app that keeps a human in the loop.
 
-An agent can launch it on a diff and wait while you add comments, one round at a time, until you approve. You can also use it on its own to review pull/merge requests assigned to you on GitHub and GitLab.
+An agent can launch it on a diff and wait while you add comments, one round at a time, until you approve. It also reviews pull/merge requests on GitHub and GitLab: see [Reviewing a Pull Request](#reviewing-a-pull-request).
 
-> Status: early development.
+> Status: early development. Since 0.1.0 the app is a rewrite on Phoenix LiveView in a Tauri window. It has no Inbox and no Stacks yet: it doesn't list the Pull Requests waiting for you, and it reviews stacked Pull Requests one at a time.
 
 ## Install
 
@@ -16,12 +16,13 @@ On Linux (x86_64) or macOS (Apple Silicon or Intel):
 curl -fsSL https://raw.githubusercontent.com/jkoestinger/akshually/main/install.sh | bash
 ```
 
+On Linux, the app's window needs the system's WebKitGTK 4.1: see [WebKitGTK on Linux](#webkitgtk-on-linux).
+
 It installs the latest stable release from [GitHub Releases](https://github.com/jkoestinger/akshually/releases), after checking it against the release's `SHA256SUMS`, and never asks for sudo. To install a given release, pre-releases included, name its tag: `curl -fsSL … | AKSHUALLY_VERSION=v0.1.0-rc.1 bash`. Run it again to replace the install in place.
 
 There's one binary: it is both the `akshually` CLI that agents call and the Akshually app. Run it with no arguments to open the app. The script puts it here:
 
-- **Linux**: `~/.local/bin/akshually`, and under your data home (`$XDG_DATA_HOME`, `~/.local/share` by default) the `applications/akshually.desktop` launcher entry and the icon in `icons/hicolor/`. The app rewrites the entry and the icon at launch when they are missing or out of date, so an install made before the icon gets it after its next update.
-- **macOS**: `~/Applications/Akshually.app` (an `akshually.app` left by an older install is removed), and a `~/.local/bin/akshually` symlink to the binary inside it, so the CLI and the app stay one binary.
+- **Linux**: `~/.local/bin/akshually`, and under your data home (`$XDG_DATA_HOME`, `~/.local/share` by default) the `applications/akshually.desktop` launcher entry and the icon in `icons/hicolor/`.- **macOS**: `~/Applications/Akshually.app` (an `akshually.app` left by an older install is removed), and a `~/.local/bin/akshually` symlink to the binary inside it, so the CLI and the app stay one binary.
 
 `~/.local/bin` must be on your `PATH`, both for agents and for the Linux launcher entry, which runs `akshually`. The script prints the line to add when it isn't; it doesn't edit your shell's startup files.
 
@@ -33,7 +34,7 @@ Download the asset for your platform and `SHA256SUMS` from [GitHub Releases](htt
 
 #### Linux (Wayland or X11)
 
-The `x86_64-unknown-linux-gnu` tarball holds the `akshually` binary, an `akshually.desktop` launcher entry and the `icons/hicolor` tree with the icon. The binary is built on Ubuntu 24.04, so it needs glibc 2.39 or newer. It loads Wayland or X11, Vulkan and fontconfig at runtime, so a desktop system already has what it needs.
+The `x86_64-unknown-linux-gnu` tarball holds the `akshually` binary, an `akshually.desktop` launcher entry and the `icons/hicolor` tree with the icon. The binary is built on Ubuntu 24.04, so it needs glibc 2.39 or newer, and [WebKitGTK 4.1](#webkitgtk-on-linux) for its window.
 
 ```sh
 tar -xzf akshually-<version>-x86_64-unknown-linux-gnu.tar.gz
@@ -45,6 +46,17 @@ for icon in icons/hicolor/*/apps/akshually.png; do
     install -Dm644 "$icon" "$data/$icon"
 done
 ```
+
+#### WebKitGTK on Linux
+
+The app shows its window in the system's WebKitGTK 4.1 (`webkit2gtk-4.1`), which the releases before 0.1.0 did not need and which neither the install script nor an update installs. Many desktops have it already. Without it, `akshually` says at launch what to install:
+
+| Distribution | Install |
+| --- | --- |
+| Debian, Ubuntu | `sudo apt install libwebkit2gtk-4.1-0` |
+| Fedora | `sudo dnf install webkit2gtk4.1` |
+| Arch | `sudo pacman -S webkit2gtk-4.1` |
+| openSUSE | `sudo zypper install libwebkit2gtk-4_1-0` |
 
 #### macOS (Apple Silicon or Intel)
 
@@ -65,6 +77,16 @@ xattr -dr com.apple.quarantine ~/Applications/Akshually.app
 
 Alternatively, try to open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
 
+## Reviewing a Pull Request
+
+There is no Inbox yet, so a Pull Request is opened by its URL, from a terminal or by your agent:
+
+```sh
+akshually review --pr https://github.com/acme/web/pull/7
+```
+
+It opens the Pull Request's Session in the app and waits until you publish your review or close the Session. An agent that runs it is your co-Reviewer: it can first add Drafts for you to keep, edit or discard (`akshually draft --pr <url> …`). A stack of Pull Requests is reviewed one Pull Request at a time, each by its own URL.
+
 ## Updating
 
 Akshually looks for a newer release at launch and then once a day. When there is one, it shows a notice: **Update** installs it in place, after checking it against the release's `SHA256SUMS`, then **Restart** relaunches the app into it. Your Sessions are kept; an agent waiting in `akshually review` during the restart gets an error and must run it again, which the app warns about first. A stable install is offered stable releases only; a pre-release install is offered the newest release of either kind.
@@ -76,6 +98,8 @@ To turn the check off, add this to `config.toml` (`~/.config/akshually/` on Linu
 ```toml
 check_for_updates = false
 ```
+
+An update from 0.0.8 or older to 0.1.0 or newer replaces the old app with the rewrite. Sessions open in the old app don't carry over, so finish or abandon them first. The old app's state files are left untouched, and the new app keeps its database beside them.
 
 Self-update replaces the install the running `akshually` belongs to (a macOS bundle named `akshually.app` is renamed to `Akshually.app`), so it needs to be able to write there. An install it can't write to, such as an old copy in `/Applications`, is refused: reinstall with the install script instead.
 
