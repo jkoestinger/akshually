@@ -54,7 +54,7 @@ config :spark,
 
 config :akshually,
   ecto_repos: [Akshually.Repo],
-  ash_domains: [Akshually.Reviewing, Akshually.Config],
+  ash_domains: [Akshually.Reviewing, Akshually.Config, Akshually.Preferences],
   generators: [timestamp_type: :utc_datetime]
 
 # Configure the endpoint

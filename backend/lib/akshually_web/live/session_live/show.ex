@@ -14,17 +14,22 @@ defmodule AkshuallyWeb.SessionLive.Show do
   use AkshuallyWeb, :live_view
 
   alias Akshually.Changeset
+  alias Akshually.Preferences
   alias Akshually.Reviewing
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     case Reviewing.get_session(id) do
       {:ok, session} ->
-        if connected?(socket), do: AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+        if connected?(socket) do
+          AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+          AkshuallyWeb.Endpoint.subscribe("preferences")
+        end
 
         {:ok,
          socket
          |> assign(:session, session)
+         |> assign(:diff_layout, Preferences.diff_layout())
          |> assign(:requested, MapSet.new())
          |> assign_async(:changeset, fn -> load_changeset(session) end)}
 
@@ -62,6 +67,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # The human chose a Diff layout: it is kept for the whole Window and every page follows it.
+  def handle_event("layout", %{"layout" => layout}, socket)
+      when layout in ~w(stacked side_by_side) do
+    case Preferences.set_diff_layout(String.to_existing_atom(layout)) do
+      {:ok, layout} -> {:noreply, assign(socket, :diff_layout, layout)}
+      {:error, _error} -> {:noreply, put_flash(socket, :error, "can't keep the Diff layout")}
+    end
+  end
+
   # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
   # and only once.
   def handle_event("near", %{"path" => path}, socket) do
@@ -95,6 +109,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
   end
 
   @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{topic: "preferences"}, socket) do
+    {:noreply, assign(socket, :diff_layout, Preferences.diff_layout())}
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, assign(socket, :session, Reviewing.get_session!(socket.assigns.session.id))}
   end
@@ -121,19 +139,78 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
       </div>
 
-      <.async_result :let={changeset} assign={@changeset}>
-        <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
-        <:failed :let={{:error, message}}>
-          <div role="alert" class="alert alert-error">{message}</div>
-        </:failed>
-        <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
-        <.live_component
-          :for={file <- changeset.files}
-          module={AkshuallyWeb.SessionLive.FileDiff}
-          id={"file-" <> file.path}
-          file={file}
-        />
-      </.async_result>
+      <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
+        <div class="join" role="group" aria-label="Diff layout">
+          <button
+            :for={{layout, label} <- [stacked: "Stacked", side_by_side: "Side by side"]}
+            class={["btn btn-sm join-item", @diff_layout == layout && "btn-active"]}
+            aria-pressed={to_string(@diff_layout == layout)}
+            data-layout-choice={layout}
+            phx-click="layout"
+            phx-value-layout={layout}
+          >
+            {label}
+          </button>
+        </div>
+        <.async_result :let={changeset} assign={@changeset}>
+          <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
+          <:failed :let={{:error, message}}>
+            <div role="alert" class="alert alert-error">{message}</div>
+          </:failed>
+          <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
+          <.live_component
+            :for={file <- changeset.files}
+            module={AkshuallyWeb.SessionLive.FileDiff}
+            id={"file-" <> file.path}
+            file={file}
+            layout={@diff_layout}
+          />
+        </.async_result>
+      </div>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".KeepPlace">
+        // Switching the Diff layout changes every row's height, so the line at the top of the
+        // screen is found before the switch and put back at the same height after it. The
+        // lines are in page order, so a binary search finds it. A press on one side of the
+        // side-by-side layout also selects only that side, so a copy has one side's lines.
+        export default {
+          mounted() {
+            this.place = null
+            this.el.addEventListener("click", (event) => {
+              if (event.target.closest("[data-layout-choice]")) this.place = this.topLine()
+            })
+            this.el.addEventListener("mousedown", (event) => {
+              const cell = event.target.closest("[data-side]")
+              this.el.dataset.selecting = cell ? cell.dataset.side : ""
+            })
+          },
+          updated() {
+            if (!this.place) return
+            const {path, side, line, top} = this.place
+            this.place = null
+            const section = [...this.el.querySelectorAll("[data-file]")].find((s) => s.dataset.file === path)
+            const target = section && section.querySelector(`[data-side="${side}"][data-line="${line}"]`)
+            if (target) window.scrollBy(0, target.getBoundingClientRect().top - top)
+          },
+          topLine() {
+            const lines = this.el.querySelectorAll("[data-side][data-line]")
+            let low = 0, high = lines.length
+            while (low < high) {
+              const middle = (low + high) >> 1
+              if (lines[middle].getBoundingClientRect().bottom > 0) high = middle
+              else low = middle + 1
+            }
+            const element = lines[low]
+            if (!element) return null
+            return {
+              path: element.closest("[data-file]").dataset.file,
+              side: element.dataset.side,
+              line: element.dataset.line,
+              top: element.getBoundingClientRect().top,
+            }
+          },
+        }
+      </script>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".NearViewport">
         export default {

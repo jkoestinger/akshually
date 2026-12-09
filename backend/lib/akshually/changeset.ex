@@ -194,6 +194,48 @@ defmodule Akshually.Changeset do
     end
   end
 
+  @typedoc "A row of the side-by-side layout: a line across both sides, or the old line and the new."
+  @type row :: {:full, FileDiff.line()} | {FileDiff.line() | nil, FileDiff.line() | nil}
+
+  @doc """
+  The lines of a file as rows of the side-by-side layout. A context line is on both sides; a run
+  of removed lines sits across from the run of added lines that follows it, in order, and the
+  shorter run leaves its side empty. Hunk headers and notes span both sides.
+  """
+  @spec side_by_side([FileDiff.line()]) :: [row()]
+  def side_by_side(lines), do: rows(lines, [], [], [])
+
+  # `removed` and `added` are the runs seen so far, newest first; `acc` is the rows, newest first.
+  defp rows([], removed, added, acc), do: Enum.reverse(flush(removed, added, acc))
+
+  defp rows([%{kind: :removed} = line | rest], removed, [], acc),
+    do: rows(rest, [line | removed], [], acc)
+
+  defp rows([%{kind: :removed} = line | rest], removed, added, acc),
+    do: rows(rest, [line], [], flush(removed, added, acc))
+
+  defp rows([%{kind: :added} = line | rest], removed, added, acc),
+    do: rows(rest, removed, [line | added], acc)
+
+  defp rows([%{kind: :context} = line | rest], removed, added, acc),
+    do: rows(rest, [], [], [{line, line} | flush(removed, added, acc)])
+
+  defp rows([line | rest], removed, added, acc),
+    do: rows(rest, [], [], [{:full, line} | flush(removed, added, acc)])
+
+  # A removed line after an added one starts a new run.
+  defp flush(removed, added, acc) do
+    removed = Enum.reverse(removed)
+    added = Enum.reverse(added)
+    pairs = zip_pad(removed, added)
+    Enum.reverse(pairs, acc)
+  end
+
+  defp zip_pad([], []), do: []
+  defp zip_pad([left | lefts], []), do: [{left, nil} | zip_pad(lefts, [])]
+  defp zip_pad([], [right | rights]), do: [{nil, right} | zip_pad([], rights)]
+  defp zip_pad([left | lefts], [right | rights]), do: [{left, right} | zip_pad(lefts, rights)]
+
   @doc "Parses the output of `git diff --no-renames` into a Changeset."
   @spec parse(String.t()) :: t()
   def parse(diff) do
