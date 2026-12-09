@@ -9,6 +9,11 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   A component of its own, so that showing one file patches that file and not all of them.
   The page tells it, with `send_update`, its coloured lines, its Rendered view and the marks
   Search put on its lines (a map of line index to `:match` or `:current`).
+
+  A file can be folded to its header: it starts folded when it is generated or ticked as
+  viewed, the human can fold and unfold it by hand, and the page unfolds it (`folded: false`)
+  when it takes the human to a Search match or a Thread in it. A folded file draws nothing
+  below its header, so it is not coloured until it is unfolded.
   """
 
   use AkshuallyWeb, :live_component
@@ -25,19 +30,34 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
      |> assign_new(:coloured, fn -> nil end)
      |> assign_new(:rendered, fn -> nil end)
      |> assign_new(:marks, fn -> %{} end)
-     |> assign(assigns)}
+     |> assign_new(:folded, fn -> nil end)
+     |> assign_new(:viewed?, fn -> false end)
+     |> assign(assigns)
+     |> start_folded()}
   end
 
   # The file changed (a reload, or the changes since the last Round instead of all of them):
-  # what was drawn of the old one is not its lines.
+  # what was drawn of the old one is not its lines, and it starts folded or not afresh.
   defp forget_old_file(socket, %{file: file}) do
     case socket.assigns do
-      %{file: old} when old != file -> assign(socket, coloured: nil, rendered: nil)
-      _same_or_first -> socket
+      %{file: old} when old != file ->
+        assign(socket, coloured: nil, rendered: nil, folded: nil)
+
+      _same_or_first ->
+        socket
     end
   end
 
   defp forget_old_file(socket, _without_file), do: socket
+
+  defp start_folded(%{assigns: %{folded: nil, file: file, viewed?: viewed?}} = socket),
+    do: assign(socket, :folded, file.generated? or viewed?)
+
+  defp start_folded(socket), do: socket
+
+  @impl true
+  def handle_event("toggle_fold", _params, socket),
+    do: {:noreply, assign(socket, :folded, not socket.assigns.folded)}
 
   @impl true
   def render(assigns) do
@@ -47,91 +67,121 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-file={@file.path}
       data-state={state(@file, @coloured, @rendered)}
       data-layout={@layout}
+      data-folded={to_string(@folded)}
       data-current={current(@marks)}
       phx-hook=".SearchScroll"
       class="rounded-box border border-base-300"
     >
-      <h2 class="flex items-center border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
-        {@file.path}
-        <span :if={@file.status != :modified} class="badge badge-sm ml-2">{@file.status}</span>
+      <h2 class="flex items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
         <button
-          :if={markdown?(@file)}
           type="button"
-          phx-click="toggle_rendered"
-          phx-value-path={@file.path}
-          class="btn btn-xs btn-ghost ml-auto font-sans"
+          class="btn btn-ghost btn-xs btn-square"
+          phx-click="toggle_fold"
+          phx-target={@myself}
+          data-fold-toggle={@file.path}
+          aria-expanded={to_string(!@folded)}
+          aria-label={if @folded, do: "Expand #{@file.path}", else: "Collapse #{@file.path}"}
         >
-          {if @rendered, do: "Diff", else: "Rendered"}
+          <.icon
+            name={if @folded, do: "hero-chevron-right", else: "hero-chevron-down"}
+            class="size-4"
+          />
         </button>
-        <button
-          :if={@open?}
-          class={["btn btn-ghost btn-xs font-sans", if(markdown?(@file), do: "ml-2", else: "ml-auto")]}
-          phx-click="comment_on_file"
-          phx-value-path={@file.path}
-          data-file-comment={@file.path}
-        >
-          Comment on file
-        </button>
+        {@file.path}
+        <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
+        <span :if={@file.generated?} class="badge badge-sm badge-ghost">Generated file</span>
+        <span class="ml-auto flex items-center gap-2 font-sans">
+          <button
+            :if={markdown?(@file)}
+            type="button"
+            phx-click="toggle_rendered"
+            phx-value-path={@file.path}
+            class="btn btn-xs btn-ghost"
+          >
+            {if @rendered, do: "Diff", else: "Rendered"}
+          </button>
+          <button
+            :if={@open?}
+            class="btn btn-ghost btn-xs"
+            phx-click="comment_on_file"
+            phx-value-path={@file.path}
+            data-file-comment={@file.path}
+          >
+            Comment on file
+          </button>
+          <label class="label cursor-pointer gap-1 text-xs">
+            <input
+              type="checkbox"
+              class="checkbox checkbox-xs"
+              checked={@viewed?}
+              phx-click="toggle_viewed"
+              phx-value-path={@file.path}
+              data-viewed-toggle={@file.path}
+            /> Viewed
+          </label>
+        </span>
       </h2>
-      <p :if={@file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
-      <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
-      <.thread
-        :for={
-          thread <- if(@coloured && !@rendered, do: unplaced(@threads, @coloured), else: @threads)
-        }
-        thread={thread}
-        editing={@editing}
-      />
-      <div
-        :if={state(@file, @coloured, @rendered) == "waiting"}
-        id={"waiting-" <> @file.path}
-        phx-hook="AkshuallyWeb.SessionLive.Show.NearViewport"
-        data-path={@file.path}
-        style={"min-height: #{length(@file.lines) * 1.25}rem"}
-      >
-      </div>
-      <div
-        :if={@coloured && !@rendered && @layout == :stacked}
-        class="viewer overflow-x-auto text-sm font-mono"
-      >
-        <%= for line <- marked(@coloured.lines, @marks) do %>
-          <.diff_line line={line} path={@file.path} open?={@open?} composer={@composer} />
-          <.annotations
-            threads={after_numbers(@threads, line.old, line.new)}
-            composer={@composer}
-            numbers={{line.old, line.new}}
-            editing={@editing}
-          />
-        <% end %>
-      </div>
-      <div
-        :if={@coloured && !@rendered && @layout == :side_by_side}
-        class="viewer viewer-sbs text-sm font-mono"
-      >
-        <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
-          <div data-row class="viewer-row">
-            <.row row={row} path={@file.path} open?={@open?} composer={@composer} />
-          </div>
-          <.annotations
-            threads={after_numbers(@threads, row_old(row), row_new(row))}
-            composer={@composer}
-            numbers={{row_old(row), row_new(row)}}
-            editing={@editing}
-          />
-        <% end %>
-      </div>
-      <div :if={@rendered} data-rendered class="rendered space-y-2 p-4">
-        <p :if={@rendered.removed > 0} class="text-sm opacity-70">
-          {@rendered.removed} {if @rendered.removed == 1, do: "line", else: "lines"} removed, see the diff
-        </p>
+      <div :if={!@folded} class="contents">
+        <p :if={@file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
+        <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
+        <.thread
+          :for={
+            thread <- if(@coloured && !@rendered, do: unplaced(@threads, @coloured), else: @threads)
+          }
+          thread={thread}
+          editing={@editing}
+        />
         <div
-          :for={block <- @rendered.blocks}
-          data-block
-          data-changed={block.changed? || nil}
-          data-search={block_mark(block, @marks)}
-          class="rendered-block"
+          :if={state(@file, @coloured, @rendered) == "waiting"}
+          id={"waiting-" <> @file.path}
+          phx-hook="AkshuallyWeb.SessionLive.Show.NearViewport"
+          data-path={@file.path}
+          style={"min-height: #{length(@file.lines) * 1.25}rem"}
         >
-          {Phoenix.HTML.raw(block.html)}
+        </div>
+        <div
+          :if={@coloured && !@rendered && @layout == :stacked}
+          class="viewer overflow-x-auto text-sm font-mono"
+        >
+          <%= for line <- marked(@coloured.lines, @marks) do %>
+            <.diff_line line={line} path={@file.path} open?={@open?} composer={@composer} />
+            <.annotations
+              threads={after_numbers(@threads, line.old, line.new)}
+              composer={@composer}
+              numbers={{line.old, line.new}}
+              editing={@editing}
+            />
+          <% end %>
+        </div>
+        <div
+          :if={@coloured && !@rendered && @layout == :side_by_side}
+          class="viewer viewer-sbs text-sm font-mono"
+        >
+          <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
+            <div data-row class="viewer-row">
+              <.row row={row} path={@file.path} open?={@open?} composer={@composer} />
+            </div>
+            <.annotations
+              threads={after_numbers(@threads, row_old(row), row_new(row))}
+              composer={@composer}
+              numbers={{row_old(row), row_new(row)}}
+              editing={@editing}
+            />
+          <% end %>
+        </div>
+        <div :if={@rendered} data-rendered class="rendered space-y-2 p-4">
+          <p :if={@rendered.removed > 0} class="text-sm opacity-70">
+            {@rendered.removed} {if @rendered.removed == 1, do: "line", else: "lines"} removed, see the diff
+          </p>
+          <div
+            :for={block <- @rendered.blocks}
+            data-block
+            data-changed={block.changed? || nil}
+            data-search={block_mark(block, @marks)}
+            class="rendered-block"
+          >
+            {Phoenix.HTML.raw(block.html)}
+          </div>
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".SearchScroll">

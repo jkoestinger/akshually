@@ -45,7 +45,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <article
       id={"thread-#{@thread.id}"}
       data-thread={Reviewing.thread_id(@thread)}
-      class="my-1 rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
+      class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
       <header class="mb-1 flex gap-2 text-xs opacity-70">
         <span class="font-semibold">{Reviewing.thread_id(@thread)}</span>
@@ -104,7 +104,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       </form>
       <div :if={@editing != comment.id}>
         <p :if={comment.author == :agent} class="text-xs font-semibold opacity-70">Agent</p>
-        <p class="whitespace-pre-wrap">{comment.body}</p>
+        <p class="whitespace-pre-wrap break-words">{comment.body}</p>
         <p :if={comment.suggestion} class="mt-1 text-xs opacity-70">Suggested change:</p>
         <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
         <div class="mt-1 flex items-center gap-2 text-xs">

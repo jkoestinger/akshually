@@ -105,10 +105,13 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   def load_changeset(socket) do
     %{session: session, view: view} = socket.assigns
 
-    assign_async(socket, :changeset, fn ->
+    assign_async(socket, [:changeset, :viewed], fn ->
       case Reviewing.changeset(session, view) do
-        {:ok, changeset} -> {:ok, %{changeset: changeset}}
-        {:error, message} -> {:error, message}
+        {:ok, changeset} ->
+          {:ok, %{changeset: changeset, viewed: Reviewing.viewed_paths(session, changeset)}}
+
+        {:error, message} ->
+          {:error, message}
       end
     end)
   end
