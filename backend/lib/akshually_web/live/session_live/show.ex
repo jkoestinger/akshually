@@ -19,14 +19,18 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Changeset
   alias Akshually.Preferences
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Confirming
   alias AkshuallyWeb.SessionLive.Conversing
+  alias AkshuallyWeb.SessionLive.Drafting
   alias AkshuallyWeb.SessionLive.Ending
   alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.Messages
   alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.ReadingAids
   alias AkshuallyWeb.SessionLive.Reloading
   alias AkshuallyWeb.SessionLive.SearchBar
   alias AkshuallyWeb.SessionLive.Searching
+  alias AkshuallyWeb.SessionLive.Threads
   alias AkshuallyWeb.SessionLive.Viewing
 
   @impl true
@@ -47,7 +51,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(:rendered, %{})
          |> assign(composer: nil, editing: nil, replying: nil, publishing: false, confirming: nil)
          |> Reloading.init()
-         |> load(session)
+         |> Threads.load(session)
          |> Reloading.start_view()
          |> Reloading.load_changeset()
          |> assign_async(:remote_threads, fn -> load_remote_threads(session) end)}
@@ -55,15 +59,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
     end
-  end
-
-  # The replies in Threads already on the Forge are shown inside those, not as Threads.
-  defp load(socket, session) do
-    {replies, threads} = Enum.split_with(Reviewing.threads(session), & &1.forge_id)
-
-    socket
-    |> assign(session: session, threads: threads, replies: replies)
-    |> Reloading.settle()
   end
 
   # The Threads already on a Pull Request, from its Forge: the network, so off the process.
@@ -83,154 +78,49 @@ defmodule AkshuallyWeb.SessionLive.Show do
   @impl true
   # Approving throws away what was not handed over, and closing can't be undone: both ask
   # first (an Approve with nothing to lose does not).
-  def handle_event("ask_approve", _params, socket) do
-    if Reviewing.to_hand_over(socket.assigns.threads) > 0,
-      do: {:noreply, assign(socket, :confirming, :approve)},
-      else: handle_event("approve", %{}, socket)
-  end
+  def handle_event("ask_approve", _params, socket), do: {:noreply, Confirming.ask_approve(socket)}
+  def handle_event("ask_close", _params, socket), do: {:noreply, Confirming.ask_close(socket)}
+  def handle_event("cancel_confirm", _params, socket), do: {:noreply, Confirming.cancel(socket)}
+  def handle_event("approve", _params, socket), do: {:noreply, Confirming.approve(socket)}
+  def handle_event("close", _params, socket), do: {:noreply, Confirming.close(socket)}
 
-  def handle_event("ask_close", _params, socket),
-    do: {:noreply, assign(socket, :confirming, :close)}
-
-  def handle_event("cancel_confirm", _params, socket),
-    do: {:noreply, assign(socket, :confirming, nil)}
-
-  def handle_event("approve", _params, socket) do
-    socket = assign(socket, :confirming, nil)
-
-    case Reviewing.approve(socket.assigns.session) do
-      {:ok, session} ->
-        {:noreply, assign(socket, :session, session)}
-
-      {:error, _error} ->
-        {:noreply, put_flash(socket, :error, "can't approve: this Session has ended")}
-    end
-  end
-
-  # Closing a Session whose agent is its Author abandons it; the agent is told to stop.
-  def handle_event("close", _params, socket) do
-    socket = assign(socket, :confirming, nil)
-
-    case Reviewing.abandon(socket.assigns.session) do
-      {:ok, session} ->
-        {:noreply, assign(socket, :session, session)}
-
-      {:error, _error} ->
-        {:noreply, put_flash(socket, :error, "can't close: this Session has ended")}
-    end
-  end
-
-  # In the changes since the last Round an old line is the Round's code, which a Thread can't
-  # be anchored on: Threads are anchored in the full Changeset.
-  def handle_event(
-        "select_line",
-        %{"side" => "old"},
-        %{assigns: %{view: :since_last_round}} = socket
-      ),
-      do: {:noreply, socket}
-
-  def handle_event("select_line", params, socket) do
-    %{"path" => path, "side" => side, "line" => line} = params
-    side = String.to_existing_atom(side)
-    line = String.to_integer(line)
-    shift? = params["shiftKey"] == true
-
-    pivot =
-      case socket.assigns.composer do
-        %{anchor: %{kind: :lines, path: ^path, side: ^side}, pivot: pivot} when shift? -> pivot
-        _other -> line
-      end
-
-    anchor = %{
-      kind: :lines,
-      path: path,
-      side: side,
-      start: min(pivot, line),
-      end: max(pivot, line)
-    }
-
-    {:noreply, assign(socket, composer: %{anchor: anchor, pivot: pivot}, editing: nil)}
-  end
+  def handle_event("select_line", params, socket),
+    do: {:noreply, Drafting.select_line(socket, params)}
 
   def handle_event("comment_on_review", _params, socket),
-    do: {:noreply, assign(socket, composer: %{anchor: %{kind: :review}, pivot: nil})}
+    do: {:noreply, Drafting.comment_on(socket, %{kind: :review})}
 
   def handle_event("comment_on_file", %{"path" => path}, socket),
-    do: {:noreply, assign(socket, composer: %{anchor: %{kind: :file, path: path}, pivot: nil})}
+    do: {:noreply, Drafting.comment_on(socket, %{kind: :file, path: path})}
 
   def handle_event("cancel_composer", _params, socket),
-    do: {:noreply, assign(socket, :composer, nil)}
+    do: {:noreply, Drafting.cancel_composer(socket)}
 
-  def handle_event("start_thread", _params, %{assigns: %{composer: nil}} = socket),
-    do: {:noreply, put_flash(socket, :error, "no Comment is being written: start one again")}
-
-  def handle_event("start_thread", %{"body" => body}, socket) do
-    %{session: session, composer: %{anchor: anchor}} = socket.assigns
-
-    {body, suggestion} = Reviewing.read_suggestion(body)
-
-    case Reviewing.start_thread(session, anchor, body, suggestion) do
-      {:ok, _thread} ->
-        {:noreply, socket |> assign(:composer, nil) |> load(session)}
-
-      {:error, error} ->
-        {:noreply, put_flash(socket, :error, message(error))}
-    end
-  end
+  def handle_event("start_thread", %{"body" => body}, socket),
+    do: {:noreply, Drafting.start_thread(socket, body)}
 
   def handle_event("edit_comment", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, editing: id, composer: nil)}
+    do: {:noreply, Drafting.edit(socket, id)}
 
-  def handle_event("cancel_edit", _params, socket), do: {:noreply, assign(socket, :editing, nil)}
+  def handle_event("cancel_edit", _params, socket), do: {:noreply, Drafting.cancel_edit(socket)}
 
-  def handle_event("save_comment", %{"_id" => id, "body" => body}, socket) do
-    {body, suggestion} = Reviewing.read_suggestion(body)
+  def handle_event("save_comment", %{"_id" => id, "body" => body}, socket),
+    do: {:noreply, Drafting.save(socket, id, body)}
 
-    case with_comment(id, &Reviewing.edit_draft(&1, body, suggestion)) do
-      {:ok, _comment} ->
-        {:noreply, socket |> assign(:editing, nil) |> load(socket.assigns.session)}
+  def handle_event("keep_comment", %{"id" => id}, socket),
+    do: {:noreply, Drafting.keep(socket, id)}
 
-      {:error, error} ->
-        {:noreply, put_flash(socket, :error, message(error))}
-    end
-  end
+  def handle_event("discard_comment", %{"id" => id}, socket),
+    do: {:noreply, Drafting.discard(socket, id)}
 
-  def handle_event("keep_comment", %{"id" => id}, socket) do
-    case with_comment(id, &Reviewing.keep_draft/1) do
-      {:ok, _comment} -> {:noreply, load(socket, socket.assigns.session)}
-      {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
-    end
-  end
-
-  def handle_event("discard_comment", %{"id" => id}, socket) do
-    case with_comment(id, &Reviewing.discard_draft/1) do
-      :ok -> {:noreply, load(socket, socket.assigns.session)}
-      {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
-    end
-  end
-
-  # A reply Draft in a Thread already on the Forge.
   def handle_event("reply_in_forge", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, replying: id, composer: nil, editing: nil)}
+    do: {:noreply, Drafting.reply_in_forge(socket, id)}
 
   def handle_event("cancel_reply", _params, socket),
-    do: {:noreply, assign(socket, :replying, nil)}
+    do: {:noreply, Drafting.cancel_reply(socket)}
 
-  def handle_event("save_reply", %{"_id" => id, "body" => body}, socket) do
-    %{session: session, remote_threads: remote_threads} = socket.assigns
-    remote = remote_threads.ok? && Enum.find(remote_threads.result, &(&1.id == id))
-
-    with %Akshually.Forge.RemoteThread{} <- remote,
-         {:ok, _thread} <- Reviewing.reply_in_forge_thread(session, remote, body) do
-      {:noreply, socket |> assign(:replying, nil) |> load(session)}
-    else
-      {:error, error} ->
-        {:noreply, put_flash(socket, :error, message(error))}
-
-      _gone ->
-        {:noreply, put_flash(socket, :error, "that Thread is no longer on the Pull Request")}
-    end
-  end
+  def handle_event("save_reply", %{"_id" => id, "body" => body}, socket),
+    do: {:noreply, Drafting.save_reply(socket, id, body)}
 
   def handle_event("open_publish", _params, socket),
     do: {:noreply, assign(socket, :publishing, true)}
@@ -253,7 +143,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         {:noreply, socket |> assign(composer: nil, editing: nil) |> Reloading.handed_over()}
 
       {:error, error} ->
-        {:noreply, put_flash(socket, :error, message(error))}
+        {:noreply, put_flash(socket, :error, Messages.error(error))}
     end
   end
 
@@ -434,7 +324,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
     do:
       {:noreply,
        socket
-       |> load(Reviewing.get_session!(socket.assigns.session.id))
+       |> Threads.load(Reviewing.get_session!(socket.assigns.session.id))
        |> Reloading.changed(by)
        |> reload_remote_threads()}
 
@@ -447,65 +337,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
-    {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
+    {:noreply, Threads.load(socket, Reviewing.get_session!(socket.assigns.session.id))}
   end
-
-  attr :what, :atom, required: true, values: [:close, :approve]
-  attr :session, :map, required: true
-  attr :drafts, :integer, required: true
-
-  # The question before an end that can't be undone, with Cancel keeping everything.
-  defp confirm(assigns) do
-    ~H"""
-    <div data-confirm={@what} role="alert" class="alert alert-warning flex justify-between">
-      <span>{question(@what, @session, @drafts)}</span>
-      <span class="flex gap-2">
-        <button class="btn btn-sm btn-ghost" phx-click="cancel_confirm">Cancel</button>
-        <button
-          id="confirm-end"
-          class="btn btn-sm btn-error"
-          phx-click={if @what == :approve, do: "approve", else: "close"}
-        >
-          {confirm_label(@what, @session)}
-        </button>
-      </span>
-    </div>
-    """
-  end
-
-  defp question(:approve, _session, drafts),
-    do:
-      "Approve with #{drafts} #{if drafts == 1, do: "Draft", else: "Drafts"} not handed over? " <>
-        "They are discarded and the agent never sees them."
-
-  defp question(:close, %{agent: :co_reviewer}, _drafts),
-    do: "Close this Session? Your unsent Drafts are discarded. The co-Reviewer is told to stop."
-
-  defp question(:close, %{source: :pull_request}, _drafts),
-    do: "Close this Session? Your unpublished changes are discarded."
-
-  defp question(:close, _local, _drafts), do: "Abandon this Session? The agent is told to stop."
-
-  defp confirm_label(:approve, _session), do: "Approve"
-  defp confirm_label(:close, %{agent: :co_reviewer}), do: "Close Session"
-  defp confirm_label(:close, %{source: :pull_request}), do: "Close Session"
-  defp confirm_label(:close, _local), do: "Abandon"
-
-  # A Comment the page still shows may be gone (discarded in another view): the id comes from
-  # the browser, so a missing one is an answer and not a crash.
-  defp with_comment(id, action) do
-    case Reviewing.get_comment(id) do
-      {:ok, comment} -> action.(comment)
-      {:error, _not_found} -> {:error, "that Comment is no longer there"}
-    end
-  end
-
-  defp message(binary) when is_binary(binary), do: binary
-
-  defp message(%{errors: errors}),
-    do: Enum.map_join(errors, "; ", &(Map.get(&1, :message) || Exception.message(&1)))
-
-  defp message(error), do: Exception.message(error)
 
   # --- what the page shows ---
 
@@ -657,7 +490,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         <Ending.badge session={@session} />
       </div>
 
-      <.confirm
+      <Confirming.confirm
         :if={@confirming && Reviewing.outcome(@session) == nil}
         what={@confirming}
         session={@session}
