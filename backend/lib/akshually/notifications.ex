@@ -11,6 +11,7 @@ defmodule Akshually.Notifications do
   use GenServer
 
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Turns
   alias Akshually.Shell
 
   @doc false
@@ -23,18 +24,15 @@ defmodule Akshually.Notifications do
   end
 
   @impl true
-  def handle_continue(:load, _turns), do: {:noreply, turns(Reviewing.list_sessions!())}
+  def handle_continue(:load, _turns), do: {:noreply, Turns.snapshot(Reviewing.list_sessions!())}
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{topic: "session:changed"}, turns) do
     sessions = Reviewing.list_sessions!()
 
-    sessions
-    |> Enum.filter(&(Reviewing.outcome(&1) == nil and &1.turn == :human))
-    |> Enum.reject(&(Map.get(turns, &1.id) == :human))
-    |> notify()
+    sessions |> Turns.flipped_to_human(turns) |> notify()
 
-    {:noreply, turns(sessions)}
+    {:noreply, Turns.snapshot(sessions)}
   end
 
   def handle_info(_message, turns), do: {:noreply, turns}
@@ -64,6 +62,4 @@ defmodule Akshually.Notifications do
       {:error, _error} -> true
     end
   end
-
-  defp turns(sessions), do: Map.new(sessions, &{&1.id, &1.turn})
 end

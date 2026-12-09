@@ -69,7 +69,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def pull_request(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
-         {:ok, mr} <- get_json(ctx, mr_url(ctx, pr, []), pr) do
+         {:ok, mr} <- get_json(ctx, pull_request_url(ctx, pr, []), pr) do
       pull_request_from(ctx, pr, mr)
     end
   end
@@ -81,7 +81,8 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- context(host),
-         {:ok, response} <- send_request(ctx, :get, mr_url(ctx, pr, []), Http.conditional(etag)) do
+         {:ok, response} <-
+           send_request(ctx, :get, pull_request_url(ctx, pr, []), Http.conditional(etag)) do
       updated(ctx, pr, response)
     end
   end
@@ -131,7 +132,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def changeset(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
-         {:ok, listed} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
+         {:ok, listed} <- pages(ctx, pull_request_url(ctx, pr, ["diffs"]), pr) do
       files = listed |> Enum.map(&file_diff/1) |> Enum.sort_by(& &1.path)
       read = reader(ctx, pr, listed)
       {:ok, Changeset.mark_generated(%Changeset{files: files, base: pr.base_sha, read: read})}
@@ -192,7 +193,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def threads(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
-         {:ok, discussions} <- pages(ctx, mr_url(ctx, pr, ["discussions"]), pr) do
+         {:ok, discussions} <- pages(ctx, pull_request_url(ctx, pr, ["discussions"]), pr) do
       {:ok, Enum.flat_map(discussions, &List.wrap(remote_thread(&1, pr.head_sha)))}
     end
   end
@@ -289,7 +290,7 @@ defmodule Akshually.Forge.GitLab do
   def verdicts(%Host{} = host, %PullRequest{} = pr, own?) do
     with {:ok, ctx} <- context(host),
          {:ok, version} <- version(ctx, pr),
-         {:ok, approvals} <- get_json(ctx, mr_url(ctx, pr, ["approvals"]), pr) do
+         {:ok, approvals} <- get_json(ctx, pull_request_url(ctx, pr, ["approvals"]), pr) do
       approve =
         if approvals["user_can_approve"] == true or approvals["user_has_approved"] == true,
           do: [:approve],
@@ -325,7 +326,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def publish(%Host{} = host, %PullRequest{} = pr, %Review{} = review) do
     with {:ok, ctx} <- context(host),
-         {:ok, mr} <- get_json(ctx, mr_url(ctx, pr, []), pr),
+         {:ok, mr} <- get_json(ctx, pull_request_url(ctx, pr, []), pr),
          {:ok, refs} <- diff_refs(ctx, pr, mr),
          :ok <- not_moved(pr, refs),
          {:ok, version} <- version(ctx, pr),
@@ -365,7 +366,7 @@ defmodule Akshually.Forge.GitLab do
   defp takes_verdict(_ctx, _review, _version), do: :ok
 
   defp none_left_in_browser(ctx, pr) do
-    with {:ok, left} <- get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr) do
+    with {:ok, left} <- get_json(ctx, pull_request_url(ctx, pr, ["draft_notes"]), pr) do
       if left == [],
         do: :ok,
         else: {:error, {:drafts_in_browser, Http.pr_name(pr, "#"), length(left)}}
@@ -389,7 +390,7 @@ defmodule Akshually.Forge.GitLab do
   defp new_threads(_ctx, _pr, [], _refs, _version), do: {:ok, []}
 
   defp new_threads(ctx, pr, comments, refs, version) do
-    with {:ok, diffs} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
+    with {:ok, diffs} <- pages(ctx, pull_request_url(ctx, pr, ["diffs"]), pr) do
       comments
       |> Enum.reduce_while({:ok, []}, &add_thread(&1, &2, ctx, refs, diffs, version))
       |> case do
@@ -583,7 +584,7 @@ defmodule Akshually.Forge.GitLab do
   defp approve?(_ctx, _pr, %{verdict: verdict}) when verdict != :approve, do: {:ok, false}
 
   defp approve?(ctx, pr, _review) do
-    with {:ok, approvals} <- get_json(ctx, mr_url(ctx, pr, ["approvals"]), pr),
+    with {:ok, approvals} <- get_json(ctx, pull_request_url(ctx, pr, ["approvals"]), pr),
          do: {:ok, approvals["user_has_approved"] != true}
   end
 
@@ -612,7 +613,7 @@ defmodule Akshually.Forge.GitLab do
   end
 
   defp create_notes(ctx, pr, notes, done) do
-    url = mr_url(ctx, pr, ["draft_notes"])
+    url = pull_request_url(ctx, pr, ["draft_notes"])
 
     Enum.reduce_while(notes, {:ok, done}, fn note, {:ok, done} ->
       case post_json(ctx, url, note, pr) do
@@ -629,7 +630,7 @@ defmodule Akshually.Forge.GitLab do
   defp approve(_ctx, _pr, nil, done), do: {:ok, done}
 
   defp approve(ctx, pr, head, done) do
-    case write(ctx, :post, mr_url(ctx, pr, ["approve"]), %{"sha" => head}, pr) do
+    case write(ctx, :post, pull_request_url(ctx, pr, ["approve"]), %{"sha" => head}, pr) do
       {:ok, _response} -> {:ok, %{done | approved: true}}
       {:error, reason} -> {:error, reason, done}
     end
@@ -640,7 +641,7 @@ defmodule Akshually.Forge.GitLab do
   defp bulk_publish(ctx, pr, state, done) do
     body = if state, do: %{"reviewer_state" => state}, else: %{}
 
-    case write(ctx, :post, mr_url(ctx, pr, ["draft_notes", "bulk_publish"]), body, pr) do
+    case write(ctx, :post, pull_request_url(ctx, pr, ["draft_notes", "bulk_publish"]), body, pr) do
       {:ok, _response} ->
         :ok
 
@@ -656,19 +657,19 @@ defmodule Akshually.Forge.GitLab do
   end
 
   defp none_left?(ctx, pr),
-    do: match?({:ok, []}, get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr))
+    do: match?({:ok, []}, get_json(ctx, pull_request_url(ctx, pr, ["draft_notes"]), pr))
 
   # Best effort: the error that stopped Publish is the one to report.
   defp undo(ctx, pr, done) do
     for id <- done.notes do
       ctx
-      |> write(:delete, mr_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
+      |> write(:delete, pull_request_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
       |> warn_unless_done("delete the draft note #{id}")
     end
 
     if done.approved do
       ctx
-      |> write(:post, mr_url(ctx, pr, ["unapprove"]), %{}, pr)
+      |> write(:post, pull_request_url(ctx, pr, ["unapprove"]), %{}, pr)
       |> warn_unless_done("take back the approval")
     end
 
@@ -716,7 +717,7 @@ defmodule Akshually.Forge.GitLab do
     ctx.api <> "/projects/" <> path
   end
 
-  defp mr_url(ctx, pr, rest),
+  defp pull_request_url(ctx, pr, rest),
     do: project_url(ctx, pr, ["merge_requests", to_string(pr.number)] ++ rest)
 
   defp encode(segment), do: URI.encode(segment, &URI.char_unreserved?/1)
