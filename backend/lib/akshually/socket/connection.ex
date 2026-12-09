@@ -80,9 +80,13 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => "start"}), do: {:error, :bad_request, "`start` needs a `cwd`"}
 
-  # Answering a Pull Request's Threads comes with Pull Requests.
-  defp answer(%{"op" => op, "pr" => pr}) when op in ["reply", "resolve"] and is_binary(pr),
-    do: {:error, :failed, "`#{op} --pr` isn't available yet in this version of akshually"}
+  defp answer(%{"op" => "reply", "pr" => pr, "thread" => thread, "body" => body})
+       when is_binary(pr) and is_binary(thread) and is_binary(body),
+       do: answer_thread(Reviewing.agent_reply_in_pull_request(pr, thread, body))
+
+  defp answer(%{"op" => "resolve", "pr" => pr, "thread" => thread})
+       when is_binary(pr) and is_binary(thread),
+       do: answer_thread(Reviewing.agent_resolve_in_pull_request(pr, thread))
 
   defp answer(%{"op" => "reply", "cwd" => cwd, "thread" => thread, "body" => body})
        when is_binary(cwd) and is_binary(thread) and is_binary(body),
@@ -97,8 +101,11 @@ defmodule Akshually.Socket.Connection do
       {:error, :bad_request,
        "`#{op}` needs a `cwd` and a `thread`#{if op == "reply", do: " and a `body`"}"}
 
+  defp answer(%{"op" => "draft", "pr" => pr} = request) when is_binary(pr), do: draft(pr, request)
+
+  # Co-review of local work comes with its own slice.
   defp answer(%{"op" => "draft"}),
-    do: {:error, :failed, "`draft` isn't available yet in this version of akshually"}
+    do: {:error, :failed, "`draft` of local work isn't available yet in this version of akshually"}
 
   defp answer(%{"op" => "test.state"}), do: test_control(&test_state/0)
   defp answer(%{"op" => "test.human", "cmd" => cmd}), do: test_control(fn -> test_human(cmd) end)
@@ -110,6 +117,11 @@ defmodule Akshually.Socket.Connection do
   defp answer_thread({:error, {:no_session, repo, branch}}),
     do: {:error, :no_session, "no Session for #{repo} on branch #{branch}"}
 
+  defp answer_thread({:error, {:no_session, url}}),
+    do:
+      {:error, :no_session,
+       "no Session on #{url}: run `akshually draft --pr` or `review --pr` first"}
+
   defp answer_thread({:error, :ended}), do: {:error, :ended, "this Session has ended"}
 
   defp answer_thread({:error, {:unknown_thread, name}}) do
@@ -118,6 +130,43 @@ defmodule Akshually.Socket.Connection do
   end
 
   defp answer_thread({:error, error}), do: {:error, :failed, message(error)}
+
+  # The co-Reviewer's Draft: opens the Pull Request's Session if need be, which asks the Forge.
+  defp draft(pr, %{"anchor" => anchor, "body" => body} = request) when is_binary(body) do
+    suggestion = request["suggestion"]
+
+    with {:ok, anchor} <- decode_anchor(anchor),
+         true <- is_nil(suggestion) or is_binary(suggestion),
+         {:ok, thread} <- Reviewing.agent_draft(pr, anchor, body, suggestion) do
+      {:ok, %{thread: Reviewing.thread_id(thread)}}
+    else
+      :bad_anchor -> {:error, :bad_request, "`draft` needs an `anchor` it can read"}
+      false -> {:error, :bad_request, "a `suggestion` is text"}
+      {:error, error} -> {:error, :failed, message(error)}
+    end
+  end
+
+  defp draft(_pr, _request), do: {:error, :bad_request, "`draft` needs an `anchor` and a `body`"}
+
+  # The anchor as the CLI writes it (`kind` and the rest, in snake case), without making atoms of its text.
+  defp decode_anchor(%{"kind" => "review"}), do: {:ok, %{kind: :review}}
+
+  defp decode_anchor(%{"kind" => "file", "path" => path}) when is_binary(path),
+    do: {:ok, %{kind: :file, path: path}}
+
+  defp decode_anchor(%{"kind" => "lines", "path" => path, "side" => side} = anchor)
+       when is_binary(path) and side in ["old", "new"] do
+    case anchor do
+      %{"start" => first, "end" => last} when is_integer(first) and is_integer(last) ->
+        side = if side == "old", do: :old, else: :new
+        {:ok, %{kind: :lines, path: path, side: side, start: first, end: last}}
+
+      _no_lines ->
+        :bad_anchor
+    end
+  end
+
+  defp decode_anchor(_anchor), do: :bad_anchor
 
   defp test_control(fun) do
     if Application.get_env(:akshually, :test_control, false),
@@ -174,7 +223,7 @@ defmodule Akshually.Socket.Connection do
   # The Pull Request's Session is opened from the Forge, which can take a while, in this
   # connection's own process.
   defp review(%{"pr" => url}, socket) when is_binary(url) do
-    with {:ok, session} <- Reviewing.open_pull_request(url),
+    with {:ok, session} <- Reviewing.open_co_review(url),
          :ok <- wait_on(session.id) do
       AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
       Reviewing.agent_asks_for_review(session)

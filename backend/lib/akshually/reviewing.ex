@@ -617,8 +617,11 @@ defmodule Akshually.Reviewing do
   """
   @spec open_co_review(String.t()) :: {:ok, Session.t()} | {:error, String.t() | Exception.t()}
   def open_co_review(url) do
-    with {:ok, session} <- open_pull_request(url, agent: :co_reviewer),
-         do: join(session, :co_reviewer)
+    case open_pull_request(url, agent: :co_reviewer) do
+      # An ended one is kept for the agent to be told how: it joins nothing.
+      {:ok, %Session{ending: nil} = session} -> join(session, :co_reviewer)
+      other -> other
+    end
   end
 
   @doc """

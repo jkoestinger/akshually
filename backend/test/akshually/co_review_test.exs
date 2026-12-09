@@ -171,6 +171,44 @@ defmodule Akshually.CoReviewTest do
     end
   end
 
+  describe "how the Session ends" do
+    test "Published with a co-Reviewer in it is kept for the agent's review call" do
+      {:ok, _} = Reviewing.agent_draft(@url, %{kind: :review}, "Small and clear.")
+      {:ok, thread} = Reviewing.agent_draft(@url, %{kind: :review}, "Fine.")
+      {:ok, _} = Reviewing.keep_draft(comment_of(thread))
+
+      {:ok, published} = Reviewing.publish(session!(), :approve, "LGTM")
+
+      assert Reviewing.outcome(published) == :published
+      assert [%{id: id}] = Reviewing.list_sessions!()
+      assert id == published.id
+      assert {:ok, ^id} = Reviewing.open_co_review(@url) |> then(fn {:ok, s} -> {:ok, s.id} end)
+    end
+
+    test "Published or closed by the human alone ends with nobody to tell" do
+      {:ok, session} = Reviewing.open_pull_request(@url)
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Fine.")
+      {:ok, _} = Reviewing.publish(session, :approve, "")
+
+      assert Reviewing.list_sessions!() == []
+      {:ok, fresh} = Reviewing.open_pull_request(@url)
+      assert fresh.id != session.id
+      assert fresh.ending == nil
+
+      {:ok, _} = Reviewing.abandon(fresh)
+      assert Reviewing.list_sessions!() == []
+    end
+
+    test "closing a co-review tells the co-Reviewer it was Abandoned" do
+      {:ok, _} = Reviewing.agent_draft(@url, %{kind: :review}, "Fine.")
+
+      {:ok, closed} = Reviewing.abandon(session!())
+
+      assert Reviewing.outcome(closed) == :abandoned
+      assert [_still_listed] = Reviewing.list_sessions!()
+    end
+  end
+
   describe "the human's say over the agent's Drafts" do
     test "a kept Draft becomes the human's own, and only kept ones are Published" do
       {:ok, kept} = Reviewing.agent_draft(@url, lines(2, 2), "Name the provider.")
