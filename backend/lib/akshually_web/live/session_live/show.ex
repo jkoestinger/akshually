@@ -68,6 +68,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # A reload takes the Threads the Forge has at the new head.
+  defp reload_remote_threads(%{assigns: %{session: %{source: :pull_request} = session}} = socket),
+    do: assign_async(socket, :remote_threads, fn -> load_remote_threads(session) end)
+
+  defp reload_remote_threads(socket), do: socket
+
   @impl true
   def handle_event("approve", _params, socket) do
     case Reviewing.approve(socket.assigns.session) do
@@ -316,6 +322,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_async(:check_disk, result, socket), do: {:noreply, Reloading.checked(socket, result)}
   def handle_async(:reload, result, socket), do: {:noreply, Reloading.reloaded(socket, result)}
 
+  def handle_async(:check_forge, result, socket),
+    do: {:noreply, Reloading.forge_checked(socket, result)}
+
   def handle_async({:render, path}, _failed, socket) do
     {:noreply, put_flash(socket, :error, "can't render #{path}")}
   end
@@ -335,10 +344,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_info(%Phoenix.Socket.Broadcast{event: "changeset", payload: %{by: by}}, socket),
     do:
       {:noreply,
-       socket |> load(Reviewing.get_session!(socket.assigns.session.id)) |> Reloading.changed(by)}
+       socket
+       |> load(Reviewing.get_session!(socket.assigns.session.id))
+       |> Reloading.changed(by)
+       |> reload_remote_threads()}
 
   def handle_info(:tick_disk, socket), do: {:noreply, Reloading.tick(socket)}
   def handle_info(:check_disk, socket), do: {:noreply, Reloading.check(socket)}
+  def handle_info(:tick_forge, socket), do: {:noreply, Reloading.tick_forge(socket)}
+  def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
@@ -435,6 +449,13 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
       </div>
 
+      <Reloading.bar
+        offered={@offered}
+        view={@view}
+        since_available={@since_available}
+        source={@session.source}
+        pull_request_state={@pull_request_state}
+      />
       <p
         :if={
           @session.source == :local and @session.turn == :agent and Reviewing.outcome(@session) == nil
@@ -446,7 +467,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
       </p>
 
       <ReadingAids.bar changeset={@changeset} />
-      <Reloading.bar offered={@offered} view={@view} since_available={@since_available} />
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">

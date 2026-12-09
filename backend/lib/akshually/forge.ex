@@ -43,6 +43,16 @@ defmodule Akshually.Forge do
   @doc "The Threads already on the Pull Request, from anyone."
   @callback threads(Host.t(), PullRequest.t()) :: {:ok, [RemoteThread.t()]} | {:error, reason()}
 
+  @doc """
+  The Pull Request as the Forge has it now, for polling for pushes. `etag` is the one the last
+  answer came with (`nil` the first time), and `:unchanged` says nothing changed since, at no
+  cost against the Forge's rate limit where it supports that. The caller keeps the ETag.
+  """
+  @callback update(Host.t(), PullRequest.t(), etag :: String.t() | nil) ::
+              {:ok, :unchanged}
+              | {:ok, PullRequest.t(), etag :: String.t() | nil}
+              | {:error, reason()}
+
   @github_com "github.com"
 
   @doc """
@@ -131,6 +141,16 @@ defmodule Akshually.Forge do
   @doc "The Threads already on the Pull Request. Blocks on the network."
   @spec threads(Host.t(), PullRequest.t()) :: {:ok, [RemoteThread.t()]} | {:error, reason()}
   def threads(host, pr), do: call(host, :threads, pr)
+
+  @doc "The Pull Request as the Forge has it now, if it changed since `etag`. Blocks on the network."
+  @spec update(Host.t(), PullRequest.t(), String.t() | nil) ::
+          {:ok, :unchanged} | {:ok, PullRequest.t(), String.t() | nil} | {:error, reason()}
+  def update(host, pr, etag) do
+    case adapter(host) do
+      {:ok, adapter} -> adapter.update(host, pr, etag)
+      {:error, message} -> {:error, {:unexpected, host, message}}
+    end
+  end
 
   defp call(host, function, pr) do
     case adapter(host) do

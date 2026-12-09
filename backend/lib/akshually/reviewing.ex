@@ -223,6 +223,53 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The human reloads a Pull Request after a push: the Review is pinned to the head the Forge
+  has now, and the Threads follow their code or become Outdated, as `reanchor/2` does for
+  local work (it says so to the Window). The Forge is asked first, so a failure leaves the
+  Session as it was. Blocks on the network.
+  """
+  @spec reload_pull_request(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
+  def reload_pull_request(%Session{source: :pull_request} = session, by) do
+    with {:ok, host, pinned} <- forge_pull_request(session),
+         {:ok, now} <- Forge.pull_request(host, pinned),
+         :ok <- repin(session, now) do
+      reanchor(session, by)
+    else
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
+  @doc """
+  Asks the Forge whether the Pull Request of `session` received a push, or was merged or
+  closed, since its Review was pinned. `etag` is the one the last answer came with: the answer
+  is `:unchanged` while the Forge says nothing changed since, which costs no rate limit.
+  Blocks on the network.
+  """
+  @spec check_pull_request(Session.t(), String.t() | nil) ::
+          {:ok, :unchanged}
+          | {:ok, %{pushed?: boolean(), state: :open | :merged | :closed}, String.t() | nil}
+          | {:error, String.t()}
+  def check_pull_request(%Session{source: :pull_request} = session, etag) do
+    with {:ok, host, pinned} <- forge_pull_request(session),
+         {:ok, now, etag} <- Forge.update(host, pinned, etag) do
+      {:ok, %{pushed?: now.head_sha != pinned.head_sha, state: now.state}, etag}
+    else
+      {:ok, :unchanged} -> {:ok, :unchanged}
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
+  defp repin(session, pr) do
+    [review | _] = reviews(session)
+
+    review
+    |> Ash.Changeset.for_update(:repin, %{head_sha: pr.head_sha, base_sha: pr.base_sha})
+    |> Ash.update!()
+
+    :ok
+  end
+
   @doc "How `session` is named: its branch for local work, `acme/web #482` for a Pull Request."
   @spec name(Session.t()) :: String.t()
   def name(%Session{source: :pull_request, repo: repo, number: number}), do: "#{repo} ##{number}"

@@ -44,3 +44,5 @@ config :phoenix,
 
 # The Window's disk check runs when a test asks for it (`send(view.pid, :check_disk)`).
 config :akshually, disk_check_ms: 600_000
+# The same for the Window polling a Pull Request's Forge (`send(view.pid, :check_forge)`).
+config :akshually, forge_poll_ms: 600_000
