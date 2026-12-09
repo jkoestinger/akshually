@@ -72,16 +72,16 @@ defmodule Akshually.Forge.GitHub do
     with {:ok, ctx} <- context(host),
          url = url(ctx, pr, ["pulls", to_string(pr.number)]),
          {:ok, response} <- send_request(ctx, :get, url, conditional(etag)) do
-      case response do
-        %{status: 304} ->
-          {:ok, :unchanged}
+      updated(ctx, pr, response)
+    end
+  end
 
-        response ->
-          with {:ok, pull} <-
-                 decode(ctx, response, {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}) do
-            {:ok, pull_request_from(pr, pull), response.headers["etag"]}
-          end
-      end
+  defp updated(_ctx, _pr, %{status: 304}), do: {:ok, :unchanged}
+
+  defp updated(ctx, pr, response) do
+    with {:ok, pull} <-
+           decode(ctx, response, {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}) do
+      {:ok, pull_request_from(pr, pull), response.headers["etag"]}
     end
   end
 
