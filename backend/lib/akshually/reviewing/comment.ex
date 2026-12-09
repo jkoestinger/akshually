@@ -67,7 +67,11 @@ defmodule Akshually.Reviewing.Comment do
       public?: true,
       constraints: [one_of: [:human, :agent]]
 
-    attribute :body, :string, allow_nil?: false, public?: true, constraints: [trim?: false]
+    attribute :body, :string,
+      allow_nil?: false,
+      public?: true,
+      constraints: [allow_empty?: true, trim?: false]
+
     attribute :suggestion, :string, public?: true, constraints: [allow_empty?: true, trim?: false]
 
     create_timestamp :inserted_at

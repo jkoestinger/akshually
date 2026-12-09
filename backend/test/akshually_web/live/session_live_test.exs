@@ -82,4 +82,107 @@ defmodule AkshuallyWeb.SessionLiveTest do
                live(conn, ~p"/sessions/#{Ash.UUID.generate()}")
     end
   end
+
+  describe "Threads" do
+    setup %{conn: conn, repo: repo, session: session} do
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\n")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      {:ok, view: view}
+    end
+
+    defp line(view, path, side, number),
+      do: element(view, ~s(button[data-anchor="#{path}:#{side}:#{number}"]))
+
+    defp comment(view, body),
+      do: view |> element("#composer") |> render_submit(%{body: body})
+
+    test "starts on a line of the new side and shows in the diff at its Anchor", %{view: view} do
+      line(view, "lib.rs", "new", 2) |> render_click()
+      comment(view, "Why `b`?")
+
+      assert has_element?(view, ~s([data-thread="T1"]), "Why `b`?")
+      assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new line 2")
+      refute has_element?(view, "#composer")
+    end
+
+    test "starts on a range of lines, extended with shift", %{view: view} do
+      line(view, "lib.rs", "new", 1) |> render_click()
+      line(view, "lib.rs", "new", 3) |> render_click(%{"shiftKey" => true})
+      comment(view, "Merge these.")
+
+      assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new lines 1-3")
+    end
+
+    test "starts on a line of the old side", %{view: view} do
+      line(view, "README.md", "old", 1) |> render_click()
+      comment(view, "Keep it.")
+
+      assert has_element?(view, ~s([data-thread="T1"]), "README.md, old line 1")
+    end
+
+    test "on a file or on the Review shows together above the diff", %{view: view} do
+      view |> element("button", "Comment on the Review") |> render_click()
+      comment(view, "Add a changelog entry.")
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+      comment(view, "Split this file.")
+
+      html = render(view)
+      [general, diff] = String.split(html, ~s(id="diff"), parts: 2)
+
+      assert general =~ "Add a changelog entry."
+      assert general =~ "Split this file."
+      refute diff =~ "Add a changelog entry."
+      refute diff =~ "Split this file."
+    end
+
+    test "an empty Comment is refused and the composer stays", %{view: view} do
+      line(view, "lib.rs", "new", 2) |> render_click()
+
+      comment(view, "  ")
+
+      assert has_element?(view, "#flash-group", "can't be empty")
+      assert has_element?(view, "#composer")
+    end
+
+    test "its Draft can be edited and discarded", %{view: view} do
+      line(view, "lib.rs", "new", 2) |> render_click()
+      comment(view, "Fisrt")
+
+      view |> element("button", "Edit") |> render_click()
+      view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "First"})
+      assert has_element?(view, ~s([data-thread="T1"]), "First")
+
+      view |> element("button", "Discard") |> render_click()
+      refute has_element?(view, ~s([data-thread="T1"]))
+    end
+
+    test "handing over a Round carries the Drafts, passes the Turn, and locks them", %{
+      view: view,
+      session: session
+    } do
+      refute has_element?(view, "button", "Hand over")
+      line(view, "lib.rs", "new", 2) |> render_click()
+      comment(view, "Why `b`?")
+
+      view |> element("button", "Hand over") |> render_click()
+
+      assert Reviewing.turn(Reviewing.get_session!(session.id)) == :agent
+      assert has_element?(view, "[data-turn]", "Agent")
+      refute has_element?(view, "button", "Hand over")
+      refute has_element?(view, "button", "Edit")
+      refute has_element?(view, "button", "Discard")
+      refute has_element?(view, ~s([data-thread="T1"] .badge), "Draft")
+    end
+
+    test "a Thread started elsewhere shows without a reload", %{view: view, session: session} do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "From elsewhere.")
+
+      assert render(view) =~ "From elsewhere."
+    end
+
+    test "shows the Turn", %{view: view} do
+      assert has_element?(view, "[data-turn]", "Your")
+    end
+  end
 end

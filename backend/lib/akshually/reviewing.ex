@@ -40,7 +40,11 @@ defmodule Akshually.Reviewing do
 
     resource Review
     resource Thread
-    resource Comment
+
+    resource Comment do
+      define :get_comment, action: :read, get_by: [:id]
+    end
+
     resource Round
   end
 

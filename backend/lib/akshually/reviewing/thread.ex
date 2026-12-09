@@ -31,7 +31,7 @@ defmodule Akshually.Reviewing.Thread do
       accept []
       argument :session_id, :uuid, allow_nil?: false
       argument :anchor, :map, allow_nil?: false
-      argument :body, :string, allow_nil?: false, constraints: [trim?: false]
+      argument :body, :string, allow_nil?: false, constraints: [allow_empty?: true, trim?: false]
       argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
       change Changes.StartThread
     end
