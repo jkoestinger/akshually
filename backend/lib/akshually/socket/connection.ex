@@ -11,6 +11,7 @@ defmodule Akshually.Socket.Connection do
 
   alias Akshually.Reviewing
   alias Akshually.Socket
+  alias Akshually.Socket.ShellLink
 
   @version Socket.version()
 
@@ -52,6 +53,10 @@ defmodule Akshually.Socket.Connection do
     do: "this akshually speaks protocol #{Socket.version()}; restart akshually"
 
   defp dispatch({:ok, %{"op" => "review"} = request}, socket), do: review(request, socket)
+
+  defp dispatch({:ok, %{"op" => "shell"} = request}, socket),
+    do: ShellLink.serve(request, socket)
+
   defp dispatch({:ok, request}, socket), do: send_reply(socket, answer(request))
   defp dispatch({:error, code, message}, socket), do: send_reply(socket, {:error, code, message})
 
@@ -60,7 +65,11 @@ defmodule Akshually.Socket.Connection do
   defp answer(%{"op" => "ack"}),
     do: {:error, :bad_request, "`review` and `ack` need a connection of their own"}
 
-  defp answer(%{"op" => op}) when op in ["show", "update_installed"], do: {:ok, %{}}
+  defp answer(%{"op" => "show"}), do: {:ok, %{}}
+
+  defp answer(%{"op" => op} = request)
+       when op in ["update_available", "update_installed", "update_failed"],
+       do: ShellLink.report(request)
 
   defp answer(%{"op" => "start", "cwd" => cwd}) when is_binary(cwd) do
     case Reviewing.start(cwd) do
@@ -71,13 +80,44 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => "start"}), do: {:error, :bad_request, "`start` needs a `cwd`"}
 
-  defp answer(%{"op" => op}) when op in ["reply", "resolve", "draft"],
-    do: {:error, :failed, "`#{op}` isn't available yet in this version of akshually"}
+  # Answering a Pull Request's Threads comes with Pull Requests.
+  defp answer(%{"op" => op, "pr" => pr}) when op in ["reply", "resolve"] and is_binary(pr),
+    do: {:error, :failed, "`#{op} --pr` isn't available yet in this version of akshually"}
+
+  defp answer(%{"op" => "reply", "cwd" => cwd, "thread" => thread, "body" => body})
+       when is_binary(cwd) and is_binary(thread) and is_binary(body),
+       do: answer_thread(Reviewing.agent_reply(cwd, thread, body))
+
+  defp answer(%{"op" => "resolve", "cwd" => cwd, "thread" => thread})
+       when is_binary(cwd) and is_binary(thread),
+       do: answer_thread(Reviewing.agent_resolve(cwd, thread))
+
+  defp answer(%{"op" => op}) when op in ["reply", "resolve"],
+    do:
+      {:error, :bad_request,
+       "`#{op}` needs a `cwd` and a `thread`#{if op == "reply", do: " and a `body`"}"}
+
+  defp answer(%{"op" => "draft"}),
+    do: {:error, :failed, "`draft` isn't available yet in this version of akshually"}
 
   defp answer(%{"op" => "test.state"}), do: test_control(&test_state/0)
   defp answer(%{"op" => "test.human", "cmd" => cmd}), do: test_control(fn -> test_human(cmd) end)
   defp answer(%{"op" => op}), do: {:error, :bad_request, "unknown request `#{op}`"}
   defp answer(_request), do: {:error, :bad_request, "the request has no `op`"}
+
+  defp answer_thread({:ok, _changed}), do: {:ok, %{}}
+
+  defp answer_thread({:error, {:no_session, repo, branch}}),
+    do: {:error, :no_session, "no Session for #{repo} on branch #{branch}"}
+
+  defp answer_thread({:error, :ended}), do: {:error, :ended, "this Session has ended"}
+
+  defp answer_thread({:error, {:unknown_thread, name}}) do
+    {:error, :failed,
+     "no Thread #{name} in this Session: run `akshually review` for the Threads the human handed over"}
+  end
+
+  defp answer_thread({:error, error}), do: {:error, :failed, message(error)}
 
   defp test_control(fun) do
     if Application.get_env(:akshually, :test_control, false),
@@ -131,12 +171,24 @@ defmodule Akshually.Socket.Connection do
 
   # --- review ---
 
-  defp review(%{"pr" => pr}, socket) when is_binary(pr) do
-    send_reply(
-      socket,
-      {:error, :failed,
-       "co-reviewing a Pull Request isn't available yet in this version of akshually"}
-    )
+  # The Pull Request's Session is opened from the Forge, which can take a while, in this
+  # connection's own process.
+  defp review(%{"pr" => url}, socket) when is_binary(url) do
+    with {:ok, session} <- Reviewing.open_pull_request(url),
+         :ok <- wait_on(session.id) do
+      AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+      Reviewing.agent_asks_for_review(session)
+      await_outcome(session.id, socket)
+    else
+      {:error, :busy} ->
+        send_reply(
+          socket,
+          {:error, :busy, "another agent's `review` call is already waiting on this Session"}
+        )
+
+      {:error, error} ->
+        send_reply(socket, {:error, :failed, message(error)})
+    end
   end
 
   defp review(%{"cwd" => cwd} = request, socket) when is_binary(cwd) do
@@ -187,14 +239,27 @@ defmodule Akshually.Socket.Connection do
          round when not is_nil(round) <- Reviewing.pending_round(session) do
       deliver(Reviewing.wire(round), fn -> Reviewing.acknowledge_round(round) end, socket)
     else
-      nil -> wait_for_change(session_id, socket)
-      outcome -> deliver(%{outcome: outcome}, fn -> Reviewing.acknowledge(session) end, socket)
+      nil ->
+        wait_for_change(session_id, socket)
+
+      outcome ->
+        deliver(
+          Reviewing.wire_ending(session, outcome),
+          fn -> Reviewing.acknowledge(session) end,
+          socket
+        )
     end
   end
 
   defp wait_for_change(session_id, socket) do
-    :ok = :inet.setopts(socket, active: :once)
+    # A call that hung up while a change was being read is not a crash.
+    case :inet.setopts(socket, active: :once) do
+      :ok -> wait_for_message(session_id, socket)
+      {:error, _closed} -> :hung_up
+    end
+  end
 
+  defp wait_for_message(session_id, socket) do
     receive do
       %Phoenix.Socket.Broadcast{} -> await_outcome(session_id, socket)
       {:tcp, ^socket, _unexpected} -> wait_for_change(session_id, socket)

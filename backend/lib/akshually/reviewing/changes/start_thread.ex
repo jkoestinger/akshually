@@ -25,7 +25,8 @@ defmodule Akshually.Reviewing.Changes.StartThread do
 
     with :ok <- CommentRules.check(anchor, body, suggestion),
          {:ok, session} <- Ash.get(Session, session_id),
-         {:ok, excerpt} <- Anchor.excerpt(session.repo, anchor) do
+         {:ok, shown} <- Akshually.Reviewing.changeset(session),
+         {:ok, excerpt} <- Anchor.excerpt_in(shown, anchor) do
       changeset
       |> Ash.Changeset.force_change_attribute(:session_id, session_id)
       |> Ash.Changeset.force_change_attribute(:kind, anchor.kind)

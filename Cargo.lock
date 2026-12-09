@@ -145,10 +145,14 @@ name = "akshually-shell"
 version = "0.0.8"
 dependencies = [
  "akshually-core",
+ "akshually-testkit",
  "anyhow",
+ "notify-rust",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

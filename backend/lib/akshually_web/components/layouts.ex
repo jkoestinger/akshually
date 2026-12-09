@@ -20,6 +20,7 @@ defmodule AkshuallyWeb.Layouts do
       collapsed={@sidebar_collapsed}
       shown={@shown_session}
     >
+      <AkshuallyWeb.UpdateNotice.notice notice={@update_notice} error={@update_error} />
       {@inner_content}
     </AkshuallyWeb.SessionLive.Sidebar.window>
     """

@@ -70,4 +70,17 @@ defmodule Akshually.E2E do
   def cli(cwd, args, env) do
     System.cmd(binary!(), args, cd: cwd, env: env, stderr_to_stdout: true)
   end
+
+  @doc "Like `cli/3`, with `input` on the command's standard input."
+  @spec cli(Path.t(), [String.t()], [{String.t(), String.t()}], String.t()) ::
+          {String.t(), non_neg_integer()}
+  def cli(cwd, args, env, input) do
+    System.cmd(
+      "sh",
+      ["-c", ~s(printf '%s' "$AKSHUALLY_TEST_INPUT" | exec "$0" "$@"), binary!() | args],
+      cd: cwd,
+      env: [{"AKSHUALLY_TEST_INPUT", input} | env],
+      stderr_to_stdout: true
+    )
+  end
 end

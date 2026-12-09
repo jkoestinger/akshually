@@ -3,7 +3,8 @@ defmodule Akshually.Reviewing.Comment do
   A Comment: a single message inside a Thread, in markdown, optionally with a code
   suggestion.
 
-  Until a Round carries it, it is a Draft, and the human can edit or discard their own.
+  Until a Round carries it, it is a Draft, and the human can edit or discard their own. The
+  agent's Comments are no Drafts: the human sees them at once and no Round carries them.
   """
 
   use Ash.Resource,
@@ -30,6 +31,18 @@ defmodule Akshually.Reviewing.Comment do
       accept [:thread_id, :session_id, :author, :body, :suggestion]
     end
 
+    create :reply do
+      description "Either party answers in a Thread a Round carried. The human's reply is a Draft."
+      accept [:thread_id, :session_id, :author, :body]
+      change Changes.Reply
+    end
+
+    update :withdraw do
+      description "A withdrawn Round gives the human's Comment back as a Draft. Only taking the Turn back calls it."
+      require_atomic? false
+      change set_attribute(:round_id, nil)
+    end
+
     update :edit do
       description "The human rewrites their own Draft."
       require_atomic? false
@@ -42,6 +55,11 @@ defmodule Akshually.Reviewing.Comment do
       require_atomic? false
       argument :round_id, :uuid, allow_nil?: false
       change set_attribute(:round_id, arg(:round_id))
+    end
+
+    update :mark_published do
+      description "A Publish sent the Draft to the Forge. Only the Session's `publish` calls it."
+      accept [:published_at]
     end
 
     destroy :discard do
@@ -73,6 +91,9 @@ defmodule Akshually.Reviewing.Comment do
       constraints: [allow_empty?: true, trim?: false]
 
     attribute :suggestion, :string, public?: true, constraints: [allow_empty?: true, trim?: false]
+
+    # When a Publish sent it to the Forge; until then, with no Round either, it is a Draft.
+    attribute :published_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at
   end

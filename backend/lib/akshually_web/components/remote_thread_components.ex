@@ -1,0 +1,124 @@
+defmodule AkshuallyWeb.RemoteThreadComponents do
+  @moduledoc """
+  What the Window shows of a Thread that is already on the Forge: who said what, with its
+  Resolved and Outdated states, with the human's reply Drafts in it and a Reply button while
+  the Session is open. The Forge's own Comments can't be changed, and are untrusted, so they
+  are rendered only through `Akshually.Markdown`, which drops raw HTML.
+  """
+
+  use Phoenix.Component
+
+  alias Akshually.Markdown
+  alias Akshually.Reviewing
+  alias AkshuallyWeb.ThreadComponents
+
+  attr :thread, :map, required: true, doc: "an `Akshually.Forge.RemoteThread`"
+  attr :editing, :string, default: nil, doc: "the id of the Comment being edited, if any"
+
+  @doc "A Thread of the Forge, with its Comments."
+  def remote_thread(assigns) do
+    ~H"""
+    <article
+      id={"remote-thread-#{@thread.id}"}
+      data-remote-thread={@thread.id}
+      data-state={state(@thread)}
+      class="my-1 rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
+    >
+      <header class="mb-1 flex flex-wrap items-center gap-2 text-xs opacity-70">
+        <span>{ThreadComponents.describe(anchor(@thread))}</span>
+        <span :if={@thread.resolved_by} class="badge badge-success badge-sm">
+          Resolved by {@thread.resolved_by}
+        </span>
+        <span :if={@thread.outdated} class="badge badge-warning badge-sm">Outdated</span>
+      </header>
+      <%!-- The code an Outdated Thread was written against may be gone from the Changeset. --%>
+      <pre
+        :if={@thread.outdated and @thread.diff_hunk != ""}
+        class="my-1 overflow-x-auto bg-base-200 p-2 text-xs"
+      >{@thread.diff_hunk}</pre>
+      <div :for={comment <- @thread.comments} class="mt-1">
+        <p class="text-xs font-semibold">{comment.author}</p>
+        <div class="markdown">{Phoenix.HTML.raw(Markdown.to_html(comment.body))}</div>
+      </div>
+      <%!-- The human's replies in it: Drafts until a Publish sends them. --%>
+      <div
+        :for={draft <- @thread.drafts}
+        id={"comment-#{draft.id}"}
+        data-reply-draft
+        class="mt-2 border-l-2 border-primary pl-2"
+      >
+        <form
+          :if={@editing == draft.id}
+          phx-submit="save_comment"
+          class="flex flex-col gap-2"
+          id={"edit-#{draft.id}"}
+        >
+          <input type="hidden" name="_id" value={draft.id} />
+          <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{draft.body}</textarea>
+          <div class="flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
+          </div>
+        </form>
+        <div :if={@editing != draft.id}>
+          <p class="text-xs font-semibold">You</p>
+          <p class="whitespace-pre-wrap">{draft.body}</p>
+          <div class="mt-1 flex items-center gap-2 text-xs">
+            <span :if={Reviewing.draft?(draft)} class="badge badge-sm badge-outline">Draft</span>
+            <span :if={draft.published_at} class="badge badge-sm badge-success">Published</span>
+            <button
+              :if={Reviewing.draft?(draft)}
+              class="link"
+              phx-click="edit_comment"
+              phx-value-id={draft.id}
+            >
+              Edit
+            </button>
+            <button
+              :if={Reviewing.draft?(draft)}
+              class="link"
+              phx-click="discard_comment"
+              phx-value-id={draft.id}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      </div>
+      <form
+        :if={@thread.replying?}
+        id={"reply-#{@thread.id}"}
+        phx-submit="save_reply"
+        class="mt-2 flex flex-col gap-2"
+      >
+        <input type="hidden" name="_id" value={@thread.id} />
+        <textarea
+          name="body"
+          class="textarea textarea-bordered w-full"
+          rows="3"
+          placeholder="Reply (markdown)"
+          phx-mounted={Phoenix.LiveView.JS.focus()}
+        ></textarea>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm">Reply</button>
+          <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_reply">Cancel</button>
+        </div>
+      </form>
+      <div :if={@thread.repliable? and not @thread.replying?} class="mt-1">
+        <button class="btn btn-ghost btn-xs" phx-click="reply_in_forge" phx-value-id={@thread.id}>
+          Reply
+        </button>
+      </div>
+    </article>
+    """
+  end
+
+  defp state(%{outdated: true}), do: "outdated"
+  defp state(%{resolved_by: resolved_by}) when is_binary(resolved_by), do: "resolved"
+  defp state(_open), do: "open"
+
+  defp anchor(%{kind: :file, path: path}), do: %{kind: :file, path: path}
+
+  defp anchor(%{kind: :lines, path: path, side: side, start_line: first, end_line: last}),
+    do: %{kind: :lines, path: path, side: side, start: first, end: last}
+end

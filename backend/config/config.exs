@@ -55,7 +55,9 @@ config :spark,
 config :akshually,
   ecto_repos: [Akshually.Repo],
   ash_domains: [Akshually.Reviewing, Akshually.Config, Akshually.Preferences],
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  # Which module reads the Pull Requests of each kind of Forge host (`Akshually.Forge`).
+  forges: %{github: Akshually.Forge.GitHub}
 
 # Configure the endpoint
 config :akshually, AkshuallyWeb.Endpoint,

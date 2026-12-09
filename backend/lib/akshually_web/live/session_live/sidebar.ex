@@ -123,8 +123,12 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
                 class={row.session.id == @shown && "menu-active"}
               >
                 <span class="flex min-w-0 flex-col">
-                  <span class="truncate font-medium">{row.session.branch}</span>
-                  <span class="truncate text-xs opacity-70">{row.session.repo}</span>
+                  <span class="truncate font-medium">{Reviewing.name(row.session)}</span>
+                  <span class="truncate text-xs opacity-70">
+                    {if row.session.source == :pull_request,
+                      do: row.session.title,
+                      else: row.session.repo}
+                  </span>
                 </span>
                 <span :if={row.attention} class="badge badge-primary badge-sm">Needs you</span>
                 <span class="badge badge-outline badge-sm">{label(row.session)}</span>
@@ -141,6 +145,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
     case {Reviewing.outcome(session), session.turn} do
       {:approved, _} -> "Approved"
       {:abandoned, _} -> "Abandoned"
+      {:published, _} -> "Published"
       {nil, :human} -> "Your Turn"
       {nil, :agent} -> "Agent's Turn"
     end

@@ -3,8 +3,8 @@ defmodule Akshually.Reviewing.Session do
   A Session: one continuous sitting between the human and at most one agent, here the
   Review of the local work on one branch of a repository.
 
-  Its Turn is whose move it waits on, and changes only through `hand_over_round` and
-  `give_turn_to_human`. Its Ending is how it ended, and only `approve` and `abandon` set it.
+  Its Turn is whose move it waits on, and changes only through `hand_over_round`,
+  `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve`, `abandon` and `publish` (a Pull Request's) set it.
   Every Session so far is the review of an agent that is its Author, so closing one is
   abandoning it; a co-Reviewer's Session will end as Closed instead. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
@@ -26,7 +26,7 @@ defmodule Akshually.Reviewing.Session do
     table "sessions"
     repo Akshually.Repo
     # So the migration can add the columns to a table that already holds Sessions.
-    migration_defaults turn: "\"human\"", threads_opened: "0"
+    migration_defaults turn: "\"human\"", threads_opened: "0", source: "\"local\""
   end
 
   actions do
@@ -44,8 +44,26 @@ defmodule Akshually.Reviewing.Session do
       argument :repo, :string, allow_nil?: false
       argument :branch, :string, allow_nil?: false
       get? true
-      filter expr(repo == ^arg(:repo) and branch == ^arg(:branch) and is_nil(acknowledged_at))
+
+      filter expr(
+               source == :local and repo == ^arg(:repo) and branch == ^arg(:branch) and
+                 is_nil(acknowledged_at)
+             )
+
       prepare build(sort: [inserted_at: :desc, id: :desc], limit: 1)
+    end
+
+    read :for_pull_request do
+      description "The Sessions on Pull Request number `number` of `host` the agent hasn't acknowledged the end of, whatever their repository's case."
+      argument :host, :string, allow_nil?: false
+      argument :number, :integer, allow_nil?: false
+
+      filter expr(
+               source == :pull_request and forge_host == ^arg(:host) and number == ^arg(:number) and
+                 is_nil(acknowledged_at)
+             )
+
+      prepare build(sort: [inserted_at: :desc, id: :desc])
     end
 
     read :listed do
@@ -63,6 +81,15 @@ defmodule Akshually.Reviewing.Session do
       change Changes.OpenReview
     end
 
+    create :open_pull_request do
+      description "Opens the Session on a Pull Request, with its one Review pinned to the head the Forge had when it was opened."
+      accept [:repo, :branch, :title, :forge_host, :number, :url]
+      argument :head_sha, :string, allow_nil?: false
+      argument :base_sha, :string, allow_nil?: false
+      change set_attribute(:source, :pull_request)
+      change Changes.OpenPullRequestReview
+    end
+
     update :request_again do
       description "The agent's `review` call attaches to the open Session, with its own options."
       require_atomic? false
@@ -77,6 +104,10 @@ defmodule Akshually.Reviewing.Session do
       description "The human's Verdict on local work: gives the Review its Verdict and ends the Session as Approved."
       require_atomic? false
       validate attribute_equals(:ending, nil), message: "this Session has ended"
+
+      validate attribute_equals(:source, :local),
+        message: "a Pull Request's Verdict is given by Publishing, not by approving"
+
       change set_attribute(:ending, :approved)
       change Changes.GiveVerdict
     end
@@ -98,6 +129,7 @@ defmodule Akshually.Reviewing.Session do
     update :hand_over_round do
       description "The human hands every Draft over as a Round, and the Turn passes to the agent."
       require_atomic? false
+      argument :tree, :string
       validate attribute_equals(:ending, nil), message: "this Session has ended"
       validate attribute_equals(:turn, :human), message: "it is the agent's Turn"
       change set_attribute(:turn, :agent)
@@ -110,11 +142,35 @@ defmodule Akshually.Reviewing.Session do
       change set_attribute(:turn, :human)
     end
 
+    update :take_turn_back do
+      description "The human takes the Turn back from an agent that works on, to go on drafting. Rounds the agent never got go back to being Drafts."
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      validate attribute_equals(:turn, :agent), message: "it's already your Turn"
+      change set_attribute(:turn, :human)
+      change Changes.WithdrawRounds
+    end
+
     update :abandon do
       description "The human closes the Session without a Verdict while the agent is its Author: it ends as Abandoned, and the agent is told to stop."
       require_atomic? false
       validate attribute_equals(:ending, nil), message: "this Session has ended"
       change set_attribute(:ending, :abandoned)
+    end
+
+    update :publish do
+      description "The Forge took the human's review of the Pull Request: it has its Verdict and the Drafts sent are Published, and the Session ends as Published. Only `Reviewing.publish` calls it, after the Forge answered."
+      require_atomic? false
+      argument :verdict, :atom, allow_nil?: false
+      argument :url, :string, allow_nil?: false
+      argument :comment_ids, {:array, :uuid}, allow_nil?: false, default: []
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+
+      validate attribute_equals(:source, :pull_request),
+        message: "only a Pull Request is Published"
+
+      change set_attribute(:ending, :published)
+      change Changes.PublishReview
     end
 
     update :acknowledge do
@@ -143,11 +199,28 @@ defmodule Akshually.Reviewing.Session do
   attributes do
     uuid_v7_primary_key :id
 
+    # The Review of local work, or of a Pull Request on a Forge. Set when the Session opens.
+    attribute :source, :atom,
+      allow_nil?: false,
+      default: :local,
+      public?: true,
+      constraints: [one_of: [:local, :pull_request]]
+
+    # Local work: the repository's root and the branch. A Pull Request: `owner/repo` on its
+    # Forge and its head branch.
     attribute :repo, :string, allow_nil?: false, public?: true
     attribute :branch, :string, allow_nil?: false, public?: true
 
-    # Set by `approve` and `abandon`, and by nothing else.
-    attribute :ending, :atom, constraints: [one_of: [:approved, :abandoned]], public?: true
+    # Only a Pull Request's: its title, the Forge host (lower case), its number and web page.
+    attribute :title, :string, public?: true
+    attribute :forge_host, :string, public?: true
+    attribute :number, :integer, public?: true
+    attribute :url, :string, public?: true
+
+    # Set by `approve`, `abandon` and `publish`, and by nothing else.
+    attribute :ending, :atom,
+      constraints: [one_of: [:approved, :abandoned, :published]],
+      public?: true
 
     # Whose move the Session waits on. Set by `hand_over_round` and `give_turn_to_human`.
     attribute :turn, :atom,

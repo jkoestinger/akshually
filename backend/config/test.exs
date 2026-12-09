@@ -7,7 +7,11 @@ test_state_dir = Path.join(System.tmp_dir!(), "akshually-test-#{System.pid()}")
 config :akshually,
   state_dir: test_state_dir,
   config_file: Path.join(test_state_dir, "no-config.toml"),
-  serve_socket: false
+  serve_socket: false,
+  # Never a real Forge: the fake, which tests program (test/support/fake_forge.ex).
+  forges: %{github: Akshually.Forge.Fake, gitlab: Akshually.Forge.Fake},
+  # No test reads the human's own `gh`, environment or config for a token.
+  credential_sources: %{gh: "/nonexistent/gh", env: %{}, config: "/nonexistent/config.toml"}
 
 config :ash,
   policies: [show_policy_breakdowns?: true],
@@ -37,3 +41,8 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# The Window's disk check runs when a test asks for it (`send(view.pid, :check_disk)`).
+config :akshually, disk_check_ms: 600_000
+# The same for the Window polling a Pull Request's Forge (`send(view.pid, :check_forge)`).
+config :akshually, forge_poll_ms: 600_000
