@@ -28,6 +28,10 @@ _Avoid_: Find, filter
 The one app window: it shows one Session at a time, with one Diff layout for all of them. With no Session open, it says how to start a Review.
 _Avoid_: Screen, app
 
+**Window state**:
+One situation the Window can be in as a whole: no Session open, or a Session of one kind at one point (whose Turn it is, ended or not, a dialog or a bar showing). What one part shows (a Thread, a line, a file) is not a Window state.
+_Avoid_: Page, screen, view
+
 **Session base**:
 A snapshot of the working tree taken before an agent starts, so its Changeset can exclude work that was already there.
 _Avoid_: Checkpoint, baseline
