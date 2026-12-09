@@ -23,6 +23,9 @@ use fixtures::{TestDirs, wait_until};
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The Pull Request the co-review tests name.
+pub(crate) const PR_URL: &str = "https://forge.test/acme/web/pull/7";
+
 /// The protocol version the CLI speaks.
 pub(crate) const PROTOCOL: u32 = akshually::ipc::proto::VERSION;
 

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 use akshually::Paths;
-use akshually::backend_env::current_exe;
+use akshually::backend_start::current_exe;
 use akshually::ipc::{self, Connection};
 
 /// How long a CLI call waits for the app it launched to listen before giving up. The first start

@@ -10,7 +10,7 @@ use std::process::{Command, ExitCode, Stdio};
 use anyhow::{Context, Result, bail};
 
 use akshually::Paths;
-use akshually::backend_env::{CLI_ENV, current_exe};
+use akshually::backend_start::{CLI_ENV, current_exe};
 
 use crate::embedded;
 

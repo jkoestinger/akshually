@@ -14,7 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
-use akshually::backend_env::{CLI_ENV, current_exe};
+use akshually::backend_start::{CLI_ENV, current_exe};
 use akshually::update::{Releases, Updater, clear_replaced, installed_exe};
 use akshually::{Paths, Settings, ipc};
 use akshually_shell::{Backend, CHECK_EVERY, Desktop, ReadyError, Updates, relaunch, serve, watch_updates};

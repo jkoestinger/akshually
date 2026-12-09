@@ -1,8 +1,7 @@
 //! The shell's update check and install (ADR 0003), against a fake GitHub and a temp install:
 //! what a launch or the daily check offers, and what installing does to the install.
 
-#[path = "../../akshually/tests/support/fixtures.rs"]
-mod fixtures;
+mod support;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -10,7 +9,7 @@ use std::path::PathBuf;
 
 use akshually::update::{Archive, Releases, Target, Updater};
 use akshually_shell::Updates;
-use fixtures::{FakeRelease, FakeReleases, TestDirs, tar_gz, write_executable};
+use support::fixtures::{FakeRelease, FakeReleases, TestDirs, tar_gz, write_executable};
 
 /// A tag newer than any version akshually will be built as.
 const NEWER: &str = "v99.0.0";

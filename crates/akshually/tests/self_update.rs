@@ -173,7 +173,7 @@ fn full_stdout() -> (Stdio, UnixStream) {
 }
 
 #[test]
-fn a_review_that_cannot_print_its_outcome_does_not_blame_a_restart_and_does_not_acknowledge_it() {
+fn a_review_that_cannot_print_its_outcome_does_not_blame_a_restart() {
     let app = FakeApp::answering(vec![("review", Answer::Ok(json!({ "outcome": "approved" })))]);
     let (stdout, _held_open) = full_stdout();
 
@@ -184,6 +184,16 @@ fn a_review_that_cannot_print_its_outcome_does_not_blame_a_restart_and_does_not_
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("can't print the outcome"), "{stderr}");
     assert!(!stderr.contains("restarted"), "a failed print blamed a restart: {stderr}");
+}
+
+#[test]
+fn a_review_that_cannot_print_its_outcome_does_not_acknowledge_it() {
+    let app = FakeApp::answering(vec![("review", Answer::Ok(json!({ "outcome": "approved" })))]);
+    let (stdout, _held_open) = full_stdout();
+
+    let review = app.akshually(&std::env::temp_dir(), &["review"]).stdout(stdout).spawn().unwrap();
+
+    finish(review);
     // The CLI is gone, so the app has seen the connection end without an acknowledgement.
     app.wait_for_connections(1);
     let ops: Vec<_> = app.requests().iter().map(|r| r["op"].clone()).collect();

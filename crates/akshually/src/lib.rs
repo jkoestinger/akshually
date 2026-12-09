@@ -4,7 +4,7 @@
 
 #![warn(clippy::unwrap_used)] // Tests may unwrap; production code may not (CODING_STANDARDS.md).
 
-pub mod backend_env;
+pub mod backend_start;
 pub mod ipc;
 mod outcome;
 mod paths;

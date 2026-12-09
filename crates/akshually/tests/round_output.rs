@@ -7,9 +7,7 @@ mod support;
 use serde_json::{Value, json};
 
 use support::fixtures::TestDirs;
-use support::{Answer, FakeApp, stdout_of};
-
-const PR_URL: &str = "https://forge.test/acme/web/pull/7";
+use support::{Answer, FakeApp, PR_URL, stdout_of};
 
 /// What `akshually review args` prints when the app replies with `outcome`, and whether the CLI
 /// acknowledged it.

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use akshually::Paths;
-use akshually::backend_env::{RELEASE_BINARY, current_exe};
+use akshually::backend_start::{RELEASE_BINARY, current_exe};
 use akshually::payload::Unpacked;
 
 /// The backend's release in the bundle this binary is in (`Akshually.app/Contents/Resources/backend`),

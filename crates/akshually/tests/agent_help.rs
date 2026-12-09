@@ -9,10 +9,7 @@ use std::process::Output;
 
 use serde_json::{Value, json};
 
-use support::{Answer, FakeApp, finish};
-
-/// The pull request the co-review tests name.
-const PR_URL: &str = "https://forge.test/acme/web/pull/7";
+use support::{Answer, FakeApp, PR_URL, finish};
 
 /// The shipped skill, which `agent-help` prints.
 const SKILL: &str = include_str!("../../../skills/akshually/SKILL.md");

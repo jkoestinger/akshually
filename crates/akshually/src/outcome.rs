@@ -51,11 +51,14 @@ pub struct MemberOutcome {
 }
 
 /// How the human ends a Review of a Pull Request, at Publish.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
+    /// The Pull Request can merge as far as the human is concerned.
     Approve,
+    /// It needs changes before it can merge.
     RequestChanges,
+    /// Comments only, neither approving nor asking for changes (the Forge's "Comment").
     Feedback,
 }
 

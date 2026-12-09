@@ -17,7 +17,7 @@ use clap::{Parser, Subcommand};
 
 use akshually::{
     Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId,
-    backend_env::current_exe,
+    backend_start::current_exe,
     ipc::{self, ClientError, Connection, ErrorCode},
     update::{Releases, Updater},
 };

@@ -84,7 +84,7 @@ pub(crate) fn wait_for_file(path: &Path) -> String {
 /// How long a fake CLI may stay unrunnable after it is written.
 const FAKE_CLI_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Writes a fake CLI (`gh`, `glab`) at `path`: an executable `sh` script running `body`, ready to
+/// Writes a fake CLI at `path`: an executable `sh` script running `body`, ready to
 /// run when this returns.
 pub(crate) fn fake_cli(path: &Path, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;

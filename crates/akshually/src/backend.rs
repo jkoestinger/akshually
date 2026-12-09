@@ -7,7 +7,7 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{Context, Result, bail};
 
-use akshually::backend_env::{PORT_ENV, RELEASE_BINARY, free_port};
+use akshually::backend_start::{PORT_ENV, RELEASE_BINARY, free_port};
 use akshually::{Paths, ipc};
 
 use crate::embedded;

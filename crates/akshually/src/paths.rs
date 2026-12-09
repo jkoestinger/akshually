@@ -38,13 +38,6 @@ impl Paths {
         self.runtime.join("akshually.sock")
     }
 
-    /// Held by the running app, so only one instance serves the Sessions saved in `state`.
-    /// It lives beside them, not in `runtime`: two launches that disagree on the runtime dir
-    /// (one without `XDG_RUNTIME_DIR`) still find each other.
-    pub fn lock(&self) -> PathBuf {
-        self.state.join("app.lock")
-    }
-
     /// Where a launched app's stdout and stderr go.
     pub fn app_log(&self) -> PathBuf {
         self.state.join("app.log")

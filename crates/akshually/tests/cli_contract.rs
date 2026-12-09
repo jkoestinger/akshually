@@ -10,11 +10,10 @@ use std::process::Output;
 use serde_json::{Value, json};
 
 use support::fixtures::TestDirs;
-use support::{Answer, FakeApp, PROTOCOL, finish_with_stdin, stderr_of, stdout_of};
+use support::{Answer, FakeApp, PR_URL, PROTOCOL, finish_with_stdin, stderr_of, stdout_of};
 
 const EXIT_ERROR: i32 = 1;
 const EXIT_USAGE: i32 = 2;
-const PR_URL: &str = "https://forge.test/acme/web/pull/7";
 
 /// A directory to run the CLI in, whose path is what the CLI reads back as its `cwd`.
 fn working_dir() -> (TestDirs, PathBuf) {

@@ -63,7 +63,7 @@ impl fmt::Display for Side {
 }
 
 /// Names a Thread within its Session, stable across Rounds (`T1`, `T2`, …).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ThreadId(String);
 
