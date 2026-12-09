@@ -102,7 +102,20 @@ defmodule Akshually.MixProject do
       {:lumis_wasm_markdown_inline, "~> 0.26"},
       {:lumis_wasm_bash, "~> 0.26"},
       {:lumis_wasm_html, "~> 0.26"},
-      {:lumis_wasm_css, "~> 0.26"}
+      {:lumis_wasm_css, "~> 0.26"},
+      {:lumis_wasm_scss, "~> 0.26"},
+      {:lumis_wasm_c, "~> 0.26"},
+      {:lumis_wasm_cpp, "~> 0.26"},
+      {:lumis_wasm_java, "~> 0.26"},
+      {:lumis_wasm_ruby, "~> 0.26"},
+      {:lumis_wasm_dockerfile, "~> 0.26"},
+      {:lumis_wasm_sql, "~> 0.26"},
+      {:lumis_wasm_php, "~> 0.26"},
+      {:lumis_wasm_kotlin, "~> 0.26"},
+      {:lumis_wasm_swift, "~> 0.26"},
+      {:lumis_wasm_lua, "~> 0.26"},
+      {:lumis_wasm_csharp, "~> 0.26"},
+      {:lumis_wasm_make, "~> 0.26"}
     ]
   end
 
