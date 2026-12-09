@@ -12,10 +12,13 @@ defmodule Akshually.DataCase do
     :ok
   end
 
-  @doc "Deletes every Session and Review."
+  @doc "Deletes every Session, Review and Session base."
   @spec empty_tables() :: :ok
   def empty_tables do
     # Straight to the tables: the domain has no way to delete, and tests must start clean.
-    Enum.each(["reviews", "sessions"], &Akshually.Repo.query!("delete from #{&1}"))
+    Enum.each(
+      ["reviews", "sessions", "session_bases"],
+      &Akshually.Repo.query!("delete from #{&1}")
+    )
   end
 end

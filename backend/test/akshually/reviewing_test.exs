@@ -265,6 +265,94 @@ defmodule Akshually.ReviewingTest do
     end
   end
 
+  describe "starting" do
+    # The human has work in progress when the agent runs `start`.
+    setup %{repo: repo} do
+      TestRepo.write!(repo, "shared.txt", "1\n2\n")
+      TestRepo.commit!(repo, "base")
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+      TestRepo.write!(repo, "shared.txt", "1 (human)\n2\n")
+      TestRepo.write!(repo, "notes.txt", "human notes\n")
+      :ok
+    end
+
+    test "makes the next Review show only what changed since", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      TestRepo.write!(repo, "shared.txt", "1 (human)\n2 (agent)\n")
+      TestRepo.write!(repo, "agent.txt", "agent\n")
+
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert paths(session) == ["agent.txt", "shared.txt"]
+      {:ok, changeset} = Reviewing.changeset(session)
+      shared = Enum.find(changeset.files, &(&1.path == "shared.txt"))
+      assert {:added, "2 (agent)"} in Enum.map(shared.lines, &{&1.kind, &1.text})
+      refute {:added, "1 (human)"} in Enum.map(shared.lines, &{&1.kind, &1.text})
+    end
+
+    test "is not needed: without it the Changeset is the whole of the work", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert paths(session) == ["notes.txt", "shared.txt"]
+    end
+
+    test "keeps the human's untracked files out when they are excluded", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      TestRepo.write!(repo, "agent.txt", "agent\n")
+      TestRepo.write!(repo, "notes.txt", "human notes, edited\n")
+
+      {:ok, session} = Reviewing.request_review(repo, untracked: false)
+
+      assert paths(session) == []
+    end
+
+    test "a second start replaces the Session base", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      TestRepo.write!(repo, "first.txt", "1\n")
+      :ok = Reviewing.start(repo)
+      TestRepo.write!(repo, "second.txt", "2\n")
+
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert paths(session) == ["second.txt"]
+    end
+
+    test "applies to its branch only", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "other"])
+      TestRepo.commit!(repo, "human work")
+
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert paths(session) == ["notes.txt", "shared.txt"]
+    end
+
+    test "is forgotten once the Session ends and its outcome is acknowledged", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, ended} = Reviewing.approve(session)
+      {:ok, _} = Reviewing.acknowledge(ended)
+
+      {:ok, next} = Reviewing.request_review(repo)
+
+      assert paths(next) == ["notes.txt", "shared.txt"]
+    end
+
+    test "outside a repository is an error that says so" do
+      assert {:error, message} = Reviewing.start(TestRepo.dir!())
+      assert message =~ "not a git repository"
+    end
+
+    test "a range is not narrowed by it", %{repo: repo} do
+      TestRepo.commit!(repo, "human work")
+      :ok = Reviewing.start(repo)
+
+      {:ok, session} = Reviewing.request_review(repo, range: "HEAD~1..HEAD")
+
+      assert paths(session) == ["notes.txt", "shared.txt"]
+    end
+  end
+
   defp paths(session) do
     {:ok, changeset} = Reviewing.changeset(session)
     changeset.files |> Enum.map(& &1.path) |> Enum.sort()

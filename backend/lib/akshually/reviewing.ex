@@ -14,6 +14,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Git
   alias Akshually.Reviewing.Review
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.SessionBase
 
   resources do
     resource Session do
@@ -33,6 +34,18 @@ defmodule Akshually.Reviewing do
     end
 
     resource Review
+
+    resource SessionBase do
+      define :record_session_base, action: :record, args: [:repo, :branch, :tree]
+
+      define :get_session_base,
+        action: :for_branch,
+        args: [:repo, :branch],
+        get?: true,
+        not_found_error?: false
+
+      define :discard_session_base, action: :destroy
+    end
   end
 
   @typedoc "How a Session ended, as the agent's `review` call receives it."
@@ -68,6 +81,22 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The agent's `start`: snapshots the working tree of the repository containing `cwd` as the
+  Session base of its branch, so the Review that follows shows only the changes made after
+  it. It is kept until the Session on that branch ends and the agent has its outcome.
+  Blocks on `git`.
+  """
+  @spec start(Path.t()) :: :ok | {:error, String.t() | Exception.t()}
+  def start(cwd) do
+    with {:ok, repo} <- Git.toplevel(cwd),
+         {:ok, branch} <- Git.branch(repo),
+         {:ok, tree} <- Changeset.snapshot(repo),
+         {:ok, _base} <- record_session_base(repo, branch, tree) do
+      :ok
+    end
+  end
+
   @doc "How `session` ended, or `nil` while it is open."
   @spec outcome(Session.t()) :: outcome() | nil
   def outcome(%Session{ending: ending}), do: ending
@@ -85,11 +114,13 @@ defmodule Akshually.Reviewing do
   @spec changeset(Session.t()) :: {:ok, Changeset.t()} | {:error, String.t()}
   def changeset(%Session{repo: repo} = session) do
     with {:ok, settings} <- settings(),
+         {:ok, base} <- get_session_base(repo, session.branch),
          [review | _] <- reviews(session) do
       Changeset.local(repo,
         base: review.base_ref,
         range: review.range,
-        untracked: if(is_nil(review.untracked), do: settings.untracked, else: review.untracked)
+        untracked: if(is_nil(review.untracked), do: settings.untracked, else: review.untracked),
+        since: base && base.tree
       )
     end
   end

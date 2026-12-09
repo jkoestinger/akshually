@@ -83,6 +83,7 @@ defmodule Akshually.Reviewing.Session do
         message: "this Session's outcome was acknowledged already"
 
       change set_attribute(:acknowledged_at, &DateTime.utc_now/0)
+      change Changes.DiscardSessionBase
     end
   end
 
