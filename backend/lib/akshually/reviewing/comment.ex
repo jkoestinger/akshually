@@ -1,0 +1,83 @@
+defmodule Akshually.Reviewing.Comment do
+  @moduledoc """
+  A Comment: a single message inside a Thread, in markdown, optionally with a code
+  suggestion.
+
+  Until a Round carries it, it is a Draft, and the human can edit or discard their own.
+  """
+
+  use Ash.Resource,
+    otp_app: :akshually,
+    domain: Akshually.Reviewing,
+    data_layer: AshSqlite.DataLayer,
+    notifiers: [Ash.Notifier.PubSub]
+
+  alias Akshually.Reviewing.Changes
+  alias Akshually.Reviewing.Round
+  alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Thread
+
+  sqlite do
+    table "comments"
+    repo Akshually.Repo
+  end
+
+  actions do
+    defaults [:read]
+
+    create :write do
+      description "Writes a Comment as a Draft. Only `Thread.start` calls it."
+      accept [:thread_id, :session_id, :author, :body, :suggestion]
+    end
+
+    update :edit do
+      description "The human rewrites their own Draft."
+      require_atomic? false
+      accept [:body, :suggestion]
+      change Changes.EditDraft
+    end
+
+    update :carry do
+      description "A Round carries the Draft to the agent. Only handing over a Round calls it."
+      require_atomic? false
+      argument :round_id, :uuid, allow_nil?: false
+      change set_attribute(:round_id, arg(:round_id))
+    end
+
+    destroy :discard do
+      description "The human discards their own Draft; the one that opened a Thread takes it along."
+      require_atomic? false
+      change Changes.DiscardDraft
+    end
+  end
+
+  pub_sub do
+    module AkshuallyWeb.Endpoint
+    prefix "session"
+    publish_all :create, [:session_id], event: "changed"
+    publish_all :update, [:session_id], event: "changed"
+    publish_all :destroy, [:session_id], event: "changed"
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :author, :atom,
+      allow_nil?: false,
+      public?: true,
+      constraints: [one_of: [:human, :agent]]
+
+    attribute :body, :string, allow_nil?: false, public?: true, constraints: [trim?: false]
+    attribute :suggestion, :string, public?: true, constraints: [allow_empty?: true, trim?: false]
+
+    create_timestamp :inserted_at
+  end
+
+  relationships do
+    belongs_to :thread, Thread, allow_nil?: false, public?: true
+    # Kept beside the Thread's own, so a change to a Comment reaches its Session's page.
+    belongs_to :session, Session, allow_nil?: false, public?: true
+    # The Round that carried it; `nil` while it is a Draft.
+    belongs_to :round, Round, public?: true
+  end
+end

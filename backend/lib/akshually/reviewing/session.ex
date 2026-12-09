@@ -3,7 +3,8 @@ defmodule Akshually.Reviewing.Session do
   A Session: one continuous sitting between the human and at most one agent, here the
   Review of the local work on one branch of a repository.
 
-  Its Ending is how it ended, and only `approve` sets it. An ended Session stays the
+  Its Turn is whose move it waits on, and changes only through `hand_over_round` and
+  `give_turn_to_human`. Its Ending is how it ended, and only `approve` sets it. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
   printing it is told the outcome by the next `review` call.
   """
@@ -16,10 +17,14 @@ defmodule Akshually.Reviewing.Session do
 
   alias Akshually.Reviewing.Changes
   alias Akshually.Reviewing.Review
+  alias Akshually.Reviewing.Round
+  alias Akshually.Reviewing.Thread
 
   sqlite do
     table "sessions"
     repo Akshually.Repo
+    # So the migration can add the columns to a table that already holds Sessions.
+    migration_defaults turn: "\"human\"", threads_opened: "0"
   end
 
   actions do
@@ -61,6 +66,35 @@ defmodule Akshually.Reviewing.Session do
       change Changes.GiveVerdict
     end
 
+    update :count_thread do
+      description "A Thread was started: the next one gets the next number. Only `Thread.start` calls it."
+      accept []
+      require_atomic? false
+
+      change fn changeset, _context ->
+        Ash.Changeset.force_change_attribute(
+          changeset,
+          :threads_opened,
+          changeset.data.threads_opened + 1
+        )
+      end
+    end
+
+    update :hand_over_round do
+      description "The human hands every Draft over as a Round, and the Turn passes to the agent."
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      validate attribute_equals(:turn, :human), message: "it is the agent's Turn"
+      change set_attribute(:turn, :agent)
+      change Changes.HandOverRound
+    end
+
+    update :give_turn_to_human do
+      description "The agent asks for review again: the Turn is the human's."
+      require_atomic? false
+      change set_attribute(:turn, :human)
+    end
+
     update :acknowledge do
       description "The agent got the outcome: the next `review` call opens a new Session."
       require_atomic? false
@@ -91,6 +125,16 @@ defmodule Akshually.Reviewing.Session do
 
     # Set by `approve` and by nothing else.
     attribute :ending, :atom, constraints: [one_of: [:approved]], public?: true
+    # Whose move the Session waits on. Set by `hand_over_round` and `give_turn_to_human`.
+    attribute :turn, :atom,
+      allow_nil?: false,
+      default: :human,
+      public?: true,
+      constraints: [one_of: [:human, :agent]]
+
+    # How many Threads were ever started, so a discarded Thread's number is never reused.
+    attribute :threads_opened, :integer, allow_nil?: false, default: 0, public?: true
+
     attribute :acknowledged_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at
@@ -99,5 +143,7 @@ defmodule Akshually.Reviewing.Session do
 
   relationships do
     has_many :reviews, Review
+    has_many :threads, Thread, sort: [number: :asc]
+    has_many :rounds, Round, sort: [number: :asc]
   end
 end
