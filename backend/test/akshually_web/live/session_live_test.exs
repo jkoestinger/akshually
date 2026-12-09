@@ -39,15 +39,101 @@ defmodule AkshuallyWeb.SessionLiveTest do
   end
 
   describe "a Session's page" do
-    test "shows the Changeset as a plain diff", %{conn: conn, session: session} do
+    test "lists the files of the Changeset, but renders none until it is near the viewport",
+         %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       html = render_async(view)
 
       assert html =~ "README.md"
       assert html =~ "notes.txt"
+      assert has_element?(view, ~s([data-file="README.md"][data-state="waiting"]))
+      refute has_element?(view, "[data-kind]")
+    end
+
+    test "lays the lines of a file out itself, not as daisyUI's image comparison",
+         %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      render_hook(view, "near", %{"path" => "README.md"})
+      render_async(view)
+
+      assert has_element?(view, "#diffs .viewer-line")
+      refute has_element?(view, "#diffs .diff")
+    end
+
+    test "renders a file once it is near the viewport", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      render_hook(view, "near", %{"path" => "README.md"})
+      render_async(view)
+
+      assert has_element?(view, ~s([data-file="README.md"][data-state="shown"]))
       assert has_element?(view, ~s([data-kind="removed"]), "hello")
       assert has_element?(view, ~s([data-kind="added"]), "goodbye")
+      assert has_element?(view, ~s([data-file="notes.txt"][data-state="waiting"]))
+    end
+
+    test "colours the lines by the language of the file", %{conn: conn, repo: repo} do
+      TestRepo.write!(repo, "main.rs", "fn main() {}\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      render_hook(view, "near", %{"path" => "main.rs"})
+      render_async(view)
+
+      assert has_element?(view, ~s([data-kind="added"] .l-keyword-function), "fn")
+    end
+
+    test "shows a file of an unknown language plain", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      render_hook(view, "near", %{"path" => "notes.txt"})
+      render_async(view)
+
+      assert has_element?(view, ~s([data-kind="added"]), "a new file")
+      refute has_element?(view, ~s([data-kind="added"] span))
+    end
+
+    test "keeps line numbers and +/- out of the text, so a copy has none",
+         %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      render_hook(view, "near", %{"path" => "README.md"})
+      render_async(view)
+
+      [line] =
+        view
+        |> element(~s([data-kind="added"]))
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> List.wrap()
+
+      assert line == "goodbye\n"
+      assert has_element?(view, ~s([data-kind="added"][data-gutter]))
+    end
+
+    test "shows a placeholder for a binary file at once", %{conn: conn, repo: repo} do
+      File.write!(Path.join(repo, "logo.bin"), <<0, 1, 2, 255, 0, 0>>)
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      assert render_async(view) =~ "Binary file"
+    end
+
+    test "ignores a request to render a file that is not in the Changeset",
+         %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      render_hook(view, "near", %{"path" => "../etc/passwd"})
+
+      refute has_element?(view, "[data-kind]")
     end
 
     test "says so when the work changed nothing", %{conn: conn} do

@@ -103,3 +103,68 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* This file is for your main application CSS */
+
+/* The diff has its own small set of colours, for the light and the dark theme: the gutter,
+   the added and removed lines, and the syntax. Everything else is stock daisyUI. They follow
+   the active theme (data-theme, which follows the OS unless the human chose one). */
+:root, [data-theme=light] {
+  --diff-added: oklch(0.85 0.1 150 / 0.3);
+  --diff-removed: oklch(0.8 0.12 20 / 0.3);
+  --diff-hunk: oklch(0.85 0.05 250 / 0.25);
+  --diff-gutter: oklch(0.55 0.02 260);
+  --syn-keyword: oklch(0.5 0.2 310);
+  --syn-string: oklch(0.5 0.14 150);
+  --syn-comment: oklch(0.58 0.02 260);
+  --syn-function: oklch(0.5 0.17 255);
+  --syn-type: oklch(0.55 0.13 70);
+  --syn-constant: oklch(0.55 0.17 35);
+  --syn-punctuation: oklch(0.45 0.02 260);
+}
+
+[data-theme=dark] {
+  --diff-added: oklch(0.45 0.1 150 / 0.3);
+  --diff-removed: oklch(0.45 0.13 20 / 0.3);
+  --diff-hunk: oklch(0.4 0.05 250 / 0.3);
+  --diff-gutter: oklch(0.65 0.02 260);
+  --syn-keyword: oklch(0.78 0.14 310);
+  --syn-string: oklch(0.8 0.13 150);
+  --syn-comment: oklch(0.65 0.02 260);
+  --syn-function: oklch(0.78 0.12 250);
+  --syn-type: oklch(0.82 0.11 80);
+  --syn-constant: oklch(0.78 0.13 40);
+  --syn-punctuation: oklch(0.75 0.02 260);
+}
+
+/* The diff viewer is not named `diff`: daisyUI's `.diff` is an image-comparison component whose rules would apply to it (#145). */
+.viewer { tab-size: 4; }
+/* Stacked: every line is as wide as the longest, so a tint and the selection outline run the whole
+   scroll width. A Thread or the composer is held to the visible width instead of stretching with them. */
+.viewer:not(.viewer-sbs) { display: grid; grid-template-columns: minmax(max-content, 1fr); container-type: inline-size; }
+.viewer:not(.viewer-sbs) > :not(.viewer-line) { max-width: 100cqw; }
+.viewer .viewer-line { display: block; padding-right: 0.75rem; white-space: pre; }
+
+/* The gutter is drawn, not text, so selecting and copying lines leaves it behind. */
+.viewer .viewer-line::before {
+  content: attr(data-gutter);
+  display: inline-block;
+  min-width: 11ch;
+  margin-right: 0.75rem;
+  padding-left: 0.5rem;
+  color: var(--diff-gutter);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.viewer .viewer-line[data-kind=added] { background: var(--diff-added); }
+.viewer .viewer-line[data-kind=removed] { background: var(--diff-removed); }
+.viewer .viewer-line[data-kind=hunk] { background: var(--diff-hunk); color: var(--diff-gutter); }
+
+.viewer [class^="l-keyword"], .viewer [class^="l-tag"], .viewer [class^="l-conditional"],
+.viewer [class^="l-repeat"], .viewer [class^="l-include"] { color: var(--syn-keyword); }
+.viewer [class^="l-string"], .viewer [class^="l-markup-link"] { color: var(--syn-string); }
+.viewer [class^="l-comment"] { color: var(--syn-comment); font-style: italic; }
+.viewer [class^="l-function"], .viewer [class^="l-constructor"] { color: var(--syn-function); }
+.viewer [class^="l-type"], .viewer [class^="l-module"], .viewer [class^="l-attribute"],
+.viewer [class^="l-property"] { color: var(--syn-type); }
+.viewer [class^="l-constant"], .viewer [class^="l-number"], .viewer [class^="l-boolean"],
+.viewer [class^="l-escape"] { color: var(--syn-constant); }
+.viewer [class^="l-punctuation"], .viewer [class^="l-operator"] { color: var(--syn-punctuation); }
