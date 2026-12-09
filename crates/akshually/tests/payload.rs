@@ -107,3 +107,48 @@ fn says_what_failed_when_the_payload_is_not_an_archive() {
     assert!(error.to_string().contains("can't unpack the akshually backend"), "{error}");
     assert_eq!(entries(root.path()), Vec::<String>::new(), "left a half-unpacked copy");
 }
+
+/// A payload of many files stamped in the far future, as one built on a machine whose clock is
+/// ahead of the user's: GNU tar warns about every one of them.
+fn payload_from_the_future(files: usize) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("release/lib")).unwrap();
+    // Incompressible, so that the archive is far bigger than a pipe and tar warns while the
+    // payload is still being written to it.
+    let mut noise = vec![0u8; 2_000_000];
+    std::io::Read::read_exact(&mut fs::File::open("/dev/urandom").unwrap(), &mut noise).unwrap();
+    fs::write(dir.path().join("akshually-shell"), noise).unwrap();
+    // Stamped here, not with tar's `--mtime`, which macOS's bsdtar rejects.
+    let future = SystemTime::now() + Duration::from_secs(900 * 365 * 24 * 3600);
+    for n in 0..files {
+        let file = dir.path().join(format!("release/lib/a-rather-long-file-name-to-fill-the-pipe-{n}.beam"));
+        fs::write(&file, "x").unwrap();
+        fs::File::open(&file).unwrap().set_modified(future).unwrap();
+    }
+    let archive = dir.path().join("payload.tar.gz");
+    let status = Command::new("tar")
+        .arg("-czf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(dir.path())
+        .args(["release", "akshually-shell"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    fs::read(archive).unwrap()
+}
+
+#[test]
+fn unpacking_files_stamped_in_the_future_does_not_hang() {
+    let root = tempfile::tempdir().unwrap();
+    let payload = payload_from_the_future(2500);
+    let path = root.path().to_owned();
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(unpack(&payload, "key1", &path).map(|u| u.dir().to_owned()));
+    });
+
+    let result = finished.recv_timeout(Duration::from_secs(20)).expect("unpacking hung on tar's warnings");
+
+    assert_eq!(result.unwrap(), root.path().join("key1"));
+}

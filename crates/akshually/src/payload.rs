@@ -3,7 +3,7 @@
 //! older one unpacked, and copies of other versions are removed (ADR 0005).
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -74,10 +74,11 @@ pub fn unpack(payload: &[u8], key: &str, root: &Path) -> Result<Unpacked, Payloa
     Ok(Unpacked { dir: target })
 }
 
-/// Unpacks the `.tar.gz` into `into`, with the system's `tar`, as the updater does.
+/// Unpacks the `.tar.gz` into `into`, with the system's `tar`, as the updater does. `-m`: the
+/// files' times are those of the build machine, whose clock may be ahead of this one.
 fn extract(payload: &[u8], into: &Path) -> Result<(), String> {
     let mut tar = Command::new("tar")
-        .args(["-xzf", "-", "-C"])
+        .args(["-xzmf", "-", "-C"])
         .arg(into)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -85,13 +86,22 @@ fn extract(payload: &[u8], into: &Path) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("can't run tar: {e}"))?;
     let mut stdin = tar.stdin.take().ok_or("can't write to tar")?;
+    // Read tar's messages while the payload is written: a full pipe of them would stop tar
+    // reading, and us writing.
+    let mut stderr = tar.stderr.take().ok_or("can't read from tar")?;
+    let messages = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
     // A broken pipe means tar gave up; its status and message say why, so the write's own
     // error only matters when tar succeeded.
     let written = stdin.write_all(payload);
     drop(stdin);
-    let out = tar.wait_with_output().map_err(|e| format!("can't wait for tar: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("tar failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    let status = tar.wait().map_err(|e| format!("can't wait for tar: {e}"))?;
+    let messages = messages.join().unwrap_or_default();
+    if !status.success() {
+        return Err(format!("tar failed: {}", messages.trim()));
     }
     written.map_err(|e| format!("can't write to tar: {e}"))
 }
