@@ -73,7 +73,7 @@ print(value)
 ' "$1"
 }
 
-has_session() { socket_call '{"v":3,"op":"test.state"}' 2>/dev/null | grep -q '"repo"'; }
+has_session() { [[ $(socket_call '{"v":3,"op":"test.state"}' 2>/dev/null) == *'"repo"'* ]]; }
 
 mkdir -p "$work/pkg" "$work/home" "$work/state" "$work/run" "$work/repo"
 case $platform in
@@ -113,8 +113,8 @@ if [[ $platform == linux ]]; then
     [[ -x $unpacked ]] || fail "the backend wasn't unpacked under the state directory"
 fi
 
-socket_call "{\"v\":3,\"op\":\"test.human\",\"cmd\":{\"approve\":{\"session\":\"$session\"}}}" | grep -q '"ok"' ||
-    fail "approving the Session failed"
+approved=$(socket_call "{\"v\":3,\"op\":\"test.human\",\"cmd\":{\"approve\":{\"session\":\"$session\"}}}")
+[[ $approved == *'"ok"'* ]] || fail "approving the Session failed: $approved"
 wait "$review_pid" || fail "review exited $?: $(cat "$work/review.err")"
 review_pid=""
 [[ $(head -n1 "$work/review.out") == "Approved." ]] || fail "review printed: $(cat "$work/review.out")"

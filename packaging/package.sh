@@ -58,8 +58,12 @@ macos)
     sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" >"$app/Info.plist"
     install -m 644 "$root/LICENSE-MIT" "$root/packaging/icons/akshually.icns" "$app/Resources/"
     # Ad-hoc signature (no Developer ID): seals the bundle so Gatekeeper sees one consistent app.
+    # The shell is signed first: a second executable in Contents/MacOS is nested code, which the
+    # bundle's seal needs signed (an Intel build isn't signed by the linker).
     if command -v codesign >/dev/null; then
+        codesign --force --sign - "$app/MacOS/akshually-shell"
         codesign --force --sign - "$work/Akshually.app"
+        codesign --verify --strict "$work/Akshually.app"
     fi
     asset="$out/$stem.zip"
     rm -f "$asset"

@@ -397,8 +397,8 @@ test_payload_holds_the_release_and_the_shell_as_the_binary_unpacks_them() {
     tar -C "$work/unpacked" -xzf "$out"
     [[ $("$work/unpacked/release/bin/akshually") == "backend" ]] || fail "no release/bin/akshually"
     [[ $("$work/unpacked/akshually-shell") == "shell" ]] || fail "no akshually-shell"
-    listed=$(ls -A "$work/unpacked" | tr '\n' ' ')
-    [[ $listed == "akshually-shell release " ]] || fail "the payload holds: $listed"
+    listed=$(cd "$work/unpacked" && echo ./*)
+    [[ $listed == "./akshually-shell ./release" ]] || fail "the payload holds: $listed"
 }
 
 test_payload_refuses_a_directory_that_is_not_a_release() {
