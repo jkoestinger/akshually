@@ -212,7 +212,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
         do: send_update(FileDiff, id: "file-" <> path, rendered: nil)
 
     socket
-    |> assign(requested: MapSet.new(), rendered: %{}, composer: nil)
+    |> assign(requested: MapSet.new(), rendered: %{})
     |> Searching.refresh()
     |> load_changeset()
   end

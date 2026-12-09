@@ -142,6 +142,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("cancel_composer", _params, socket),
     do: {:noreply, assign(socket, :composer, nil)}
 
+  def handle_event("start_thread", _params, %{assigns: %{composer: nil}} = socket),
+    do: {:noreply, put_flash(socket, :error, "no Comment is being written: start one again")}
+
   def handle_event("start_thread", %{"body" => body}, socket) do
     %{session: session, composer: %{anchor: anchor}} = socket.assigns
 
@@ -450,6 +453,20 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
   defp composer_in(_composer, _path), do: nil
 
+  # A Comment being written on lines that the Changeset now shown has no line for (a reload
+  # or the agent's `review` moved them away) is kept in General, so what was typed isn't lost.
+  defp unplaced?(
+         %{anchor: %{kind: :lines, path: path, side: side, end: last}},
+         %{ok?: true} = changeset
+       ) do
+    file = Enum.find(changeset.result.files, &(&1.path == path))
+
+    is_nil(file) or
+      not Enum.any?(file.lines, &(Map.get(&1, side) == last and &1.kind != :hunk))
+  end
+
+  defp unplaced?(_composer, _changeset), do: false
+
   # "Hand over 2 Drafts": what the next Round carries, a reopened Thread being one of it too.
   defp hand_over_label(threads) do
     count = Reviewing.to_hand_over(threads)
@@ -581,7 +598,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
           </:failed>
         </.async_result>
         <.composer
-          :if={@composer && @composer.anchor.kind in [:file, :review]}
+          :if={
+            @composer &&
+              (@composer.anchor.kind in [:file, :review] or unplaced?(@composer, @changeset))
+          }
           anchor={@composer.anchor}
         />
         <div :if={reviewable?(@session)}>

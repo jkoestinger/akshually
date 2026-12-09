@@ -144,6 +144,42 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new line 3")
     end
 
+    test "keeps a Comment being written on a line, even when that line is gone",
+         %{repo: repo, session: session, view: view} do
+      view |> element(~s(button[data-anchor="lib.rs:new:2"])) |> render_click()
+      assert has_element?(view, "#composer")
+
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n")
+      agent_asks_again(session)
+      show(view)
+      assert has_element?(view, "#composer")
+
+      TestRepo.write!(repo, "lib.rs", "fn z() {}\n")
+      agent_asks_again(session)
+      show(view)
+      assert has_element?(view, "#composer")
+
+      view |> element("#composer") |> render_submit(%{body: "Still here?"})
+      assert render(view) =~ "lib.rs has no new lines 2-2"
+      assert has_element?(view, "#composer")
+    end
+
+    test "keeps a Comment being written on the Review", %{session: session, view: view} do
+      view |> element("button", "Comment on the Review") |> render_click()
+
+      agent_asks_again(session)
+      show(view)
+
+      assert has_element?(view, "#composer")
+    end
+
+    test "a Comment sent after the composer went away says so instead of crashing", %{view: view} do
+      render_hook(view, "start_thread", %{"body" => "Too late"})
+
+      assert render(view) =~ "no Comment is being written"
+      assert Process.alive?(view.pid)
+    end
+
     test "with other options shows the Changeset those options ask for",
          %{repo: repo, view: view} do
       # Every file of the Changeset is untracked, so leaving untracked files out empties it.
