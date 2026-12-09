@@ -268,6 +268,87 @@ defmodule Akshually.SocketTest do
     end
   end
 
+  describe "reply and resolve" do
+    setup %{repo: repo} do
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+      {:ok, session: session}
+    end
+
+    defp reply_to(dir, repo, thread, body),
+      do: call(dir, %{v: @version, op: "reply", cwd: repo, thread: thread, body: body})
+
+    defp resolve_op(dir, repo, thread),
+      do: call(dir, %{v: @version, op: "resolve", cwd: repo, thread: thread})
+
+    test "a reply is answered at once and is the agent's Comment in the Thread", %{
+      runtime_dir: dir,
+      repo: repo,
+      session: session
+    } do
+      assert %{"ok" => %{}} = reply_to(dir, repo, "T1", "Done.")
+
+      assert [thread] = Reviewing.threads(session)
+      assert Enum.map(thread.comments, &{&1.author, &1.body}) == [human: "Why?", agent: "Done."]
+    end
+
+    test "a resolve is answered at once and marks the Thread Resolved", %{
+      runtime_dir: dir,
+      repo: repo,
+      session: session
+    } do
+      assert %{"ok" => %{}} = resolve_op(dir, repo, "T1")
+
+      assert [%{resolved_by: :agent}] = Reviewing.threads(session)
+    end
+
+    test "tells the Window at once", %{runtime_dir: dir, repo: repo, session: session} do
+      AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+
+      assert %{"ok" => %{}} = reply_to(dir, repo, "T1", "Done.")
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "changed"}
+    end
+
+    test "an unknown Thread fails and says what to run", %{runtime_dir: dir, repo: repo} do
+      for reply <- [reply_to(dir, repo, "T9", "Hi"), resolve_op(dir, repo, "T9")] do
+        assert %{"err" => %{"code" => "failed", "message" => message}} = reply
+        assert message =~ "no Thread T9"
+        assert message =~ "akshually review"
+      end
+    end
+
+    test "with no Session for the branch, the error is no_session", %{runtime_dir: dir} do
+      other = TestRepo.init!()
+
+      for reply <- [reply_to(dir, other, "T1", "Hi"), resolve_op(dir, other, "T1")] do
+        assert %{"err" => %{"code" => "no_session", "message" => message}} = reply
+        assert message =~ "no Session"
+      end
+    end
+
+    test "an ended Session's error is ended", %{runtime_dir: dir, repo: repo, session: session} do
+      {:ok, _} = Reviewing.approve(session)
+
+      for reply <- [reply_to(dir, repo, "T1", "Hi"), resolve_op(dir, repo, "T1")] do
+        assert %{"err" => %{"code" => "ended"}} = reply
+      end
+    end
+
+    test "an empty reply fails", %{runtime_dir: dir, repo: repo} do
+      assert %{"err" => %{"code" => "failed"}} = reply_to(dir, repo, "T1", "  ")
+    end
+
+    test "a request with no cwd, thread or body is a bad request", %{runtime_dir: dir} do
+      assert %{"err" => %{"code" => "bad_request"}} = call(dir, %{v: @version, op: "reply"})
+
+      assert %{"err" => %{"code" => "bad_request"}} =
+               call(dir, %{v: @version, op: "resolve", cwd: "/"})
+    end
+  end
+
   test "start records the Session base and answers at once", %{runtime_dir: dir, repo: repo} do
     assert %{"ok" => %{}} = call(dir, %{v: @version, op: "start", cwd: repo})
   end

@@ -14,7 +14,7 @@ defmodule AkshuallyWeb.Router do
     pipe_through :browser
 
     live_session :window,
-      on_mount: AkshuallyWeb.SessionLive.Sidebar,
+      on_mount: [AkshuallyWeb.SessionLive.Sidebar, AkshuallyWeb.UpdateNotice],
       layout: {AkshuallyWeb.Layouts, :window} do
       live "/", SessionLive.Index
       live "/sessions/:id", SessionLive.Show

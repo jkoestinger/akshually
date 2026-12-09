@@ -19,6 +19,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Changeset
   alias Akshually.Preferences
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Conversing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.Reloading
   alias AkshuallyWeb.SessionLive.SearchBar
@@ -168,6 +169,18 @@ defmodule AkshuallyWeb.SessionLive.Show do
       {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
     end
   end
+
+  def handle_event("reply", %{"thread" => id, "body" => body}, socket),
+    do: {:noreply, Conversing.reply(socket, id, body)}
+
+  def handle_event("resolve", %{"id" => id}, socket),
+    do: {:noreply, Conversing.resolve(socket, id)}
+
+  def handle_event("reopen", %{"id" => id}, socket),
+    do: {:noreply, Conversing.reopen(socket, id)}
+
+  def handle_event("take_turn_back", _params, socket),
+    do: {:noreply, Conversing.take_turn_back(socket)}
 
   def handle_event("hand_over_round", _params, socket) do
     case Reviewing.hand_over_round(socket.assigns.session, Reloading.shown_tree(socket)) do
@@ -339,8 +352,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
   defp composer_in(_composer, _path), do: nil
 
-  defp drafts(threads) do
-    for thread <- threads, comment <- thread.comments, comment.round_id == nil, do: comment
+  # "Hand over 2 Drafts": what the next Round carries, a reopened Thread being one of it too.
+  defp hand_over_label(threads) do
+    count = Reviewing.to_hand_over(threads)
+    noun = if Enum.any?(threads, & &1.reopened), do: "item", else: "Draft"
+    "Hand over #{count} #{noun}#{if count == 1, do: "", else: "s"}"
   end
 
   @impl true
@@ -368,13 +384,21 @@ defmodule AkshuallyWeb.SessionLive.Show do
             {if @session.turn == :human, do: "Your Turn", else: "Agent's Turn"}
           </span>
           <button
-            :if={@session.source == :local and @session.turn == :human and drafts(@threads) != []}
+            :if={
+              @session.source == :local and @session.turn == :human and
+                Reviewing.to_hand_over(@threads) > 0
+            }
             class="btn btn-secondary"
             phx-click="hand_over_round"
           >
-            Hand over {length(drafts(@threads))} {if length(drafts(@threads)) == 1,
-              do: "Draft",
-              else: "Drafts"}
+            {hand_over_label(@threads)}
+          </button>
+          <button
+            :if={@session.source == :local and @session.turn == :agent}
+            class="btn btn-outline"
+            phx-click="take_turn_back"
+          >
+            Take the Turn back
           </button>
           <button class="btn" phx-click="close">Close</button>
           <%!-- A Pull Request's Verdict is given by Publishing, which comes with its Drafts. --%>
@@ -397,6 +421,16 @@ defmodule AkshuallyWeb.SessionLive.Show do
         source={@session.source}
         pull_request_state={@pull_request_state}
       />
+      <p
+        :if={
+          @session.source == :local and @session.turn == :agent and Reviewing.outcome(@session) == nil
+        }
+        data-waiting
+        class="alert alert-info alert-soft text-sm"
+      >
+        Waiting for the agent. You can go on writing Comments: they go with the next Round.
+      </p>
+
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">
