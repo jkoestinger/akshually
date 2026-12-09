@@ -137,4 +137,145 @@ defmodule Akshually.ReviewingTest do
       assert Enum.map(changeset.files, & &1.path) == ["later.txt"]
     end
   end
+
+  describe "reviewing against another base" do
+    setup %{repo: repo} do
+      TestRepo.write!(repo, "a.txt", "a\n")
+      TestRepo.commit!(repo, "base")
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "topic"])
+      TestRepo.write!(repo, "a.txt", "topic\n")
+      TestRepo.commit!(repo, "topic work")
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+      TestRepo.write!(repo, "b.txt", "feature\n")
+      TestRepo.commit!(repo, "feature work")
+      :ok
+    end
+
+    test "shows the changes since HEAD's merge-base with that ref", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo, base: "topic")
+
+      assert paths(session) == ["b.txt"]
+    end
+
+    test "an unknown ref fails and opens no Session", %{repo: repo} do
+      assert {:error, message} = Reviewing.request_review(repo, base: "no-such-ref")
+
+      assert message =~ "no-such-ref"
+      assert Reviewing.list_sessions!() == []
+    end
+
+    test "a ref that looks like an option is a ref, not an option", %{repo: repo} do
+      assert {:error, _} = Reviewing.request_review(repo, base: "--output=pwned.txt")
+      refute File.exists?(Path.join(repo, "pwned.txt"))
+    end
+  end
+
+  describe "reviewing a commit range" do
+    setup %{repo: repo} do
+      for name <- ~w(one two three) do
+        TestRepo.write!(repo, "#{name}.txt", "#{name}\n")
+        TestRepo.commit!(repo, name)
+      end
+
+      TestRepo.write!(repo, "one.txt", "uncommitted\n")
+      :ok
+    end
+
+    test "shows exactly those commits, not the uncommitted work", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo, range: "HEAD~2..HEAD~1")
+
+      assert paths(session) == ["two.txt"]
+    end
+
+    test "with three dots shows the changes since the merge-base", %{repo: repo} do
+      TestRepo.git!(repo, ["stash", "-q"])
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "feature", "HEAD~1"])
+      TestRepo.write!(repo, "feature.txt", "f\n")
+      TestRepo.commit!(repo, "feature work")
+
+      {:ok, session} = Reviewing.request_review(repo, range: "main...feature")
+
+      assert paths(session) == ["feature.txt"]
+    end
+
+    test "an empty side means HEAD", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo, range: "HEAD~1..")
+
+      assert paths(session) == ["three.txt"]
+    end
+
+    test "is refused together with a base, or without `..`", %{repo: repo} do
+      assert {:error, message} =
+               Reviewing.request_review(repo, base: "main", range: "HEAD~1..HEAD")
+
+      assert message =~ "either a base or a commit range"
+
+      assert {:error, message} = Reviewing.request_review(repo, range: "HEAD~1")
+      assert message =~ "not a commit range"
+
+      assert Reviewing.list_sessions!() == []
+    end
+  end
+
+  describe "untracked files" do
+    setup %{repo: repo} do
+      TestRepo.write!(repo, ".gitignore", "target/\n")
+      TestRepo.write!(repo, "tracked.txt", "a\n")
+      TestRepo.commit!(repo, "base")
+      TestRepo.write!(repo, "tracked.txt", "b\n")
+      TestRepo.write!(repo, "forgot.txt", "new\n")
+      TestRepo.write!(repo, "target/out.bin", "build\n")
+      :ok
+    end
+
+    test "are in the Changeset by default, ignored ones aside, and the index is untouched", %{
+      repo: repo
+    } do
+      before = TestRepo.git!(repo, ["status", "--porcelain"])
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert paths(session) == ["forgot.txt", "tracked.txt"]
+      assert TestRepo.git!(repo, ["status", "--porcelain"]) == before
+    end
+
+    test "are left out when the `untracked` setting says so", %{repo: repo} do
+      settings!("untracked = false\n")
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert paths(session) == ["tracked.txt"]
+    end
+
+    test "a review call overrides the setting either way", %{repo: repo} do
+      {:ok, excluded} = Reviewing.request_review(repo, untracked: false)
+      assert paths(excluded) == ["tracked.txt"]
+      {:ok, ended} = Reviewing.approve(excluded)
+      {:ok, _} = Reviewing.acknowledge(ended)
+
+      settings!("untracked = false\n")
+      {:ok, included} = Reviewing.request_review(repo, untracked: true)
+      assert paths(included) == ["forgot.txt", "tracked.txt"]
+    end
+
+    test "the options of the latest call apply to the Session it attaches to", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo, untracked: false)
+      {:ok, again} = Reviewing.request_review(repo)
+
+      assert again.id == session.id
+      assert paths(again) == ["forgot.txt", "tracked.txt"]
+    end
+  end
+
+  defp paths(session) do
+    {:ok, changeset} = Reviewing.changeset(session)
+    changeset.files |> Enum.map(& &1.path) |> Enum.sort()
+  end
+
+  # The config file `Reviewing` reads for the rest of the test.
+  defp settings!(toml) do
+    file = Path.join(TestRepo.dir!(), "config.toml")
+    File.write!(file, toml)
+    previous = Application.get_env(:akshually, :config_file)
+    Application.put_env(:akshually, :config_file, file)
+    on_exit(fn -> Application.put_env(:akshually, :config_file, previous) end)
+  end
 end

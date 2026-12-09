@@ -50,7 +50,20 @@ defmodule Akshually.Reviewing.Session do
     create :open do
       description "Opens the Session for the local work on `branch` of `repo`, with its one Review."
       accept [:repo, :branch]
+      argument :base_ref, :string
+      argument :range, :string
+      argument :untracked, :boolean
       change Changes.OpenReview
+    end
+
+    update :request_again do
+      description "The agent's `review` call attaches to the open Session, with its own options."
+      require_atomic? false
+      argument :base_ref, :string
+      argument :range, :string
+      argument :untracked, :boolean
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      change Changes.SetReviewOptions
     end
 
     update :approve do

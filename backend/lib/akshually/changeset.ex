@@ -32,26 +32,113 @@ defmodule Akshually.Changeset do
   @type t :: %__MODULE__{files: [FileDiff.t()]}
   defstruct files: []
 
+  @typedoc """
+  Which local work makes up a Changeset.
+
+  `:base` is a ref to show the changes since HEAD's merge-base with, in place of the
+  default branch; `:range` is exactly a commit range, `<from>..<to>` or `<from>...<to>`
+  (since their merge-base), which uncommitted work is not part of, and which excludes
+  `:base`. `:untracked` says whether untracked, non-ignored files are included (default
+  `true`). `:since` is a tree (see `snapshot/1`) to show the changes since instead, which a
+  range ignores.
+  """
+  @type options :: [
+          base: String.t() | nil,
+          range: String.t() | nil,
+          untracked: boolean(),
+          since: String.t() | nil
+        ]
+
+  @typep source :: {:range, from :: String.t(), to :: String.t()} | {:branch, String.t()}
+
   @doc """
-  The Changeset of the work in `repo`, which must be the root of a working tree.
+  The Changeset of the work in `repo`, which must be the root of a working tree: by default
+  the branch against its merge-base with the default branch, plus uncommitted changes and
+  untracked files; see `t:options/0` for the others.
 
   Blocks on `git`, so call it from a task, not from a process that must stay responsive.
   """
-  @spec local(Path.t()) :: {:ok, t()} | {:error, String.t()}
-  def local(repo) do
-    with {:ok, base} <- base(repo),
-         {:ok, tree} <- Git.working_tree(repo),
-         {:ok, diff} <-
-           Git.run(repo, ["diff", "--no-color", "--no-ext-diff", "--no-renames", base, tree]) do
-      {:ok, parse(diff)}
+  @spec local(Path.t(), options()) :: {:ok, t()} | {:error, String.t()}
+  def local(repo, opts \\ []) do
+    with {:ok, source} <- source(repo, opts) do
+      case source do
+        {:range, from, to} -> diff(repo, from, to, [])
+        {:branch, base} -> branch_diff(repo, base, opts)
+      end
+    end
+  end
+
+  @doc """
+  Checks `opts` against `repo` without computing the Changeset: that a base or range exist
+  and that the two aren't both given.
+  """
+  @spec validate(Path.t(), options()) :: :ok | {:error, String.t()}
+  def validate(repo, opts) do
+    with {:ok, _source} <- source(repo, opts), do: :ok
+  end
+
+  @doc """
+  Snapshots the working tree of `repo`, untracked non-ignored files included, as a tree
+  to compare later work with (the Session base). Returns the tree's id.
+  """
+  @spec snapshot(Path.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def snapshot(repo), do: Git.working_tree(repo)
+
+  @spec source(Path.t(), options()) :: {:ok, source()} | {:error, String.t()}
+  defp source(repo, opts) do
+    case {opts[:range], opts[:base]} do
+      {nil, base} -> branch_source(repo, base)
+      {range, nil} -> range_source(repo, range)
+      {_range, _base} -> {:error, "give either a base or a commit range, not both"}
     end
   end
 
   # With no default branch to fork from, the work is whatever differs from HEAD.
-  defp base(repo) do
-    case Git.default_branch(repo) do
-      nil -> Git.head(repo)
-      default -> Git.merge_base(repo, default)
+  defp branch_source(repo, base) do
+    case base || Git.default_branch(repo) do
+      nil -> with {:ok, head} <- Git.head(repo), do: {:ok, {:branch, head}}
+      ref -> with {:ok, fork} <- Git.merge_base(repo, ref), do: {:ok, {:branch, fork}}
+    end
+  end
+
+  # An empty side of the range is HEAD.
+  defp range_source(repo, range) do
+    case {String.split(range, "...", parts: 2), String.split(range, "..", parts: 2)} do
+      {[from, to], _two} ->
+        with {:ok, fork} <- Git.merge_base(repo, or_head(from), or_head(to)),
+             {:ok, tree} <- Git.rev_parse(repo, or_head(to) <> "^{tree}"),
+             do: {:ok, {:range, fork, tree}}
+
+      {_one, [from, to]} ->
+        with {:ok, commit} <- Git.rev_parse(repo, or_head(from) <> "^{commit}"),
+             {:ok, tree} <- Git.rev_parse(repo, or_head(to) <> "^{tree}"),
+             do: {:ok, {:range, commit, tree}}
+
+      _no_dots ->
+        {:error, "`#{range}` is not a commit range: write `<from>..<to>` or `<from>...<to>`"}
+    end
+  end
+
+  defp or_head(""), do: "HEAD"
+  defp or_head(rev), do: rev
+
+  # Untracked files are always in the tree, as in a Session base, and left out of the files
+  # when excluded: otherwise the ones that were there at `start` would show as deleted.
+  defp branch_diff(repo, base, opts) do
+    with {:ok, tree} <- Git.working_tree(repo),
+         {:ok, excluded} <- excluded(repo, Keyword.get(opts, :untracked, true)) do
+      diff(repo, opts[:since] || base, tree, excluded)
+    end
+  end
+
+  defp excluded(_repo, true), do: {:ok, []}
+  defp excluded(repo, false), do: Git.untracked(repo)
+
+  defp diff(repo, from, to, excluded) do
+    with {:ok, diff} <-
+           Git.run(repo, ["diff", "--no-color", "--no-ext-diff", "--no-renames", from, to]) do
+      changeset = parse(diff)
+      {:ok, %{changeset | files: Enum.reject(changeset.files, &(&1.path in excluded))}}
     end
   end
 
