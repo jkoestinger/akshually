@@ -63,7 +63,11 @@ defmodule Akshually.Socket.Connection do
   defp answer(%{"op" => "ack"}),
     do: {:error, :bad_request, "`review` and `ack` need a connection of their own"}
 
-  defp answer(%{"op" => op}) when op in ["show", "update_installed"], do: {:ok, %{}}
+  defp answer(%{"op" => "show"}), do: {:ok, %{}}
+
+  defp answer(%{"op" => op} = request)
+       when op in ["update_available", "update_installed", "update_failed"],
+       do: Akshually.Socket.ShellLink.report(request)
 
   defp answer(%{"op" => "start", "cwd" => cwd}) when is_binary(cwd) do
     case Reviewing.start(cwd) do

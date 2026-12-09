@@ -4,6 +4,7 @@ defmodule Akshually.ShellLinkTest do
   use Akshually.DataCase
 
   import Akshually.SocketClient
+  import Akshually.UpdatesHelper
 
   alias Akshually.Poll
   alias Akshually.Shell
@@ -68,6 +69,36 @@ defmodule Akshually.ShellLinkTest do
 
     accepted = attach(dir, %{token: "secret"})
     assert %{"ok" => %{}} = read(accepted)
+  end
+
+  describe "what the shell and `akshually update` report" do
+    setup do
+      reset_updates!()
+    end
+
+    test "update_available puts the Release in the notice", %{runtime_dir: dir} do
+      assert %{"ok" => %{}} = call(dir, %{v: @version, op: "update_available", version: "0.2.0"})
+
+      assert %{version: "0.2.0", stage: :available} = Akshually.Updates.notice()
+    end
+
+    test "update_failed puts the reason in the notice", %{runtime_dir: dir} do
+      call(dir, %{v: @version, op: "update_available", version: "0.2.0"})
+
+      assert %{"ok" => %{}} = call(dir, %{v: @version, op: "update_failed", message: "no write access"})
+
+      assert %{stage: :failed, error: "no write access"} = Akshually.Updates.notice()
+    end
+
+    test "update_installed, as the old CLI sends it, makes the notice offer Restart", %{runtime_dir: dir} do
+      assert %{"ok" => %{}} = call(dir, %{v: @version, op: "update_installed", version: "0.2.0"})
+
+      assert %{version: "0.2.0", stage: :installed} = Akshually.Updates.notice()
+    end
+
+    test "a report without its version is a bad request", %{runtime_dir: dir} do
+      assert %{"err" => %{"code" => "bad_request"}} = call(dir, %{v: @version, op: "update_available"})
+    end
   end
 
   test "an attached shell is not sent what was requested before it attached", %{runtime_dir: dir} do

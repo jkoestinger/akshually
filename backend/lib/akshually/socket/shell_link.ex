@@ -10,6 +10,7 @@ defmodule Akshually.Socket.ShellLink do
 
   alias Akshually.Shell
   alias Akshually.Socket
+  alias Akshually.Updates
 
   @doc "Serves the `shell` op on `socket`; returns when the shell hangs up."
   @spec serve(map(), :gen_tcp.socket()) :: :ok
@@ -26,6 +27,22 @@ defmodule Akshually.Socket.ShellLink do
 
     :ok
   end
+
+  @doc "Answers what the shell (or `akshually update`) reports about the Update."
+  @spec report(map()) :: {:ok, map()} | {:error, atom(), String.t()}
+  def report(%{"op" => "update_available", "version" => version}) when is_binary(version),
+    do: ok(Updates.available(version))
+
+  def report(%{"op" => "update_installed", "version" => version}) when is_binary(version),
+    do: ok(Updates.installed(version))
+
+  def report(%{"op" => "update_failed", "message" => message}) when is_binary(message),
+    do: ok(Updates.failed(message))
+
+  def report(%{"op" => op}),
+    do: {:error, :bad_request, "`#{op}` needs a `version` (`update_failed`: a `message`)"}
+
+  defp ok(:ok), do: {:ok, %{}}
 
   defp relay(socket) do
     receive do
