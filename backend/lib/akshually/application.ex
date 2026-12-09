@@ -27,6 +27,7 @@ defmodule Akshually.Application do
         {Akshually.Storage, state_dir: state_dir}
       ] ++
         socket_children() ++
+        stdin_children() ++
         [
           # Runtime options for the endpoint go here, not in `init/2`, which Phoenix deprecates.
           {AkshuallyWeb.Endpoint, secret_key_base: secret}
@@ -41,6 +42,11 @@ defmodule Akshually.Application do
     if Application.get_env(:akshually, :serve_socket, true),
       do: [{Akshually.Socket, runtime_dir: Akshually.RuntimeDir.path()}],
       else: []
+  end
+
+  # The shell's stdin pipe ends the backend with it (see `Akshually.StdinWatch`).
+  defp stdin_children do
+    if Akshually.StdinWatch.enabled?(), do: [Akshually.StdinWatch], else: []
   end
 
   # Tell Phoenix to update the endpoint configuration
