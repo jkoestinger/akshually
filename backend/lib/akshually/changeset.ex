@@ -9,6 +9,7 @@ defmodule Akshually.Changeset do
 
   alias Akshually.Git
   alias Akshually.Highlight
+  alias Akshually.Markdown
 
   defmodule FileDiff do
     @moduledoc "One file of a Changeset, with its diff as lines."
@@ -74,6 +75,42 @@ defmodule Akshually.Changeset do
         old = path |> Highlight.lines(side(changeset, changeset.base, path)) |> List.to_tuple()
         new = path |> Highlight.lines(side(changeset, changeset.tree, path)) |> List.to_tuple()
         {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+    end
+  end
+
+  @doc """
+  The Rendered view of the markdown file of `path`: the blocks of its text (the new version,
+  or the old one for a deleted file) and its source lines. A block is `changed?` when one of
+  its lines is an added line of the diff; an added file has no tint, being added whole.
+
+  Blocks on `git`, so call it from a task.
+  """
+  @spec rendered(t(), String.t()) ::
+          {:ok, %{blocks: [map()], lines: [String.t()], removed: non_neg_integer()}}
+          | {:error, String.t()}
+  def rendered(%__MODULE__{} = changeset, path) do
+    case Enum.find(changeset.files, &(&1.path == path)) do
+      nil ->
+        {:error, "there is no #{path} in the Changeset"}
+
+      file ->
+        rev = if file.status == :deleted, do: changeset.base, else: changeset.tree
+        text = side(changeset, rev, path)
+        added = for %{kind: :added, new: n} <- file.lines, into: MapSet.new(), do: n
+        tint? = file.status == :modified
+
+        blocks =
+          for block <- Markdown.blocks(text) do
+            changed? = tint? and Enum.any?(block.first..block.last//1, &MapSet.member?(added, &1))
+            Map.put(block, :changed?, changed?)
+          end
+
+        {:ok,
+         %{
+           blocks: blocks,
+           lines: String.split(text, "\n"),
+           removed: Enum.count(file.lines, &(&1.kind == :removed))
+         }}
     end
   end
 

@@ -15,6 +15,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   alias Akshually.Changeset
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.SearchBar
+  alias AkshuallyWeb.SessionLive.Searching
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -26,6 +29,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
          socket
          |> assign(:session, session)
          |> assign(:requested, MapSet.new())
+         |> assign(:search, nil)
+         |> assign(:rendered, %{})
          |> assign_async(:changeset, fn -> load_changeset(session) end)}
 
       {:error, _not_found} ->
@@ -53,18 +58,61 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
   # and only once.
-  def handle_event("near", %{"path" => path}, socket) do
+  def handle_event("near", %{"path" => path}, socket), do: {:noreply, colour_file(socket, path)}
+
+  def handle_event("search_open", _params, socket), do: {:noreply, Searching.open(socket)}
+  def handle_event("search_close", _params, socket), do: {:noreply, Searching.close(socket)}
+
+  def handle_event("search", %{"query" => query}, socket) do
+    {:noreply, socket |> Searching.query(query) |> reveal_match()}
+  end
+
+  def handle_event("search_step", params, socket) do
+    direction = if params["direction"] == "previous", do: :previous, else: :next
+    {:noreply, socket |> Searching.step(direction) |> reveal_match()}
+  end
+
+  # The Rendered view of a markdown file of the Changeset, or back to its diff.
+  def handle_event("toggle_rendered", %{"path" => path}, socket) do
+    %{changeset: changeset, rendered: rendered} = socket.assigns
+
+    cond do
+      Map.has_key?(rendered, path) ->
+        send_update(FileDiff, id: "file-" <> path, rendered: nil)
+        {:noreply, socket |> assign(:rendered, Map.delete(rendered, path)) |> Searching.refresh()}
+
+      changeset.ok? and listed?(changeset.result, path) ->
+        changeset = changeset.result
+
+        {:noreply,
+         start_async(socket, {:render, path}, fn -> Changeset.rendered(changeset, path) end)}
+
+      true ->
+        {:noreply, socket}
+    end
+  end
+
+  # Colours the file of `path` if it is in the Changeset and was not asked for yet.
+  defp colour_file(socket, path) do
     %{changeset: changeset, requested: requested} = socket.assigns
 
     if changeset.ok? and listed?(changeset.result, path) and not MapSet.member?(requested, path) do
       changeset = changeset.result
 
-      {:noreply,
-       socket
-       |> assign(:requested, MapSet.put(requested, path))
-       |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)}
+      socket
+      |> assign(:requested, MapSet.put(requested, path))
+      |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)
     else
-      {:noreply, socket}
+      socket
+    end
+  end
+
+  # The human moved to a match: a file not rendered yet is rendered now, not when it is near.
+  # (A folded file would be unfolded here too; there is no folding yet.)
+  defp reveal_match(socket) do
+    case Searching.current_path(socket) do
+      nil -> socket
+      path -> if socket.assigns.rendered[path], do: socket, else: colour_file(socket, path)
     end
   end
 
@@ -72,8 +120,21 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   @impl true
   def handle_async({:colour, path}, {:ok, {:ok, file}}, socket) do
-    send_update(AkshuallyWeb.SessionLive.FileDiff, id: "file-" <> path, coloured: file)
+    send_update(FileDiff, id: "file-" <> path, coloured: file)
     {:noreply, socket}
+  end
+
+  def handle_async({:render, path}, {:ok, {:ok, rendered}}, socket) do
+    send_update(FileDiff, id: "file-" <> path, rendered: rendered)
+
+    {:noreply,
+     socket
+     |> assign(:rendered, Map.put(socket.assigns.rendered, path, rendered))
+     |> Searching.refresh()}
+  end
+
+  def handle_async({:render, path}, _failed, socket) do
+    {:noreply, put_flash(socket, :error, "can't render #{path}")}
   end
 
   def handle_async({:colour, path}, _failed, socket) do
@@ -106,6 +167,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
       </div>
 
+      <SearchBar.bar search={@search} />
+
       <.async_result :let={changeset} assign={@changeset}>
         <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
         <:failed :let={{:error, message}}>
@@ -114,7 +177,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
         <.live_component
           :for={file <- changeset.files}
-          module={AkshuallyWeb.SessionLive.FileDiff}
+          module={FileDiff}
           id={"file-" <> file.path}
           file={file}
         />

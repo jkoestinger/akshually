@@ -31,7 +31,7 @@ defmodule Akshually.MarkdownTest do
     end
 
     test "drops event handlers and javascript links" do
-      html = Markdown.to_html("[x](javascript:alert(1)) <a href=\"x\" onclick=\"y()\">z</a>")
+      html = Markdown.to_html(~s{[x](javascript:alert(1)) <a href="x" onclick="y()">z</a>})
 
       refute html =~ "javascript:"
       refute html =~ "onclick"
@@ -48,7 +48,8 @@ defmodule Akshually.MarkdownTest do
 
   describe "blocks/1" do
     test "splits into blocks with the source lines each covers" do
-      blocks = Markdown.blocks("# Title\n\nSome text\nover two lines\n\n```rust\nfn x() {}\n```\n")
+      blocks =
+        Markdown.blocks("# Title\n\nSome text\nover two lines\n\n```rust\nfn x() {}\n```\n")
 
       assert [{1, 1}, {3, 4}, {6, 8}] = Enum.map(blocks, &{&1.first, &1.last})
       assert hd(blocks).html =~ "<h1>Title</h1>"

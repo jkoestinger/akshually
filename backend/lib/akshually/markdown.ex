@@ -38,7 +38,7 @@ defmodule Akshually.Markdown do
   defp without_image(node), do: node
 
   defp alt(nodes) do
-    case nodes |> Enum.map(&plain/1) |> Enum.join() |> String.trim() do
+    case nodes |> Enum.map_join(&plain/1) |> String.trim() do
       "" -> "image"
       alt -> alt
     end
