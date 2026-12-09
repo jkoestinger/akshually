@@ -59,11 +59,13 @@ pub enum LaunchError {
 }
 
 /// Why a backend isn't serving.
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum ReadyError {
     /// It stopped first, as when another app already serves the same state directory.
+    #[error("the backend stopped before it served ({0})")]
     Exited(ExitStatus),
     /// It didn't serve in time.
+    #[error("the backend didn't serve in time")]
     TimedOut,
 }
 

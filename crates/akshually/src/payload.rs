@@ -126,11 +126,13 @@ fn prune(root: &Path, keep: &str) {
 /// that is still shutting down after a Restart, which must not lose its files meanwhile. Looks at
 /// `/proc`, where this payload's Linux is.
 fn in_use(dir: &Path) -> bool {
+    // `/proc` has resolved paths, and `dir` may be behind a symlink.
+    let Ok(dir) = dir.canonicalize() else { return false };
     let Ok(processes) = fs::read_dir("/proc") else { return false };
     processes
         .flatten()
         .filter(|process| process.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
-        .any(|process| fs::read_link(process.path().join("exe")).is_ok_and(|exe| exe.starts_with(dir)))
+        .any(|process| fs::read_link(process.path().join("exe")).is_ok_and(|exe| exe.starts_with(&dir)))
 }
 
 fn is_stale(path: &Path) -> bool {

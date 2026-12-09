@@ -119,6 +119,27 @@ fn keeps_the_copy_of_another_version_while_a_process_runs_from_it() {
     assert_eq!(entries(root.path()), ["new-key"], "kept the copy once nothing ran from it");
 }
 
+// `in_use` reads /proc, and the embedded payload is only built for the Linux release.
+#[cfg(target_os = "linux")]
+#[test]
+fn keeps_a_copy_in_use_when_the_state_directory_is_behind_a_symlink() {
+    let real = tempfile::tempdir().unwrap();
+    let linked = tempfile::tempdir().unwrap();
+    let root = linked.path().join("backend");
+    std::os::unix::fs::symlink(real.path(), &root).unwrap();
+    let old = unpack(&payload("old"), "old-key", &root).unwrap();
+    let running = old.release().join("bin/running");
+    fs::copy("/bin/sleep", &running).unwrap();
+    let mut backend = Command::new(&running).arg("60").spawn().unwrap();
+
+    unpack(&payload("new"), "new-key", &root).unwrap();
+    let kept = entries(&root);
+    backend.kill().unwrap();
+    backend.wait().unwrap();
+
+    assert_eq!(kept, ["new-key", "old-key"], "removed a copy that is in use");
+}
+
 #[test]
 fn says_what_failed_when_the_payload_is_not_an_archive() {
     let root = tempfile::tempdir().unwrap();
