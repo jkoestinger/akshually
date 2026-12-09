@@ -359,9 +359,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
     %{changeset: changeset, threads: threads, view: view, visiting: visiting} = socket.assigns
 
     with true <- changeset.ok?,
-         visitable = ReadingAids.visitable(Reloading.placed(threads, view), changeset.result),
+         visitable =
+           ReadingAids.visitable(visitable_threads(socket, threads, view), changeset.result),
          %{} = thread <- ReadingAids.thread_to_visit(visitable, direction, from, visiting) do
-      id = "thread-" <> thread.id
+      id = ReadingAids.dom_id(thread)
 
       socket
       |> assign(:visiting, id)
@@ -370,6 +371,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
     else
       _nothing_to_visit -> socket
     end
+  end
+
+  # The Threads of the diff: the ones already on the Forge too, on a Pull Request.
+  defp visitable_threads(socket, threads, view) do
+    %{remote_threads: remote_threads, replies: replies, replying: replying, session: session} =
+      socket.assigns
+
+    remote(remote_threads, replies, replying, session) ++ Reloading.placed(threads, view)
   end
 
   defp listed?(changeset, path), do: Enum.any?(changeset.files, &(&1.path == path))

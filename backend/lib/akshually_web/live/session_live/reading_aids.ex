@@ -34,7 +34,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
   def thread_to_visit([], _direction, _from, _visiting), do: nil
 
   def thread_to_visit(threads, direction, from, visiting) do
-    at = if from, do: Enum.find_index(threads, &("thread-" <> &1.id == from))
+    at = if from, do: Enum.find_index(threads, &(dom_id(&1) == from))
     last = length(threads) - 1
 
     index =
@@ -62,8 +62,13 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
       &(&1.kind == :lines and not &1.outdated and is_nil(&1.resolved_by) and
           Map.has_key?(order, &1.path))
     )
-    |> Enum.sort_by(&{order[&1.path], &1.start_line, &1.number})
+    |> Enum.sort_by(&{order[&1.path], &1.start_line, Map.get(&1, :number, 0)})
   end
+
+  @doc "The id of the element a Thread is drawn in, which the browser scrolls to."
+  @spec dom_id(map()) :: String.t()
+  def dom_id(%Akshually.Forge.RemoteThread{id: id}), do: "remote-thread-" <> id
+  def dom_id(%{id: id}), do: "thread-" <> id
 
   attr :changeset, :any, required: true, doc: "the page's Changeset, an async result"
 
@@ -231,8 +236,9 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             return found ? found.id : null
           },
           unresolved() {
-            return [...document.querySelectorAll('#diffs article[id^="thread-"]')]
-              .filter((el) => !el.querySelector(":scope > details") && !el.querySelector("[data-outdated]"))
+            return [...document.querySelectorAll('#diffs article[id^="thread-"], #diffs article[id^="remote-thread-"]')]
+              .filter((el) => !el.querySelector(":scope > details") && !el.querySelector("[data-outdated]") &&
+                el.dataset.state !== "resolved" && el.dataset.state !== "outdated")
           },
           visit(direction) {
             this.pushEvent("visit_thread", {direction, from: this.firstInView()})

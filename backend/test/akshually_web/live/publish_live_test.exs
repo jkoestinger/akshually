@@ -58,6 +58,28 @@ defmodule AkshuallyWeb.PublishLiveTest do
   defp line(view, side, number),
     do: element(view, ~s(button[data-anchor="lib.rs:#{side}:#{number}"]))
 
+  describe "going from Thread to Thread" do
+    test "includes the Threads already on the Forge, with the human's own", %{view: view} do
+      render_hook(view, "visit_thread", %{"direction" => "next", "from" => nil})
+      assert_push_event(view, "visit_thread", %{id: "remote-thread-PRT_1"})
+
+      line(view, "new", 1) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      {:ok, ids} =
+        {:ok,
+         view
+         |> render()
+         |> LazyHTML.from_fragment()
+         |> LazyHTML.query("article[id^=thread-]")
+         |> LazyHTML.attribute("id")}
+
+      render_hook(view, "visit_thread", %{"direction" => "next", "from" => "remote-thread-PRT_1"})
+      assert_push_event(view, "visit_thread", %{id: id})
+      assert id in ids
+    end
+  end
+
   describe "Drafts" do
     test "are written on a line range, a file and the Review, and are shown as Drafts", %{
       view: view
