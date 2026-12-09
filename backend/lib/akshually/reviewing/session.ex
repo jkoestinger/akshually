@@ -4,7 +4,7 @@ defmodule Akshually.Reviewing.Session do
   Review of the local work on one branch of a repository.
 
   Its Turn is whose move it waits on, and changes only through `hand_over_round`,
-  `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve` and `abandon` set it.
+  `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve`, `abandon` and `publish` (a Pull Request's) set it.
   Every Session so far is the review of an agent that is its Author, so closing one is
   abandoning it; a co-Reviewer's Session will end as Closed instead. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before

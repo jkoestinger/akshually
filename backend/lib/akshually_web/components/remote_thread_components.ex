@@ -1,8 +1,9 @@
 defmodule AkshuallyWeb.RemoteThreadComponents do
   @moduledoc """
   What the Window shows of a Thread that is already on the Forge: who said what, with its
-  Resolved and Outdated states. It is read-only for now. The Forge's text is untrusted, so
-  Comments are rendered only through `Akshually.Markdown`, which drops raw HTML.
+  Resolved and Outdated states, with the human's reply Drafts in it and a Reply button while
+  the Session is open. The Forge's own Comments can't be changed, and are untrusted, so they
+  are rendered only through `Akshually.Markdown`, which drops raw HTML.
   """
 
   use Phoenix.Component
