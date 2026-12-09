@@ -3,8 +3,8 @@ defmodule Akshually.Reviewing.Review do
   A Review: the examination of one Changeset, usually ending in a Verdict.
 
   A Session holds a Review each (several once Stacks return, ADR 0004). Its Changeset is
-  not stored: it is computed from git when asked for. Only `give_verdict` sets the Verdict,
-  and only the Session's `approve` calls it.
+  not stored: it is computed from git when asked for. Only `give_verdict` and `publish` set
+  the Verdict: the Session's `approve` calls the first, its `publish` the second.
   """
 
   use Ash.Resource,
@@ -13,6 +13,8 @@ defmodule Akshually.Reviewing.Review do
     data_layer: AshSqlite.DataLayer
 
   alias Akshually.Reviewing.Session
+
+  @verdicts [:approve, :request_changes, :feedback]
 
   sqlite do
     table "reviews"
@@ -35,6 +37,17 @@ defmodule Akshually.Reviewing.Review do
       accept [:base_ref, :range, :untracked]
     end
 
+    update :publish do
+      description "A Pull Request's Review was Published: it has its Verdict and the Forge's page of it."
+      accept []
+      require_atomic? false
+      argument :verdict, :atom, allow_nil?: false, constraints: [one_of: @verdicts]
+      argument :url, :string, allow_nil?: false
+      validate attribute_equals(:verdict, nil), message: "this Review has its Verdict already"
+      change set_attribute(:verdict, arg(:verdict))
+      change set_attribute(:published_url, arg(:url))
+    end
+
     update :give_verdict do
       description "Gives the Verdict. On local work only an approval exists."
       accept []
@@ -50,7 +63,10 @@ defmodule Akshually.Reviewing.Review do
     uuid_v7_primary_key :id
 
     # Set by `give_verdict` and by nothing else.
-    attribute :verdict, :atom, constraints: [one_of: [:approve]], public?: true
+    attribute :verdict, :atom, constraints: [one_of: @verdicts], public?: true
+
+    # A Published Review's page on the Forge. Set by `publish`.
+    attribute :published_url, :string, public?: true
 
     # Which local work the Changeset is made of, as the agent's `review` call asked for it
     # (`--base`, a commit range, `--untracked` / `--no-untracked`). `nil` is the default, and

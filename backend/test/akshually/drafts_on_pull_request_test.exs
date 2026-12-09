@@ -42,6 +42,41 @@ defmodule Akshually.DraftsOnPullRequestTest do
     {:ok, session: session, thread: thread}
   end
 
+  describe "replying in a Thread already on the Forge" do
+    test "is a Draft in one Thread of the Session for all the replies in it", %{
+      session: session,
+      thread: remote
+    } do
+      assert {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      assert {:ok, again} = Reviewing.reply_in_forge_thread(session, remote, "And again.")
+
+      assert again.id == thread.id
+      assert thread.forge_id == "PRRT_1"
+      assert Enum.map(Reviewing.comments(thread), & &1.body) == ["Agreed.", "And again."]
+      assert [only] = Reviewing.threads(session)
+      assert only.id == thread.id
+    end
+
+    test "can be edited, and discarded with the Thread it was alone in", %{
+      session: session,
+      thread: remote
+    } do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      [comment] = Reviewing.comments(thread)
+
+      assert {:ok, edited} = Reviewing.edit_draft(comment, "Agreed, thanks.", nil)
+      assert edited.body == "Agreed, thanks."
+      assert :ok = Reviewing.discard_draft(edited)
+
+      assert Reviewing.threads(session) == []
+    end
+
+    test "can't be empty", %{session: session, thread: remote} do
+      assert {:error, _} = Reviewing.reply_in_forge_thread(session, remote, "  ")
+      assert Reviewing.threads(session) == []
+    end
+  end
+
   describe "writing Drafts" do
     test "on a line range, with the code it was written against", %{session: session} do
       anchor = %{kind: :lines, path: "lib.rs", side: :new, start: 2, end: 3}

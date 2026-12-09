@@ -16,6 +16,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Git
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
+  alias Akshually.Reviewing.CommentRules
   alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Reanchor
   alias Akshually.Reviewing.Review
@@ -375,6 +376,51 @@ defmodule Akshually.Reviewing do
       suggestion: suggestion
     })
     |> Ash.create()
+  end
+
+  @doc """
+  The human writes a reply Draft in `remote`, a Thread already on the Pull Request's Forge.
+  Every reply in it goes in one Thread of the Session, opened by the first and numbered like
+  the others; Publish sends them as replies in the Forge's Thread. Errors when the reply is
+  empty, the Session is not a Pull Request or has ended.
+  """
+  @spec reply_in_forge_thread(Session.t(), Forge.RemoteThread.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, Exception.t()}
+  def reply_in_forge_thread(%Session{id: id}, %Forge.RemoteThread{} = remote, body) do
+    existing =
+      Thread
+      |> Ash.Query.filter(session_id == ^id and forge_id == ^remote.id)
+      |> Ash.read_one!()
+
+    case existing do
+      nil ->
+        Thread
+        |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+          session_id: id,
+          remote: remote,
+          body: body
+        })
+        |> Ash.create()
+
+      %Thread{} = thread ->
+        reply_again(thread, body)
+    end
+  end
+
+  defp reply_again(thread, body) do
+    with :ok <- Drafts.check_open(thread.session_id),
+         :ok <- CommentRules.check(%{kind: :file}, body, nil),
+         {:ok, _comment} <-
+           Ash.create(
+             Comment,
+             %{thread_id: thread.id, session_id: thread.session_id, author: :human, body: body},
+             action: :write
+           ) do
+      {:ok, thread}
+    else
+      {:error, message} when is_binary(message) -> {:error, Ash.Error.to_ash_error(message)}
+      {:error, error} -> {:error, error}
+    end
   end
 
   @doc "Every Thread of `session`, by number, with its Comments."
