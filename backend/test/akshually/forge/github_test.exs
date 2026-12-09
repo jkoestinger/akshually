@@ -218,6 +218,15 @@ defmodule Akshually.Forge.GitHubTest do
       assert message =~ "leads off the API"
     end
 
+    test "says a file it can't download is an error, and doesn't raise", ctx do
+      Mock.route(ctx.server, "GET", "/repos/acme/web/contents/lib.rs", {404, [], %{}})
+      {:ok, changeset} = GitHub.changeset(ctx.host, ctx.pr)
+
+      assert {:error, message} = changeset.read.(:new, "lib.rs")
+
+      assert message =~ "lib.rs"
+    end
+
     test "reads each side's whole text when asked: the merge-base for old, the head for new",
          ctx do
       raw = fn text -> fn _request -> {200, [], text} end end
@@ -366,6 +375,59 @@ defmodule Akshually.Forge.GitHubTest do
 
       assert GitHub.threads(ctx.host, ctx.pr) ==
                {:error, {:not_found, "github.test/acme/web#482"}}
+    end
+
+    test "are asked for page after page, and a Thread's Comments page after page", ctx do
+      comment = fn body ->
+        %{"body" => body, "author" => %{"login" => "bob"}, "diffHunk" => "@@ -1 +1 @@\n x"}
+      end
+
+      more = fn has_next -> %{"hasNextPage" => has_next, "endCursor" => "c"} end
+
+      first_page =
+        thread_node(%{
+          "id" => "PRT_1",
+          "comments" => %{"pageInfo" => more.(true), "nodes" => [comment.("one")]}
+        })
+
+      second_page = thread_node(%{"id" => "PRT_2"})
+
+      Mock.route(ctx.server, "POST", "/graphql", fn %{body: body} ->
+        %{"query" => query, "variables" => variables} = Jason.decode!(body)
+
+        cond do
+          query =~ "PullRequestReviewThread" ->
+            {200, [],
+             %{
+               "data" => %{
+                 "node" => %{
+                   "comments" => %{"pageInfo" => more.(false), "nodes" => [comment.("two")]}
+                 }
+               }
+             }}
+
+          variables["after"] == nil ->
+            {200, [], threads_page([first_page], more.(true))}
+
+          true ->
+            {200, [], threads_page([second_page], more.(false))}
+        end
+      end)
+
+      assert {:ok, [first, second]} = GitHub.threads(ctx.host, ctx.pr)
+
+      assert {first.id, Enum.map(first.comments, & &1.body)} == {"PRT_1", ["one", "two"]}
+      assert second.id == "PRT_2"
+    end
+
+    defp threads_page(nodes, page_info) do
+      %{
+        "data" => %{
+          "repository" => %{
+            "pullRequest" => %{"reviewThreads" => %{"pageInfo" => page_info, "nodes" => nodes}}
+          }
+        }
+      }
     end
 
     test "that GraphQL refuses fail with its message", ctx do

@@ -13,6 +13,7 @@ defmodule Akshually.WindowState do
   use GenServer
 
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Turns
 
   @topic "attention"
 
@@ -52,7 +53,7 @@ defmodule Akshually.WindowState do
 
   @impl true
   def handle_continue(:load, state),
-    do: {:noreply, %{state | turns: turns(Reviewing.list_sessions!())}}
+    do: {:noreply, %{state | turns: Turns.snapshot(Reviewing.list_sessions!())}}
 
   @impl true
   def handle_call(:marked, _from, state), do: {:reply, state.marked, state}
@@ -76,27 +77,24 @@ defmodule Akshually.WindowState do
     sessions = Reviewing.list_sessions!()
     shown = state.displayed |> Map.values() |> MapSet.new()
     open = Enum.filter(sessions, &(Reviewing.outcome(&1) == nil))
+    flipped = sessions |> Turns.flipped_to_human(state.turns) |> MapSet.new(& &1.id)
 
     # Only a Session that is open and waits on the human can need attention; one that just
     # started waiting needs it unless it is shown.
     marked =
-      for session <- open, session.turn == :human, reduce: MapSet.new() do
-        marked ->
-          flipped = Map.get(state.turns, session.id) != :human
-
-          if session.id not in shown and (flipped or session.id in state.marked),
-            do: MapSet.put(marked, session.id),
-            else: marked
-      end
+      for session <- open,
+          session.turn == :human,
+          session.id not in shown,
+          session.id in flipped or session.id in state.marked,
+          into: MapSet.new(),
+          do: session.id
 
     if marked != state.marked, do: announce()
-    {:noreply, %{state | turns: turns(sessions), marked: marked}}
+    {:noreply, %{state | turns: Turns.snapshot(sessions), marked: marked}}
   end
 
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state),
     do: {:noreply, %{state | displayed: Map.delete(state.displayed, pid)}}
-
-  defp turns(sessions), do: Map.new(sessions, &{&1.id, &1.turn})
 
   defp announce, do: AkshuallyWeb.Endpoint.broadcast(@topic, "changed", %{})
 end

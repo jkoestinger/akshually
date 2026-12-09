@@ -34,13 +34,14 @@ defmodule Akshually.Changeset do
 
   # `repo`, `base` and `tree` say where each side of a file's text can be read from in a
   # repository. A Forge's Changeset has no repository: its `read` function gives the whole
-  # text of a file's side, fetching it from the Forge when asked.
+  # text of a file's side, fetching it from the Forge when asked, or `{:error, message}` when
+  # the Forge can't give it.
   @type t :: %__MODULE__{
           files: [FileDiff.t()],
           repo: Path.t() | nil,
           base: String.t() | nil,
           tree: String.t() | nil,
-          read: (:old | :new, String.t() -> String.t()) | nil
+          read: (:old | :new, String.t() -> String.t() | {:error, String.t()}) | nil
         }
   defstruct files: [], repo: nil, base: nil, tree: nil, read: nil
 
@@ -122,9 +123,12 @@ defmodule Akshually.Changeset do
         {:ok, file}
 
       file ->
-        old = path |> Highlight.lines(text(changeset, :old, path)) |> List.to_tuple()
-        new = path |> Highlight.lines(text(changeset, :new, path)) |> List.to_tuple()
-        {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+        with {:ok, old_text} <- text(changeset, :old, path),
+             {:ok, new_text} <- text(changeset, :new, path) do
+          old = path |> Highlight.lines(old_text) |> List.to_tuple()
+          new = path |> Highlight.lines(new_text) |> List.to_tuple()
+          {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+        end
     end
   end
 
@@ -144,23 +148,26 @@ defmodule Akshually.Changeset do
         {:error, "there is no #{path} in the Changeset"}
 
       file ->
-        text = text(changeset, if(file.status == :deleted, do: :old, else: :new), path)
-        added = for %{kind: :added, new: n} <- file.lines, into: MapSet.new(), do: n
-        tint? = file.status == :modified
-
-        blocks =
-          for block <- Markdown.blocks(text) do
-            changed? = tint? and Enum.any?(block.first..block.last//1, &MapSet.member?(added, &1))
-            Map.put(block, :changed?, changed?)
-          end
-
-        {:ok,
-         %{
-           blocks: blocks,
-           lines: String.split(text, "\n"),
-           removed: Enum.count(file.lines, &(&1.kind == :removed))
-         }}
+        side = if(file.status == :deleted, do: :old, else: :new)
+        with {:ok, text} <- text(changeset, side, path), do: {:ok, render(file, text)}
     end
+  end
+
+  defp render(file, text) do
+    added = for %{kind: :added, new: n} <- file.lines, into: MapSet.new(), do: n
+    tint? = file.status == :modified
+
+    blocks =
+      for block <- Markdown.blocks(text) do
+        changed? = tint? and Enum.any?(block.first..block.last//1, &MapSet.member?(added, &1))
+        Map.put(block, :changed?, changed?)
+      end
+
+    %{
+      blocks: blocks,
+      lines: String.split(text, "\n"),
+      removed: Enum.count(file.lines, &(&1.kind == :removed))
+    }
   end
 
   defp colour_line(%{kind: :removed, old: n} = line, old, _new), do: put_html(line, old, n)
@@ -175,7 +182,12 @@ defmodule Akshually.Changeset do
 
   # The whole text of `path` on a side: from the Forge for a Forge's Changeset, else from git
   # at the revision the side was made from.
-  defp text(%{read: read}, side, path) when is_function(read, 2), do: read.(side, path)
+  defp text(%{read: read}, side, path) when is_function(read, 2) do
+    case read.(side, path) do
+      {:error, message} -> {:error, message}
+      text -> {:ok, text}
+    end
+  end
 
   defp text(changeset, side, path),
     do: side(changeset, if(side == :old, do: changeset.base, else: changeset.tree), path)
@@ -183,8 +195,8 @@ defmodule Akshually.Changeset do
   # A file missing from a side (added, deleted) has no text there.
   defp side(%{repo: repo}, rev, path) do
     case Git.run(repo, ["show", "#{rev}:#{path}"]) do
-      {:ok, text} -> text
-      {:error, _missing} -> ""
+      {:ok, text} -> {:ok, text}
+      {:error, _missing} -> {:ok, ""}
     end
   end
 
@@ -365,16 +377,46 @@ defmodule Akshually.Changeset do
   def parse(diff) do
     files =
       diff
-      |> String.split(~r/^diff --git /m, trim: true)
+      |> String.split(~r/^diff --git /m)
+      # What comes before the first file is not one: a warning git printed, or nothing.
+      |> tl()
       |> Enum.map(&parse_file(String.split(&1, "\n")))
 
     %__MODULE__{files: files}
   end
 
-  defp parse_file(["a/" <> rest | lines]) do
-    # There are no renames, so both sides name the same path: the header is
-    # `a/<path> b/<path>`, and the path is half of what is left less the ` b/`.
-    path = binary_part(rest, 0, div(byte_size(rest) - 3, 2))
+  # There are no renames, so both sides name the same path: the header is `a/<path> b/<path>`,
+  # and the path is half of what is left less the ` b/`.
+  defp header_path("a/" <> rest), do: binary_part(rest, 0, div(byte_size(rest) - 3, 2))
+
+  # Git quotes a name that holds a quote, a tab, a newline or a backslash, C style:
+  # `"a/<path>" "b/<path>"`.
+  defp header_path("\"a/" <> rest) do
+    [quoted | _second_name] = :binary.split(rest, "\" \"b/")
+    unquote_c(quoted, <<>>)
+  end
+
+  defp unquote_c(<<"\\", digits::binary-size(3), rest::binary>>, acc)
+       when digits >= "000" and digits <= "377",
+       do: unquote_c(rest, acc <> <<String.to_integer(digits, 8)>>)
+
+  defp unquote_c(<<"\\", escaped, rest::binary>>, acc),
+    do: unquote_c(rest, acc <> <<escape_char(escaped)>>)
+
+  defp unquote_c(<<char, rest::binary>>, acc), do: unquote_c(rest, acc <> <<char>>)
+  defp unquote_c(<<>>, acc), do: acc
+
+  defp escape_char(?t), do: ?\t
+  defp escape_char(?n), do: ?\n
+  defp escape_char(?r), do: ?\r
+  defp escape_char(?a), do: 7
+  defp escape_char(?b), do: 8
+  defp escape_char(?f), do: 12
+  defp escape_char(?v), do: 11
+  defp escape_char(other), do: other
+
+  defp parse_file([header_line | lines]) do
+    path = header_path(header_line)
 
     {header, body} =
       Enum.split_while(lines, &(not String.starts_with?(&1, ["@@", "Binary files"])))

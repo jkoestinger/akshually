@@ -8,6 +8,8 @@ defmodule Akshually.Forge.GitLab do
 
   @behaviour Akshually.Forge
 
+  require Logger
+
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.Credentials
@@ -19,9 +21,6 @@ defmodule Akshually.Forge.GitLab do
 
   # GitLab's maximum page size.
   @page 100
-
-  # The most of a file read for its contents, as on GitHub.
-  @max_file 100 * 1024 * 1024
 
   @typep context :: %{host: Host.t(), api: String.t(), token: String.t()}
 
@@ -70,7 +69,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def pull_request(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
-         {:ok, mr} <- get_json(ctx, mr_url(ctx, pr, []), pr) do
+         {:ok, mr} <- get_json(ctx, pull_request_url(ctx, pr, []), pr) do
       pull_request_from(ctx, pr, mr)
     end
   end
@@ -82,7 +81,8 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- context(host),
-         {:ok, response} <- send_request(ctx, :get, mr_url(ctx, pr, []), conditional(etag)) do
+         {:ok, response} <-
+           send_request(ctx, :get, pull_request_url(ctx, pr, []), Http.conditional(etag)) do
       updated(ctx, pr, response)
     end
   end
@@ -95,9 +95,6 @@ defmodule Akshually.Forge.GitLab do
       {:ok, current, response.headers["etag"]}
     end
   end
-
-  defp conditional(nil), do: []
-  defp conditional(etag), do: [{"if-none-match", etag}]
 
   defp pull_request_from(ctx, pr, mr) do
     case mr["diff_refs"] do
@@ -117,7 +114,8 @@ defmodule Akshually.Forge.GitLab do
          }}
 
       _preparing ->
-        {:error, {:unexpected, ctx.host, "#{pr_name(pr)} has no diff yet; try again shortly"}}
+        {:error,
+         {:unexpected, ctx.host, "#{Http.pr_name(pr, "!")} has no diff yet; try again shortly"}}
     end
   end
 
@@ -134,7 +132,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def changeset(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
-         {:ok, listed} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
+         {:ok, listed} <- pages(ctx, pull_request_url(ctx, pr, ["diffs"]), pr) do
       files = listed |> Enum.map(&file_diff/1) |> Enum.sort_by(& &1.path)
       read = reader(ctx, pr, listed)
       {:ok, Changeset.mark_generated(%Changeset{files: files, base: pr.base_sha, read: read})}
@@ -150,7 +148,7 @@ defmodule Akshually.Forge.GitLab do
     fn side, path ->
       case paths[path][side] do
         nil -> ""
-        file -> read_file!(ctx, pr, file, revisions[side])
+        file -> read_file(ctx, pr, file, revisions[side])
       end
     end
   end
@@ -175,27 +173,15 @@ defmodule Akshually.Forge.GitLab do
   defp status(%{"deleted_file" => true}), do: :deleted
   defp status(_modified), do: :modified
 
-  defp read_file!(ctx, pr, path, sha) do
+  # The text of a file, or `{:error, message}` the reader of a Changeset passes on.
+  defp read_file(ctx, pr, path, sha) do
     url =
       project_url(ctx, pr, ["repository", "files", path, "raw"]) <>
         "?" <> URI.encode_query(ref: sha)
 
-    case send_request(ctx, :get, url, []) do
-      {:ok, %{status: status, body: body}}
-      when status in 200..299 and byte_size(body) <= @max_file ->
-        body
-
-      {:ok, %{status: status}} when status in 200..299 ->
-        raise "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"
-
-      {:ok, response} ->
-        raise Akshually.Forge.error_message(
-                failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})
-              )
-
-      {:error, reason} ->
-        raise Akshually.Forge.error_message(reason)
-    end
+    ctx
+    |> send_request(:get, url, [])
+    |> Http.file_text(path, &failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
   end
 
   @doc """
@@ -207,7 +193,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def threads(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
-         {:ok, discussions} <- pages(ctx, mr_url(ctx, pr, ["discussions"]), pr) do
+         {:ok, discussions} <- pages(ctx, pull_request_url(ctx, pr, ["discussions"]), pr) do
       {:ok, Enum.flat_map(discussions, &List.wrap(remote_thread(&1, pr.head_sha)))}
     end
   end
@@ -280,15 +266,13 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def viewer(%Host{} = host) do
     with {:ok, ctx} <- context(host),
-         {:ok, %{"username" => login}} <- get_json(ctx, ctx.api <> "/user", host_pr(host)) do
+         {:ok, %{"username" => login}} <- get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
       {:ok, login}
     else
       {:ok, _other} -> {:error, {:unexpected, host, "GitLab answered no username"}}
       {:error, _reason} = error -> error
     end
   end
-
-  defp host_pr(host), do: %PullRequest{host: host.host, repo: "user", number: 0}
 
   # --- Publish ---
 
@@ -306,7 +290,7 @@ defmodule Akshually.Forge.GitLab do
   def verdicts(%Host{} = host, %PullRequest{} = pr, own?) do
     with {:ok, ctx} <- context(host),
          {:ok, version} <- version(ctx, pr),
-         {:ok, approvals} <- get_json(ctx, mr_url(ctx, pr, ["approvals"]), pr) do
+         {:ok, approvals} <- get_json(ctx, pull_request_url(ctx, pr, ["approvals"]), pr) do
       approve =
         if approvals["user_can_approve"] == true or approvals["user_has_approved"] == true,
           do: [:approve],
@@ -342,7 +326,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def publish(%Host{} = host, %PullRequest{} = pr, %Review{} = review) do
     with {:ok, ctx} <- context(host),
-         {:ok, mr} <- get_json(ctx, mr_url(ctx, pr, []), pr),
+         {:ok, mr} <- get_json(ctx, pull_request_url(ctx, pr, []), pr),
          {:ok, refs} <- diff_refs(ctx, pr, mr),
          :ok <- not_moved(pr, refs),
          {:ok, version} <- version(ctx, pr),
@@ -353,7 +337,8 @@ defmodule Akshually.Forge.GitLab do
       sending = %{
         notes: notes,
         approve_at: if(approve?, do: refs["head_sha"]),
-        reviewer_state: reviewer_state(review.verdict, version)
+        reviewer_state: reviewer_state(review.verdict, version),
+        resolutions: resolutions(review)
       }
 
       with :ok <- send_review(ctx, pr, sending), do: {:ok, mr["web_url"]}
@@ -366,12 +351,13 @@ defmodule Akshually.Forge.GitLab do
         {:ok, refs}
 
       _preparing ->
-        {:error, {:unexpected, ctx.host, "#{pr_name(pr)} has no diff yet; try again shortly"}}
+        {:error,
+         {:unexpected, ctx.host, "#{Http.pr_name(pr, "!")} has no diff yet; try again shortly"}}
     end
   end
 
   defp not_moved(pr, %{"head_sha" => head}) do
-    if head == pr.head_sha, do: :ok, else: {:error, {:moved, pr_name(pr)}}
+    if head == pr.head_sha, do: :ok, else: {:error, {:moved, Http.pr_name(pr, "!")}}
   end
 
   defp takes_verdict(ctx, %{verdict: :request_changes}, version)
@@ -381,8 +367,10 @@ defmodule Akshually.Forge.GitLab do
   defp takes_verdict(_ctx, _review, _version), do: :ok
 
   defp none_left_in_browser(ctx, pr) do
-    with {:ok, left} <- get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr) do
-      if left == [], do: :ok, else: {:error, {:drafts_in_browser, pr_name(pr), length(left)}}
+    with {:ok, left} <- get_json(ctx, pull_request_url(ctx, pr, ["draft_notes"]), pr) do
+      if left == [],
+        do: :ok,
+        else: {:error, {:drafts_in_browser, Http.pr_name(pr, "!"), length(left)}}
     end
   end
 
@@ -392,18 +380,45 @@ defmodule Akshually.Forge.GitLab do
     summary = if review.body == "", do: [], else: [%{"note" => review.body}]
 
     with {:ok, threads} <- new_threads(ctx, pr, review.comments, refs, version) do
-      replies =
-        for reply <- review.replies,
-            do: %{"note" => reply.body, "in_reply_to_discussion_id" => reply.thread}
+      replies = for reply <- review.replies, do: reply_note(reply, review.resolve)
 
       {:ok, summary ++ threads ++ replies}
     end
   end
 
+  # A reply resolves its Thread as it is published, when the Thread is to be Resolved.
+  defp reply_note(reply, resolve) do
+    note = %{"note" => reply.body, "in_reply_to_discussion_id" => reply.thread}
+    if reply.thread in resolve, do: Map.put(note, "resolve_discussion", true), else: note
+  end
+
+  # The Resolved changes beyond what the replies do: `{thread, resolved?}`.
+  defp resolutions(review) do
+    replied = MapSet.new(review.replies, & &1.thread)
+
+    for(thread <- review.resolve, thread not in replied, do: {thread, true}) ++
+      for thread <- review.reopen, do: {thread, false}
+  end
+
+  # After the draft notes and before the approval, so a refusal leaves little to undo.
+  defp set_resolved(ctx, pr, resolutions, done) do
+    Enum.reduce_while(resolutions, {:ok, done}, fn {thread, resolved?}, {:ok, done} ->
+      url = pull_request_url(ctx, pr, ["discussions", thread])
+
+      case write(ctx, :put, url, %{"resolved" => resolved?}, pr) do
+        {:ok, _response} ->
+          {:cont, {:ok, %{done | resolved: done.resolved ++ [{thread, resolved?}]}}}
+
+        {:error, reason} ->
+          {:halt, {:error, reason, done}}
+      end
+    end)
+  end
+
   defp new_threads(_ctx, _pr, [], _refs, _version), do: {:ok, []}
 
   defp new_threads(ctx, pr, comments, refs, version) do
-    with {:ok, diffs} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
+    with {:ok, diffs} <- pages(ctx, pull_request_url(ctx, pr, ["diffs"]), pr) do
       comments
       |> Enum.reduce_while({:ok, []}, &add_thread(&1, &2, ctx, refs, diffs, version))
       |> case do
@@ -597,7 +612,7 @@ defmodule Akshually.Forge.GitLab do
   defp approve?(_ctx, _pr, %{verdict: verdict}) when verdict != :approve, do: {:ok, false}
 
   defp approve?(ctx, pr, _review) do
-    with {:ok, approvals} <- get_json(ctx, mr_url(ctx, pr, ["approvals"]), pr),
+    with {:ok, approvals} <- get_json(ctx, pull_request_url(ctx, pr, ["approvals"]), pr),
          do: {:ok, approvals["user_has_approved"] != true}
   end
 
@@ -612,9 +627,10 @@ defmodule Akshually.Forge.GitLab do
   # Creates the draft notes, approves, then bulk publishes the draft notes with the reviewer
   # state; a failure undoes what was sent.
   defp send_review(ctx, pr, sending) do
-    done = %{notes: [], approved: false}
+    done = %{notes: [], approved: false, resolved: []}
 
     with {:ok, done} <- create_notes(ctx, pr, sending.notes, done),
+         {:ok, done} <- set_resolved(ctx, pr, sending.resolutions, done),
          {:ok, done} <- approve(ctx, pr, sending.approve_at, done),
          :ok <- bulk_publish(ctx, pr, sending.reviewer_state, done) do
       :ok
@@ -626,7 +642,7 @@ defmodule Akshually.Forge.GitLab do
   end
 
   defp create_notes(ctx, pr, notes, done) do
-    url = mr_url(ctx, pr, ["draft_notes"])
+    url = pull_request_url(ctx, pr, ["draft_notes"])
 
     Enum.reduce_while(notes, {:ok, done}, fn note, {:ok, done} ->
       case post_json(ctx, url, note, pr) do
@@ -643,7 +659,7 @@ defmodule Akshually.Forge.GitLab do
   defp approve(_ctx, _pr, nil, done), do: {:ok, done}
 
   defp approve(ctx, pr, head, done) do
-    case write(ctx, :post, mr_url(ctx, pr, ["approve"]), %{"sha" => head}, pr) do
+    case write(ctx, :post, pull_request_url(ctx, pr, ["approve"]), %{"sha" => head}, pr) do
       {:ok, _response} -> {:ok, %{done | approved: true}}
       {:error, reason} -> {:error, reason, done}
     end
@@ -654,7 +670,7 @@ defmodule Akshually.Forge.GitLab do
   defp bulk_publish(ctx, pr, state, done) do
     body = if state, do: %{"reviewer_state" => state}, else: %{}
 
-    case write(ctx, :post, mr_url(ctx, pr, ["draft_notes", "bulk_publish"]), body, pr) do
+    case write(ctx, :post, pull_request_url(ctx, pr, ["draft_notes", "bulk_publish"]), body, pr) do
       {:ok, _response} ->
         :ok
 
@@ -663,29 +679,47 @@ defmodule Akshually.Forge.GitLab do
         # review that went out, and a retry would post it twice. Publish checked that no draft
         # notes were left before; none now means they went out. One GitLab can't say about is
         # taken to have failed, as before asking.
-        if may_have_gone_through?(reason) and none_left?(ctx, pr),
+        if Akshually.Forge.may_have_gone_through?(reason) and none_left?(ctx, pr),
           do: :ok,
           else: {:error, reason, done}
     end
   end
 
   defp none_left?(ctx, pr),
-    do: match?({:ok, []}, get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr))
-
-  # An answer that never came, or that makes no sense, or a server error.
-  defp may_have_gone_through?({:http, _host, _message}), do: true
-  defp may_have_gone_through?({:unexpected, _host, _message}), do: true
-  defp may_have_gone_through?({:api, _host, status, _message}), do: status >= 500
-  defp may_have_gone_through?(_reason), do: false
+    do: match?({:ok, []}, get_json(ctx, pull_request_url(ctx, pr, ["draft_notes"]), pr))
 
   # Best effort: the error that stopped Publish is the one to report.
   defp undo(ctx, pr, done) do
-    for id <- done.notes,
-        do: write(ctx, :delete, mr_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
+    for id <- done.notes do
+      ctx
+      |> write(:delete, pull_request_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
+      |> warn_unless_done("delete the draft note #{id}")
+    end
 
-    if done.approved, do: write(ctx, :post, mr_url(ctx, pr, ["unapprove"]), %{}, pr)
+    for {thread, resolved?} <- done.resolved do
+      ctx
+      |> write(
+        :put,
+        pull_request_url(ctx, pr, ["discussions", thread]),
+        %{"resolved" => not resolved?},
+        pr
+      )
+      |> warn_unless_done("take back the Resolved change of #{thread}")
+    end
+
+    if done.approved do
+      ctx
+      |> write(:post, pull_request_url(ctx, pr, ["unapprove"]), %{}, pr)
+      |> warn_unless_done("take back the approval")
+    end
+
     :ok
   end
+
+  defp warn_unless_done({:ok, _response}, _what), do: :ok
+
+  defp warn_unless_done({:error, reason}, what),
+    do: Logger.warning("can't #{what}: #{Akshually.Forge.error_message(reason)}")
 
   defp post_json(ctx, url, body, pr) do
     with {:ok, response} <- write(ctx, :post, url, body, pr),
@@ -705,9 +739,11 @@ defmodule Akshually.Forge.GitLab do
 
   @spec context(Host.t()) :: {:ok, context()} | {:error, Akshually.Forge.reason()}
   defp context(%Host{} = host) do
-    case Credentials.gitlab_token(host, Credentials.from_env()) do
+    sources = Credentials.from_env()
+
+    case Credentials.gitlab_token(host, sources) do
       {:ok, token} -> {:ok, %{host: host, api: api_base(host), token: token}}
-      {:error, :none} -> {:error, {:no_credentials, host, Credentials.from_env().config}}
+      {:error, :none} -> {:error, {:no_credentials, host, sources.config}}
     end
   end
 
@@ -721,13 +757,12 @@ defmodule Akshually.Forge.GitLab do
     ctx.api <> "/projects/" <> path
   end
 
-  defp mr_url(ctx, pr, rest),
+  defp pull_request_url(ctx, pr, rest),
     do: project_url(ctx, pr, ["merge_requests", to_string(pr.number)] ++ rest)
 
   defp encode(segment), do: URI.encode(segment, &URI.char_unreserved?/1)
 
-  defp pr_name(pr), do: "#{pr.host}/#{pr.repo}##{pr.number}"
-  defp not_found(pr), do: {:not_found, pr_name(pr)}
+  defp not_found(pr), do: {:not_found, Http.pr_name(pr, "!")}
 
   defp send_request(ctx, method, url, headers, json \\ nil) do
     # Every token goes as a Bearer token: glab may hold an OAuth token, which needs one, and
@@ -764,20 +799,11 @@ defmodule Akshually.Forge.GitLab do
     end
   end
 
-  defp decode(ctx, %{status: status, body: body}, _missing) when status in 200..299 do
-    case Jason.decode(body) do
-      {:ok, json} -> {:ok, json}
-      {:error, error} -> {:error, {:unexpected, ctx.host, Exception.message(error)}}
-    end
-  end
+  defp decode(ctx, response, missing),
+    do: Http.decode(ctx.host, response, missing, &error_message/1)
 
-  defp decode(ctx, response, missing), do: {:error, failure(ctx, response, missing)}
-
-  defp failure(ctx, %{status: 401}, _missing), do: {:unauthorized, ctx.host, 401}
-  defp failure(_ctx, %{status: 404}, missing), do: missing
-
-  defp failure(ctx, %{status: status, body: body}, _missing),
-    do: {:api, ctx.host, status, error_message(body)}
+  defp failure(ctx, response, missing),
+    do: Http.failure(ctx.host, response, missing, &error_message/1)
 
   # GitLab answers `message` or `error`, and a `message` may be an object of field errors.
   defp error_message(body) do

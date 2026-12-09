@@ -87,6 +87,22 @@ defmodule Akshually.Reviewing.Thread do
       change Changes.ReplyInForgeThread
     end
 
+    create :resolve_in_forge_thread do
+      description "The human marks a Thread already on the Forge Resolved or reopens it, with no reply: opens this Thread for what Publish does there."
+      accept []
+      argument :session_id, :uuid, allow_nil?: false
+      argument :remote, :map, allow_nil?: false
+      argument :resolution, :atom, allow_nil?: false, constraints: [one_of: [:resolve, :reopen]]
+      change Changes.ReplyInForgeThread
+    end
+
+    update :ask_forge_resolution do
+      description "What Publish does to this Forge Thread's Resolved state: nothing (`nil`) when the human wants what the Forge has."
+      require_atomic? false
+      argument :resolution, :atom, constraints: [one_of: [:resolve, :reopen]]
+      change set_attribute(:forge_resolution, arg(:resolution))
+    end
+
     create :start do
       description "The human opens a Thread at an Anchor with a first Comment, a Draft."
       accept []
@@ -147,6 +163,10 @@ defmodule Akshually.Reviewing.Thread do
     # only the human's reply Drafts, and the Forge's own Comments are shown from the Forge.
     attribute :forge_id, :string, public?: true
 
+    # On such a Thread: whether the human wants Publish to mark it Resolved or reopen it on
+    # the Forge (when the Forge's own state isn't that already). Cleared once Published.
+    attribute :forge_resolution, :atom, public?: true, constraints: [one_of: [:resolve, :reopen]]
+
     create_timestamp :inserted_at
   end
 
@@ -158,6 +178,13 @@ defmodule Akshually.Reviewing.Thread do
   calculations do
     calculate :open?, :boolean, expr(is_nil(session.ending)) do
       description "Whether its Session is still open: an ended one takes no more from either party."
+      public? true
+    end
+
+    calculate :co_review?,
+              :boolean,
+              expr(session.source == :pull_request or session.agent == :co_reviewer) do
+      description "Whether the agent co-reviews its Session (always on a Pull Request): only questions on the agent's Drafts go to it, and a reopened Thread is not told."
       public? true
     end
 

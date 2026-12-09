@@ -58,13 +58,17 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
   defp drafts(session) do
     Thread
     |> Ash.Query.filter(session_id == ^session.id)
-    |> Ash.Query.load([:comments, :on_pull_request?])
+    |> Ash.Query.load([:comments, :co_review?])
     |> Ash.read!()
     |> Enum.flat_map(&Drafts.to_carry/1)
   end
 
   defp reopened(session) do
-    Thread |> Ash.Query.filter(session_id == ^session.id and reopened) |> Ash.read!()
+    Thread
+    |> Ash.Query.filter(session_id == ^session.id and reopened)
+    |> Ash.Query.load(:co_review?)
+    |> Ash.read!()
+    |> Enum.filter(&Drafts.reopening_to_carry?/1)
   end
 
   defp each(records, update) do

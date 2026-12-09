@@ -106,9 +106,16 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event(
         "select_line",
         %{"side" => "old"},
-        %{assigns: %{view: :since_last_round}} = socket
-      ),
+        %{assigns: %{view: view}} = socket
+      )
+      when view in [:since_last_round, :whole_branch],
       do: {:noreply, socket}
+
+  # The whole branch is for reading: it has code the Threads' Changeset hasn't.
+  def handle_event("select_line", _params, %{assigns: %{view: :whole_branch}} = socket) do
+    {:noreply,
+     put_flash(socket, :info, "Show the changes since the Session base to comment on a line")}
+  end
 
   def handle_event("select_line", params, socket) do
     %{"path" => path, "side" => side, "line" => line} = params
@@ -202,6 +209,23 @@ defmodule AkshuallyWeb.SessionLive.Show do
     with %Akshually.Forge.RemoteThread{} <- remote,
          {:ok, _thread} <- Reviewing.reply_in_forge_thread(session, remote, body) do
       {:noreply, socket |> assign(:replying, nil) |> load(session)}
+    else
+      {:error, error} ->
+        {:noreply, put_flash(socket, :error, message(error))}
+
+      _gone ->
+        {:noreply, put_flash(socket, :error, "that Thread is no longer on the Pull Request")}
+    end
+  end
+
+  # What the human wants of a Thread already on the Forge, which Publish does there.
+  def handle_event("ask_resolution", %{"id" => id, "resolved" => resolved}, socket) do
+    %{session: session, remote_threads: remote_threads} = socket.assigns
+    remote = remote_threads.ok? && Enum.find(remote_threads.result, &(&1.id == id))
+
+    with %Akshually.Forge.RemoteThread{} <- remote,
+         {:ok, _thread} <- Reviewing.set_forge_resolution(session, remote, resolved == "true") do
+      {:noreply, load(socket, session)}
     else
       {:error, error} ->
         {:noreply, put_flash(socket, :error, message(error))}
@@ -390,12 +414,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
        |> Reloading.changed(by)
        |> reload_remote_threads()}
 
+  def handle_info(%Phoenix.Socket.Broadcast{event: "pull_request", payload: status}, socket),
+    do: {:noreply, Reloading.forge_watched(socket, status)}
+
   def handle_info({PublishDialog, :closed}, socket),
     do: {:noreply, assign(socket, :publishing, false)}
 
   def handle_info(:tick_disk, socket), do: {:noreply, Reloading.tick(socket)}
   def handle_info(:check_disk, socket), do: {:noreply, Reloading.check(socket)}
-  def handle_info(:tick_forge, socket), do: {:noreply, Reloading.tick_forge(socket)}
   def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
@@ -432,7 +458,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
         thread
         | drafts: drafts,
           replying?: thread.id == replying,
-          repliable?: reviewable?(session)
+          repliable?: reviewable?(session),
+          resolution: Enum.find_value(replies, &(&1.forge_id == thread.id && &1.forge_resolution))
       }
     end
   end
@@ -546,6 +573,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         offered={@offered}
         view={@view}
         since_available={@since_available}
+        base_available={@base_available}
         source={@session.source}
         pull_request_state={@pull_request_state}
       />

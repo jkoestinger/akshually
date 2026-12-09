@@ -51,6 +51,78 @@ defmodule Akshually.Forge.Http do
     end
   end
 
+  @doc """
+  The JSON of a 2xx `response`, else the Forge reason it stands for (see `failure/4`).
+  `message` reads the text of an error body, which each Forge words its own way.
+  """
+  @spec decode(Host.t(), response(), Akshually.Forge.reason(), (binary() -> String.t())) ::
+          {:ok, term()} | {:error, Akshually.Forge.reason()}
+  def decode(%Host{} = host, %{status: status, body: body}, _missing, _message)
+      when status in 200..299 do
+    case Jason.decode(body) do
+      {:ok, json} -> {:ok, json}
+      {:error, error} -> {:error, {:unexpected, host, Exception.message(error)}}
+    end
+  end
+
+  def decode(%Host{} = host, response, missing, message),
+    do: {:error, failure(host, response, missing, message)}
+
+  @doc """
+  The Forge reason of a non-2xx `response`: Unauthorized for a 401, `missing` for a 404, else
+  what the Forge said.
+  """
+  @spec failure(Host.t(), response(), Akshually.Forge.reason(), (binary() -> String.t())) ::
+          Akshually.Forge.reason()
+  def failure(%Host{} = host, %{status: 401}, _missing, _message), do: {:unauthorized, host, 401}
+  def failure(%Host{}, %{status: 404}, missing, _message), do: missing
+
+  def failure(%Host{} = host, %{status: status, body: body}, _missing, message),
+    do: {:api, host, status, message.(body)}
+
+  @doc """
+  A Pull Request as the Forge's errors name it: `github.com/acme/web#482`, or with a `mark`
+  of `!`, GitLab's `gitlab.com/acme/web!97`.
+  """
+  @spec pr_name(Akshually.Forge.PullRequest.t(), String.t()) :: String.t()
+  def pr_name(pr, mark), do: "#{pr.host}/#{pr.repo}#{mark}#{pr.number}"
+
+  @doc "The headers of a conditional request: it is answered 304 while `etag` is still current."
+  @spec conditional(String.t() | nil) :: [{String.t(), String.t()}]
+  def conditional(nil), do: []
+  def conditional(etag), do: [{"if-none-match", etag}]
+
+  @doc "The stand-in Pull Request a call about no Pull Request (who the viewer is) is asked with."
+  @spec host_pr(Host.t()) :: Akshually.Forge.PullRequest.t()
+  def host_pr(%Host{} = host),
+    do: %Akshually.Forge.PullRequest{host: host.host, repo: "user", number: 0}
+
+  # The most bytes of a file read for its contents.
+  @max_file 100 * 1024 * 1024
+
+  @doc """
+  The text of a file download's `result`, or `{:error, message}` when the Forge refused it,
+  couldn't be reached or has a file over the limit. `refused` is the reason an answer that is
+  not 2xx stands for, given the response.
+  """
+  @spec file_text(
+          {:ok, response()} | {:error, Akshually.Forge.reason()},
+          String.t(),
+          (response() -> Akshually.Forge.reason())
+        ) :: String.t() | {:error, String.t()}
+  def file_text({:ok, %{status: status, body: body}}, _path, _refused)
+      when status in 200..299 and byte_size(body) <= @max_file,
+      do: body
+
+  def file_text({:ok, %{status: status}}, path, _refused) when status in 200..299,
+    do: {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
+
+  def file_text({:ok, response}, _path, refused),
+    do: {:error, Akshually.Forge.error_message(refused.(response))}
+
+  def file_text({:error, reason}, _path, _refused),
+    do: {:error, Akshually.Forge.error_message(reason)}
+
   defp charlists(headers),
     do:
       Enum.map(headers, fn {name, value} ->

@@ -28,7 +28,8 @@ defmodule Akshually.Forge.RemoteThread do
           comments: [Comment.t()],
           drafts: [Akshually.Reviewing.Comment.t()],
           replying?: boolean(),
-          repliable?: boolean()
+          repliable?: boolean(),
+          resolution: :resolve | :reopen | nil
         }
 
   defstruct [
@@ -46,6 +47,8 @@ defmodule Akshually.Forge.RemoteThread do
     # of the Session), whether a reply is being written, and whether it takes replies.
     drafts: [],
     replying?: false,
-    repliable?: false
+    repliable?: false,
+    # What the human asked Publish to do to its Resolved state on the Forge, if anything.
+    resolution: nil
   ]
 end

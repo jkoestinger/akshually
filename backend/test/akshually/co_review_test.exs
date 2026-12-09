@@ -85,6 +85,80 @@ defmodule Akshually.CoReviewTest do
       assert Exception.message(error) =~ "nope.rs isn't changed"
     end
 
+    test "is refused on lines outside the hunks of the Pull Request's diff, saying to take the file" do
+      text = Enum.map_join(1..20, &"line #{&1}\n")
+
+      patch =
+        "@@ -3,3 +3,3 @@\n line 3\n-old\n+line 4\n line 5\n@@ -14,2 +14,2 @@\n line 14\n+line 15\n"
+
+      Fake.put(
+        repo: "acme/web",
+        number: 9,
+        author: "maria",
+        changeset: %Changeset{
+          files: [
+            %FileDiff{path: "login.rs", status: :modified, lines: Changeset.parse_patch(patch)}
+          ],
+          read: fn _side, _path -> text end
+        }
+      )
+
+      url = "https://github.com/acme/web/pull/9"
+
+      anchor = fn first, last ->
+        %{kind: :lines, path: "login.rs", side: :new, start: first, end: last}
+      end
+
+      assert {:error, outside} = Reviewing.agent_draft(url, anchor.(1, 1), "Hm.")
+      assert {:error, across} = Reviewing.agent_draft(url, anchor.(5, 14), "Hm.")
+      assert {:ok, _inside} = Reviewing.agent_draft(url, anchor.(3, 5), "Fine.")
+      assert {:ok, _second} = Reviewing.agent_draft(url, anchor.(14, 15), "Fine.")
+
+      assert Exception.message(outside) =~ "aren't within one hunk"
+      assert Exception.message(outside) =~ "comment on the whole file instead"
+      assert Exception.message(across) =~ "aren't within one hunk"
+    end
+
+    test "takes a line in a one-line hunk, whose header has no counts" do
+      Fake.put(
+        repo: "acme/web",
+        number: 10,
+        author: "maria",
+        changeset: %Changeset{
+          files: [
+            %FileDiff{
+              path: "login.rs",
+              status: :modified,
+              lines: Changeset.parse_patch("@@ -2 +2 @@\n-two\n+three\n")
+            }
+          ],
+          read: fn _side, _path -> "one\nthree\n" end
+        }
+      )
+
+      anchor = %{kind: :lines, path: "login.rs", side: :new, start: 2, end: 2}
+
+      assert {:ok, _thread} =
+               Reviewing.agent_draft("https://github.com/acme/web/pull/10", anchor, "Fine.")
+    end
+
+    test "is refused with the Forge's message when the file can't be downloaded" do
+      Fake.put(
+        repo: "acme/web",
+        number: 8,
+        author: "maria",
+        changeset: %Changeset{
+          files: [%FileDiff{path: "login.rs", status: :modified}],
+          read: fn _side, _path -> {:error, "acme/web: login.rs doesn't exist"} end
+        }
+      )
+
+      assert {:error, error} =
+               Reviewing.agent_draft("https://github.com/acme/web/pull/8", lines(1, 1), "Hm.")
+
+      assert Exception.message(error) =~ "login.rs doesn't exist"
+    end
+
     test "does not take the Turn from a human who has the Pull Request open already" do
       {:ok, mine} = Reviewing.open_pull_request(@url)
 
@@ -218,6 +292,17 @@ defmodule Akshually.CoReviewTest do
   end
 
   describe "the human's say over the agent's Drafts" do
+    test "discarding a Draft that has a question on it takes the Thread and the question" do
+      {:ok, questioned} = Reviewing.agent_draft(@url, lines(2, 2), "Validate the state.")
+      {:ok, _question} = Reviewing.reply_in_thread(questioned, "Which state?")
+      {:ok, kept} = Reviewing.agent_draft(@url, %{kind: :review}, "Small and clear.")
+
+      assert :ok = Reviewing.discard_draft(comment_of(questioned))
+
+      assert Reviewing.threads(session!()) |> Enum.map(& &1.id) == [kept.id]
+      assert Reviewing.to_hand_over(Reviewing.threads(session!())) == 0
+    end
+
     test "a kept Draft becomes the human's own, and only kept ones are Published" do
       {:ok, kept} = Reviewing.agent_draft(@url, lines(2, 2), "Name the provider.")
       {:ok, edited} = Reviewing.agent_draft(@url, %{kind: :file, path: "README.md"}, "Docs?")

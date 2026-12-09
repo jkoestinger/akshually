@@ -104,14 +104,36 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
           <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_reply">Cancel</button>
         </div>
       </form>
-      <div :if={@thread.repliable? and not @thread.replying?} class="mt-1">
+      <div :if={@thread.repliable? and not @thread.replying?} class="mt-1 flex items-center gap-2">
         <button class="btn btn-ghost btn-xs" phx-click="reply_in_forge" phx-value-id={@thread.id}>
           Reply
         </button>
+        <%!-- Resolved or reopened on the Forge by Publish, not now. --%>
+        <button
+          class="btn btn-ghost btn-xs"
+          phx-click="ask_resolution"
+          phx-value-id={@thread.id}
+          phx-value-resolved={to_string(wants_resolved?(@thread))}
+        >
+          {resolution_label(@thread)}
+        </button>
+        <span :if={@thread.resolution} data-pending-resolution class="badge badge-outline badge-sm">
+          {if @thread.resolution == :resolve, do: "Resolve", else: "Reopen"} on Publish
+        </span>
       </div>
     </article>
     """
   end
+
+  # The button asks for the other of what the Thread will be after Publish.
+  defp wants_resolved?(%{resolution: nil, resolved_by: resolved_by}), do: resolved_by == nil
+  defp wants_resolved?(%{resolution: :resolve}), do: false
+  defp wants_resolved?(%{resolution: :reopen}), do: true
+
+  defp resolution_label(%{resolution: :resolve}), do: "Keep open"
+  defp resolution_label(%{resolution: :reopen}), do: "Keep resolved"
+  defp resolution_label(%{resolved_by: nil}), do: "Resolve"
+  defp resolution_label(_resolved), do: "Reopen"
 
   defp state(%{outdated: true}), do: "outdated"
   defp state(%{resolved_by: resolved_by}) when is_binary(resolved_by), do: "resolved"

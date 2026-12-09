@@ -83,6 +83,27 @@ defmodule Akshually.PullRequestPushTest do
       assert %{outdated: true} = threads[gone.number]
     end
 
+    test "leaves the Session and its Threads as they were when a file can't be downloaded",
+         %{place: place, session: session} do
+      thread = thread_on(session, 1, 2, "fn b() {}\n")
+
+      Fake.push(place,
+        head_sha: "head2",
+        changeset: %Changeset{
+          files: [%FileDiff{path: "lib.rs", lines: []}],
+          read: fn _side, _path -> {:error, "github.com: lib.rs can't be downloaded"} end
+        }
+      )
+
+      assert {:error, message} = Reviewing.reload_pull_request(session, :human)
+
+      assert message =~ "can't be downloaded"
+      assert [%{head_sha: "head1"}] = Reviewing.reviews(session)
+      assert [%{outdated: false}] = Reviewing.threads(session)
+      assert [%{id: id}] = Reviewing.threads(session)
+      assert id == thread.id
+    end
+
     test "leaves the Session as it was when the Forge can't be reached",
          %{place: place, session: session} do
       Fake.fail(place, {:http, %Akshually.Forge.Host{host: "github.com"}, "closed"})

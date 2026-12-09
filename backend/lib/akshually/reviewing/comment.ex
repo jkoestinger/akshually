@@ -72,6 +72,10 @@ defmodule Akshually.Reviewing.Comment do
       accept [:published_at]
     end
 
+    destroy :remove do
+      description "Takes a Comment away with the Thread it was in. Only discarding the Draft that opened the Thread calls it."
+    end
+
     destroy :discard do
       description "The human discards their own Draft; the one that opened a Thread takes it along."
       require_atomic? false

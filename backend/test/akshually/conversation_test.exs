@@ -98,6 +98,7 @@ defmodule Akshually.ConversationTest do
 
     test "is refused once the Session ended", %{repo: repo, session: session} do
       sent_thread(session)
+      {:ok, _} = Reviewing.take_turn_back(session)
       {:ok, _} = Reviewing.approve(Reviewing.get_session!(session.id))
 
       assert {:error, :ended} = Reviewing.agent_reply(repo, "T1", "Late")
@@ -197,6 +198,7 @@ defmodule Akshually.ConversationTest do
     test "can do none of it once the Session ended", %{session: session} do
       {thread, _round} = sent_thread(session)
       {:ok, _} = Reviewing.resolve_thread(thread)
+      {:ok, _} = Reviewing.take_turn_back(session)
       {:ok, _} = Reviewing.approve(Reviewing.get_session!(session.id))
 
       assert {:error, _} = Reviewing.reply_in_thread(thread, "x")
@@ -265,6 +267,7 @@ defmodule Akshually.ConversationTest do
 
     test "is refused once the Session ended", %{session: session} do
       sent_thread(session)
+      {:ok, _} = Reviewing.take_turn_back(session)
       {:ok, _} = Reviewing.approve(Reviewing.get_session!(session.id))
 
       assert {:error, _} = Reviewing.take_turn_back(session)

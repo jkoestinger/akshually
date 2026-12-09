@@ -210,6 +210,17 @@ defmodule Akshually.Forge do
     end
   end
 
+  @doc """
+  Whether the request that failed with `reason` may still have done its work, as the Rust
+  adapters decided: its answer was lost (no connection, a server error, an answer that makes
+  no sense), rather than refused.
+  """
+  @spec may_have_gone_through?(reason()) :: boolean()
+  def may_have_gone_through?({:http, _host, _message}), do: true
+  def may_have_gone_through?({:unexpected, _host, _message}), do: true
+  def may_have_gone_through?({:api, _host, status, _message}), do: status >= 500
+  def may_have_gone_through?(_reason), do: false
+
   @doc "A Forge failure, worded for the person who reads it, with what to check."
   @spec error_message(reason()) :: String.t()
   def error_message({:no_credentials, %Host{} = host, config}), do: no_credentials(host, config)

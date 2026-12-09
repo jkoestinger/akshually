@@ -69,14 +69,22 @@ defmodule Akshually.SocketPullRequestTest do
     previous = Application.fetch_env!(:akshually, :config_file)
     Application.put_env(:akshually, :config_file, config)
     on_exit(fn -> Application.put_env(:akshually, :config_file, previous) end)
-    Fake.put(host: "gitlab.example.com", repo: "platform/infra", number: 97, title: "Rotate")
+    url = "https://gitlab.example.com/platform/infra/-/merge_requests/97"
 
-    review_pr(dir, "https://gitlab.example.com/platform/infra/-/merge_requests/97")
+    Fake.put(
+      host: "gitlab.example.com",
+      repo: "platform/infra",
+      number: 97,
+      title: "Rotate",
+      url: url
+    )
+
+    review_pr(dir, url)
 
     session =
       Poll.until("the call to open a Session", fn -> List.first(Reviewing.list_sessions!()) end)
 
-    assert Reviewing.name(session) == "platform/infra #97"
+    assert Reviewing.name(session) == "platform/infra !97"
 
     # A URL on a GitLab that isn't configured says so in the CLI's own words.
     sock = review_pr(dir, "https://gitlab.other.example/a/b/-/merge_requests/1")

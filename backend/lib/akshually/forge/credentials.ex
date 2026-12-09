@@ -14,6 +14,9 @@ defmodule Akshually.Forge.Credentials do
 
   @gitlab_token_variables ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"]
 
+  # How long `gh` or `glab` may take to give a token, in milliseconds.
+  @cli_timeout 10_000
+
   @type sources :: %{
           gh: Path.t(),
           glab: Path.t(),
@@ -40,7 +43,9 @@ defmodule Akshually.Forge.Credentials do
     env_host = bare_host(sources.env["GITLAB_HOST"] || "gitlab.com")
 
     found =
-      cli_token(sources.glab, ["config", "get", "token", "--host", host.host], env: clean) ||
+      cli_token(sources.glab, ["config", "get", "token", "--host", host.host], sources,
+        env: clean
+      ) ||
         if(String.downcase(env_host) == String.downcase(host.host),
           do: non_empty(sources.env["GITLAB_TOKEN"])
         ) ||
@@ -67,15 +72,25 @@ defmodule Akshually.Forge.Credentials do
         else: ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]
 
     found =
-      cli_token(sources.gh, ["auth", "token", "--hostname", host.host]) ||
+      cli_token(sources.gh, ["auth", "token", "--hostname", host.host], sources) ||
         Enum.find_value(variables, &non_empty(sources.env[&1])) ||
         non_empty(host.token)
 
     if found, do: {:ok, found}, else: {:error, :none}
   end
 
-  # What the program prints, if it succeeds with some output. A missing program is no token.
-  defp cli_token(program, args, options \\ []) do
+  # What the program prints, if it succeeds with some output. A missing program is no token,
+  # and neither is one that doesn't answer in time (`gh` waiting on a keyring prompt).
+  defp cli_token(program, args, sources, options \\ []) do
+    task = Task.async(fn -> run_cli(program, args, options) end)
+
+    case Task.yield(task, Map.get(sources, :timeout, @cli_timeout)) || Task.shutdown(task) do
+      {:ok, token} -> token
+      _no_answer -> nil
+    end
+  end
+
+  defp run_cli(program, args, options) do
     case System.cmd(program, args, options) do
       {output, 0} -> non_empty(output)
       {_output, _failed} -> nil

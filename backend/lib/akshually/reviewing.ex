@@ -18,6 +18,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.CommentRules
   alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.Publish
   alias Akshually.Reviewing.Publishing
   alias Akshually.Reviewing.Reanchor
   alias Akshually.Reviewing.Review
@@ -27,8 +28,10 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.ThreadRules
   alias Akshually.Reviewing.ViewedFile
+  alias Akshually.Reviewing.Wire
 
   require Ash.Query
+  require Logger
 
   resources do
     resource Session do
@@ -107,20 +110,32 @@ defmodule Akshually.Reviewing do
          {:ok, branch} <- Git.branch(repo),
          :ok <- Changeset.validate(repo, Keyword.take(opts, [:base, :range])),
          {:ok, _settings} <- settings() do
-      case current_session(repo, branch) do
-        {:ok, nil} ->
-          open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
-
-        {:ok, %Session{ending: nil} = session} ->
-          attach(session, options, opts[:claim])
-
-        {:ok, session} ->
-          {:ok, session}
-
-        {:error, error} ->
-          {:error, error}
-      end
+      with_branch_lock(repo, branch, fn ->
+        find_or_open_local(repo, branch, options, opts[:claim])
+      end)
     end
+  end
+
+  defp find_or_open_local(repo, branch, options, claim) do
+    case current_session(repo, branch) do
+      {:ok, nil} ->
+        open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
+
+      {:ok, %Session{ending: nil} = session} ->
+        attach(session, options, claim)
+
+      {:ok, session} ->
+        {:ok, session}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  # One find-or-open at a time per branch: two at once would both find no Session and open two.
+  defp with_branch_lock(repo, branch, fun) do
+    lock = {{__MODULE__, :branch, repo, branch}, self()}
+    :global.trans(lock, fun, [node()], :infinity)
   end
 
   defp attach(session, options, nil), do: request_again(session, options)
@@ -158,8 +173,12 @@ defmodule Akshually.Reviewing do
   work as it changes. It is made of what the agent's latest `review` call asked for, and
   of untracked files as the human's `untracked` setting says when the call didn't. Blocks
   on `git`.
+
+  `view` says which changes: `:full` (the default) is all of what the review is about, which
+  after the agent's `start` is what changed since it; `:whole_branch` is the whole branch
+  whatever `start` was; `:since_last_round` is what changed since the last Round handed over.
   """
-  @spec changeset(Session.t(), :full | :since_last_round) ::
+  @spec changeset(Session.t(), :full | :since_last_round | :whole_branch) ::
           {:ok, Changeset.t()} | {:error, String.t()}
   def changeset(session, view \\ :full)
 
@@ -264,7 +283,11 @@ defmodule Akshually.Reviewing do
     with {:ok, host, pinned} <- forge_pull_request(session),
          {:ok, now} <- Forge.pull_request(host, pinned),
          :ok <- repin(session, now) do
-      reanchor(session, by)
+      with {:error, _reason} = error <- reanchor(session, by) do
+        # The Threads couldn't follow: the Session is left as it was, pinned where it was.
+        :ok = repin(session, pinned)
+        error
+      end
     else
       {:error, reason} -> {:error, forge_message(reason)}
     end
@@ -300,9 +323,16 @@ defmodule Akshually.Reviewing do
     :ok
   end
 
-  @doc "How `session` is named: its branch for local work, `acme/web #482` for a Pull Request."
+  @doc """
+  How `session` is named: its branch for local work, for a Pull Request as its Forge names it,
+  `acme/web #482` on GitHub and `platform/infra !97` on GitLab.
+  """
   @spec name(Session.t()) :: String.t()
-  def name(%Session{source: :pull_request, repo: repo, number: number}), do: "#{repo} ##{number}"
+  def name(%Session{source: :pull_request, repo: repo, number: number, url: url}) do
+    mark = if String.contains?(url || "", "/-/merge_requests/"), do: "!", else: "#"
+    "#{repo} #{mark}#{number}"
+  end
+
   def name(%Session{branch: branch}), do: branch
 
   @doc """
@@ -322,8 +352,11 @@ defmodule Akshually.Reviewing do
 
   def remote_threads(%Session{}), do: {:ok, []}
 
-  # The Pull Request as the Session's Review pinned it.
-  defp forge_pull_request(session) do
+  # Public for `Reviewing.Publish`, which `Reviewing` delegates to; not part of the interface.
+  @doc false
+  @spec forge_pull_request(Session.t()) ::
+          {:ok, Forge.Host.t(), PullRequest.t()} | {:error, term()}
+  def forge_pull_request(session) do
     [review | _] = reviews(session)
 
     with {:ok, host} <- Forge.host(session.forge_host) do
@@ -341,8 +374,11 @@ defmodule Akshually.Reviewing do
     end
   end
 
-  defp forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
-  defp forge_message(error), do: message(error)
+  # Public for `Reviewing.Publish`; not part of the interface.
+  @doc false
+  @spec forge_message(term()) :: String.t()
+  def forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
+  def forge_message(error), do: message(error)
 
   # What the Changeset shows the changes since: the Changeset the last Round was handed over
   # with in that view, else the Session base, if there is one.
@@ -354,6 +390,19 @@ defmodule Akshually.Reviewing do
   end
 
   defp since(:full, _session, base), do: base && base.tree
+
+  # The whole branch, whatever the agent's `start` snapshotted.
+  defp since(:whole_branch, _session, _base), do: nil
+
+  @doc """
+  Whether the agent's `start` left a Session base for the branch of `session`, so there is a
+  whole branch to see besides what changed since `start`.
+  """
+  @spec session_base?(Session.t()) :: boolean()
+  def session_base?(%Session{source: :local, repo: repo, branch: branch}),
+    do: match?({:ok, %{}}, get_session_base(repo, branch))
+
+  def session_base?(%Session{}), do: false
 
   @doc """
   The tree of the Changeset the human had in front of them when they handed over the latest
@@ -382,48 +431,70 @@ defmodule Akshually.Reviewing do
   """
   @spec reanchor(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
   def reanchor(%Session{} = session, by) do
-    with {:ok, changeset} <- changeset(session) do
-      for thread <- threads(session), do: follow(thread, changeset)
+    with {:ok, changeset} <- changeset(session),
+         {:ok, moves} <- locate_all(threads(session), changeset) do
+      Enum.each(moves, &move/1)
 
       AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: by})
       :ok
     end
   end
 
+  # Where each Thread goes. A file the Forge can't give is no reason to Outdate anything: the
+  # Threads stay as they were, and the error says why.
+  defp locate_all(threads, changeset) do
+    Enum.reduce_while(threads, {:ok, []}, fn thread, {:ok, moves} ->
+      case follow(thread, changeset) do
+        {:error, message} -> {:halt, {:error, message}}
+        nil -> {:cont, {:ok, moves}}
+        move -> {:cont, {:ok, [move | moves]}}
+      end
+    end)
+  end
+
   # The replies in a Thread of the Forge go where the Forge's Thread is, which is not ours to move.
-  defp follow(%Thread{forge_id: id}, _changeset) when is_binary(id), do: :ok
+  defp follow(%Thread{forge_id: id}, _changeset) when is_binary(id), do: nil
 
   defp follow(thread, changeset) do
-    {start, last, outdated} =
-      case locate(thread, changeset) do
-        {start, last} -> {start, last, false}
-        :kept -> {thread.start_line, thread.end_line, false}
-        nil -> {thread.start_line, thread.end_line, true}
-      end
+    with {:ok, place} <- locate(thread, changeset) do
+      {start, last, outdated} =
+        case place do
+          {start, last} -> {start, last, false}
+          :kept -> {thread.start_line, thread.end_line, false}
+          :gone -> {thread.start_line, thread.end_line, true}
+        end
 
-    if {start, last, outdated} != {thread.start_line, thread.end_line, thread.outdated} do
-      thread
-      |> Ash.Changeset.for_update(:reanchor, %{
-        start_line: start,
-        end_line: last,
-        outdated: outdated
-      })
-      |> Ash.update!()
+      if {start, last, outdated} != {thread.start_line, thread.end_line, thread.outdated},
+        do: {thread, %{start_line: start, end_line: last, outdated: outdated}}
     end
   end
 
+  defp move({thread, attrs}),
+    do: thread |> Ash.Changeset.for_update(:reanchor, attrs) |> Ash.update!()
+
   # A File Thread goes Outdated only when its file leaves the Changeset, a Review Thread never.
-  defp locate(%Thread{kind: :review}, _changeset), do: :kept
+  defp locate(%Thread{kind: :review}, _changeset), do: {:ok, :kept}
 
   defp locate(%Thread{kind: :file, path: path}, changeset),
-    do: if(Enum.any?(changeset.files, &(&1.path == path)), do: :kept)
+    do: {:ok, if(Enum.any?(changeset.files, &(&1.path == path)), do: :kept, else: :gone)}
 
   defp locate(%Thread{kind: :lines} = thread, changeset) do
-    with %{} = file <- Enum.find(changeset.files, &(&1.path == thread.path)),
-         {:ok, text} <- Anchor.side_text(changeset, file, thread.side) do
-      Reanchor.locate(thread.excerpt, text, thread.start_line)
-    else
-      _gone -> nil
+    case Enum.find(changeset.files, &(&1.path == thread.path)) do
+      nil -> {:ok, :gone}
+      file -> locate_lines(thread, changeset, file)
+    end
+  end
+
+  defp locate_lines(%Thread{side: :old}, _changeset, %{status: :added}), do: {:ok, :gone}
+  defp locate_lines(%Thread{side: :new}, _changeset, %{status: :deleted}), do: {:ok, :gone}
+
+  defp locate_lines(thread, changeset, file) do
+    case Anchor.side_text(changeset, file, thread.side) do
+      {:ok, text} -> {:ok, Reanchor.locate(thread.excerpt, text, thread.start_line) || :gone}
+      # A Forge's file that can't be downloaded says nothing about the code; git's own
+      # missing side does.
+      {:error, message} when is_function(changeset.read) -> {:error, message}
+      {:error, _missing_in_git} -> {:ok, :gone}
     end
   end
 
@@ -434,133 +505,22 @@ defmodule Akshually.Reviewing do
     end
   end
 
-  # An Ash error wraps the one message the settings gave; the wrapper's own text is noise.
-  defp message(%{errors: [first | _]}), do: Exception.message(first)
-  defp message(error), do: Exception.message(error)
+  # Public for `Reviewing.Publish`; an Ash error wraps the one message, whose own text is noise.
+  @doc false
+  @spec message(Exception.t()) :: String.t()
+  def message(%{errors: [first | _]}), do: Exception.message(first)
+  def message(error), do: Exception.message(error)
 
   # --- Publish ---
 
-  @doc """
-  What Publish would do on the Pull Request of `session` now, for the Publish dialog: where
-  the review goes, the Verdicts the Forge takes, and the Drafts sent and left out. Blocks on
-  the Forge, which says who the human is and who wrote the Pull Request.
-  """
+  @doc "What Publish would do on the Pull Request of `session` now. See `Akshually.Reviewing.Publish.plan/1`."
   @spec publish_plan(Session.t()) :: {:ok, Publishing.Plan.t()} | {:error, String.t()}
-  def publish_plan(%Session{id: id}) do
-    session = Ash.get!(Session, id)
+  defdelegate publish_plan(session), to: Publish, as: :plan
 
-    with :ok <- publishable(session),
-         {:ok, host, pr, own?} <- publishing_context(session),
-         {:ok, verdicts} <- forge_call(Forge.verdicts(host, pr, own?)) do
-      {:ok, plan(session, host, own?, verdicts)}
-    end
-  end
-
-  defp plan(session, host, own?, verdicts) do
-    %{kept: kept, discarded: discarded} = Publishing.sort(threads(session))
-
-    %Publishing.Plan{
-      host: host.host,
-      reference: name(session),
-      own?: own?,
-      verdicts: verdicts,
-      kept: kept,
-      discarded: discarded
-    }
-  end
-
-  @doc """
-  The human Publishes the Drafts that are kept (`publish_plan/1`) and the `summary` (markdown,
-  may be empty) with `verdict` to the Pull Request of `session`, as one review. The Session
-  then ends as Published, its Review has the Verdict, and the Drafts sent are Published
-  Comments that take no more edits.
-
-  Errors, saying why and changing nothing, when the Session is local work or has ended, a
-  Publish of it is under way, the Forge doesn't take the Verdict (your own Pull Request takes
-  feedback only), the review is empty and not an approval, or the Forge refuses it: new
-  commits on the Pull Request, say. Blocks on the Forge, outside any transaction.
-  """
+  @doc "The human Publishes the kept Drafts of `session`. See `Akshually.Reviewing.Publish.run/3`."
   @spec publish(Session.t(), Forge.Review.verdict(), String.t()) ::
           {:ok, Session.t()} | {:error, String.t()}
-  def publish(%Session{id: id}, verdict, summary) do
-    # Held for the Forge's whole answer: the Window's double click, or two Windows.
-    result =
-      :global.trans(
-        {{__MODULE__, id}, self()},
-        fn -> do_publish(id, verdict, summary) end,
-        [node()],
-        0
-      )
-
-    if result == :aborted, do: {:error, "this Session is being published"}, else: result
-  end
-
-  defp do_publish(id, verdict, summary) do
-    session = Ash.get!(Session, id)
-
-    with :ok <- publishable(session),
-         {:ok, host, pr, own?} <- publishing_context(session),
-         {:ok, offered} <- forge_call(Forge.verdicts(host, pr, own?)),
-         :ok <- offered?(offered, verdict),
-         %{kept: kept} = plan = plan(session, host, own?, offered),
-         review = Publishing.review(verdict, summary, plan.kept),
-         :ok <- not_empty(review),
-         {:ok, url} <- forge_call(Forge.publish(host, pr, review)) do
-      record_publication(session, verdict, url, kept)
-    end
-  end
-
-  defp record_publication(session, verdict, url, kept) do
-    ids = for {_thread, comments} <- kept, comment <- comments, do: comment.id
-
-    session
-    |> Ash.Changeset.for_update(:publish, %{verdict: verdict, url: url, comment_ids: ids})
-    |> Ash.update()
-    |> case do
-      {:ok, session} -> {:ok, session}
-      {:error, error} -> {:error, message(error)}
-    end
-  end
-
-  defp publishable(%Session{source: :local}),
-    do: {:error, "only a Pull Request is published: local work ends with a Verdict"}
-
-  defp publishable(%Session{ending: :published}),
-    do: {:error, "this Pull Request is Published already: it takes no more Drafts or Publish"}
-
-  defp publishable(%Session{ending: nil}), do: :ok
-  defp publishable(%Session{}), do: {:error, "this Session has ended"}
-
-  defp offered?(offered, verdict) do
-    if verdict in offered,
-      do: :ok,
-      else: {:error, "the Forge doesn't accept the Verdict #{verdict_name(verdict)} here"}
-  end
-
-  defp verdict_name(verdict), do: verdict |> Atom.to_string() |> String.replace("_", " ")
-
-  defp not_empty(%Forge.Review{verdict: :approve}), do: :ok
-
-  defp not_empty(review) do
-    if Publishing.empty?(review),
-      do: {:error, "only an approval can be published without a summary or a Comment"},
-      else: :ok
-  end
-
-  # The host, the Pull Request as the Session pinned it (with its author, as the Forge has it
-  # now) and whether the human wrote it.
-  defp publishing_context(session) do
-    with {:ok, host, pinned} <- forge_pull_request(session),
-         {:ok, now} <- forge_call(Forge.pull_request(host, pinned)),
-         {:ok, viewer} <- forge_call(Forge.viewer(host)) do
-      own? = String.downcase(viewer) == String.downcase(now.author || "")
-      {:ok, host, %{pinned | author: now.author}, own?}
-    end
-  end
-
-  defp forge_call({:error, reason}) when is_tuple(reason), do: {:error, forge_message(reason)}
-  defp forge_call({:error, message}) when is_binary(message), do: {:error, message}
-  defp forge_call(ok), do: ok
+  defdelegate publish(session, verdict, summary), to: Publish, as: :run
 
   @doc """
   The Verdict and the Forge's page of the review `session` was Published with, or `nil` when
@@ -575,16 +535,11 @@ defmodule Akshually.Reviewing do
   def publication(%Session{}), do: nil
 
   @doc """
-  The ending of `session` as the agent's `review` call receives it: its outcome, and for a
-  Published one the Verdict and the review's page (`akshually-core`'s `Outcome::Published`).
+  The ending of `session` as the agent's `review` call receives it. See
+  `Akshually.Reviewing.Wire.ending/2`.
   """
   @spec wire_ending(Session.t(), outcome()) :: map()
-  def wire_ending(%Session{} = session, :published) do
-    %{verdict: verdict, url: url} = publication(session)
-    %{outcome: :published, verdict: verdict, url: url}
-  end
-
-  def wire_ending(%Session{}, outcome), do: %{outcome: outcome}
+  defdelegate wire_ending(session, outcome), to: Wire, as: :ending
 
   @doc "Whether `comment` is a Draft: no Round carried it and no Publish sent it."
   @spec draft?(Comment.t()) :: boolean()
@@ -699,13 +654,15 @@ defmodule Akshually.Reviewing do
   end
 
   defp open_local_co_review(repo, branch) do
-    case current_session(repo, branch) do
-      {:ok, nil} -> open_session(%{repo: repo, branch: branch, agent: :co_reviewer})
-      {:ok, %Session{ending: nil} = session} -> join(session, :co_reviewer)
-      # An ended one is kept for the agent to be told how: it joins nothing.
-      {:ok, session} -> {:ok, session}
-      {:error, error} -> {:error, error}
-    end
+    with_branch_lock(repo, branch, fn ->
+      case current_session(repo, branch) do
+        {:ok, nil} -> open_session(%{repo: repo, branch: branch, agent: :co_reviewer})
+        {:ok, %Session{ending: nil} = session} -> join(session, :co_reviewer)
+        # An ended one is kept for the agent to be told how: it joins nothing.
+        {:ok, session} -> {:ok, session}
+        {:error, error} -> {:error, error}
+      end
+    end)
   end
 
   @doc """
@@ -763,6 +720,56 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The human wants `remote`, a Thread already on the Pull Request's Forge, Resolved (`true`) or
+  open (`false`) there once Publish sends the review. Asking for what the Forge's Thread is
+  already takes back an earlier ask. Errors when the Session is not a Pull Request or has
+  ended.
+  """
+  @spec set_forge_resolution(Session.t(), Forge.RemoteThread.t(), boolean()) ::
+          {:ok, Thread.t() | nil} | {:error, Exception.t()}
+  def set_forge_resolution(%Session{id: id}, %Forge.RemoteThread{} = remote, resolved?) do
+    on_forge? = remote.resolved_by != nil
+
+    resolution =
+      cond do
+        resolved? == on_forge? -> nil
+        resolved? -> :resolve
+        true -> :reopen
+      end
+
+    existing =
+      Thread
+      |> Ash.Query.filter(session_id == ^id and forge_id == ^remote.id)
+      |> Ash.read_one!()
+
+    case {existing, resolution} do
+      {nil, nil} ->
+        {:ok, nil}
+
+      {nil, resolution} ->
+        Thread
+        |> Ash.Changeset.for_create(:resolve_in_forge_thread, %{
+          session_id: id,
+          remote: remote,
+          resolution: resolution
+        })
+        |> Ash.create()
+
+      {%Thread{} = thread, resolution} ->
+        with :ok <- Drafts.check_open(id) |> as_error() do
+          thread
+          |> Ash.Changeset.for_update(:ask_forge_resolution, %{resolution: resolution})
+          |> Ash.update()
+        end
+    end
+  end
+
+  defp as_error(:ok), do: :ok
+
+  defp as_error({:error, message}) when is_binary(message),
+    do: {:error, Ash.Error.to_ash_error(message)}
+
   defp reply_again(thread, body) do
     with :ok <- Drafts.check_open(thread.session_id),
          :ok <- CommentRules.check(%{kind: :file}, body, nil),
@@ -785,7 +792,7 @@ defmodule Akshually.Reviewing do
     Thread
     |> Ash.Query.filter(session_id == ^session.id)
     |> Ash.Query.sort(number: :asc)
-    |> Ash.Query.load([:comments, :open?, :on_pull_request?])
+    |> Ash.Query.load([:comments, :open?, :on_pull_request?, :co_review?])
     |> Ash.read!()
   end
 
@@ -866,7 +873,7 @@ defmodule Akshually.Reviewing do
   def to_hand_over(threads) do
     Enum.sum(
       for thread <- threads do
-        length(Drafts.to_carry(thread)) + if(thread.reopened, do: 1, else: 0)
+        length(Drafts.to_carry(thread)) + if(Drafts.reopening_to_carry?(thread), do: 1, else: 0)
       end
     )
   end
@@ -891,7 +898,8 @@ defmodule Akshually.Reviewing do
   @typedoc "Why the agent's `reply` or `resolve` was refused, beside an exception."
   @type agent_error ::
           :ended
-          | {:no_session, Path.t(), String.t()}
+          | {:no_session, repo :: Path.t(), branch :: String.t()}
+          | {:no_session, pull_request_url :: String.t()}
           | {:unknown_thread, String.t()}
 
   @doc """
@@ -1021,8 +1029,13 @@ defmodule Akshually.Reviewing do
 
     # The agent has worked since the last Round: Threads follow their code, and the Window
     # shows the new Changeset, before the Turn is the human's.
-    # A Pull Request has no work of the agent's to read again.
-    if session.ending == nil and session.source == :local, do: _ = reanchor(session, :agent)
+    # A Pull Request has no work of the agent's to read again. A Changeset that can't be
+    # computed (git failing, a config file in the way) must not stop the agent's call from
+    # reaching the human, so it is logged and the Turn passes all the same.
+    if session.ending == nil and session.source == :local do
+      with {:error, reason} <- reanchor(session, :agent),
+           do: Logger.warning("can't follow the Threads of #{session.id}: #{inspect(reason)}")
+    end
 
     if session.ending == nil and pending_round(session) == nil,
       do: {:ok, _} = give_turn_to_human(session)
@@ -1064,37 +1077,7 @@ defmodule Akshually.Reviewing do
     |> Enum.map(&{&1, Map.get(carried, &1.id, [])})
   end
 
-  @doc """
-  `round` as the agent's `review` call receives it: the outcome `round` with its number and
-  Threads, in the shape the CLI reads (`akshually-core`'s `Outcome::Round`).
-  """
+  @doc "`round` as the agent's `review` call receives it. See `Akshually.Reviewing.Wire.round/1`."
   @spec wire(Round.t()) :: map()
-  def wire(%Round{number: number} = round) do
-    threads =
-      for {thread, comments} <- round_threads(round) do
-        base = %{
-          id: thread_id(thread),
-          anchor: anchor(thread),
-          excerpt: thread.excerpt,
-          comments: Enum.map(comments, &wire_comment(&1, number))
-        }
-
-        # The CLI reads what is missing as unset: not Resolved, not Outdated, not Reopened.
-        base
-        |> put_if(:resolved, thread.resolved_by)
-        |> put_if(:reopened, thread.reopened_round_id == round.id || nil)
-        |> put_if(:outdated, thread.outdated || nil)
-      end
-
-    %{outcome: :round, number: number, threads: threads}
-  end
-
-  defp wire_comment(comment, round) do
-    %{author: comment.author, body: comment.body, round: round}
-    |> put_if(:suggestion, comment.suggestion)
-  end
-
-  # What the CLI reads as absent when it is left out.
-  defp put_if(map, _key, nil), do: map
-  defp put_if(map, key, value), do: Map.put(map, key, value)
+  defdelegate wire(round), to: Wire, as: :round
 end

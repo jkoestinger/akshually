@@ -206,6 +206,39 @@ defmodule Akshually.PublishTest do
       assert length(Fake.published()) == 1
     end
 
+    test "keeps the replies in a Thread that vanished from the Forge out of the review, not failing it",
+         %{session: session, remote: remote, pr: pr} do
+      draft!(session, %{kind: :review}, "Fine.")
+      {:ok, _} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      Fake.push(pr, threads: [])
+
+      assert {:ok, plan} = Reviewing.publish_plan(session)
+      assert {:ok, _published} = Reviewing.publish(session, :approve, "")
+
+      assert [%{forge_id: "PRRT_1"}] = for({thread, _} <- plan.discarded, do: thread)
+      assert [{_pr, review}] = Fake.published()
+      assert review.replies == []
+      assert review.body == "Fine."
+    end
+
+    test "still ends the Session when a sent Draft was discarded during the Forge's answer", %{
+      session: session
+    } do
+      draft!(session, %{kind: :review}, "Fine.")
+      doomed = draft!(session, %{kind: :file, path: "lib.rs"}, "Link the docs.")
+      Fake.hold_publish(self())
+
+      publishing = Task.async(fn -> Reviewing.publish(session, :approve, "") end)
+      assert_receive {:publishing, holder}
+      [comment] = Reviewing.comments(doomed)
+      :ok = Reviewing.discard_draft(comment)
+      send(holder, :go)
+
+      assert {:ok, published} = Task.await(publishing)
+      assert published.ending == :published
+      assert length(Fake.published()) == 1
+    end
+
     test "is not for local work" do
       repo = Akshually.TestRepo.init!()
       {:ok, session} = Reviewing.request_review(repo, [])

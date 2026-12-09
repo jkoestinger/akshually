@@ -27,6 +27,29 @@ defmodule Akshually.ReviewingTest do
       assert from_subdirectory.id == from_root.id
     end
 
+    test "calls made at the same time open one Session for the branch", %{repo: repo} do
+      session_ids =
+        1..8
+        |> Task.async_stream(fn _ -> Reviewing.request_review(repo) end)
+        |> Enum.map(fn {:ok, {:ok, session}} -> session.id end)
+
+      assert length(Reviewing.list_sessions!()) == 1
+      assert length(Enum.uniq(session_ids)) == 1
+    end
+
+    test "Drafts by a co-Reviewer made at the same time open one Session", %{repo: repo} do
+      session_ids =
+        1..8
+        |> Task.async_stream(fn _ ->
+          {:ok, thread} = Reviewing.agent_draft_local(repo, %{kind: :review}, "Fine.")
+          thread.session_id
+        end)
+        |> Enum.map(fn {:ok, id} -> id end)
+
+      assert length(Reviewing.list_sessions!()) == 1
+      assert length(Enum.uniq(session_ids)) == 1
+    end
+
     test "outside a repository is an error that says so" do
       outside = TestRepo.dir!()
 
@@ -53,6 +76,21 @@ defmodule Akshually.ReviewingTest do
 
       assert Reviewing.outcome(approved) == :approved
       assert [%{verdict: :approve}] = Reviewing.reviews(approved)
+    end
+
+    test "is refused during the agent's Turn, until the human takes the Turn back", %{repo: repo} do
+      TestRepo.write!(repo, "README.md", "hello\nworld\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, thread} = Reviewing.start_thread(session, %{kind: :review}, "Fine.")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      assert {:error, error} = Reviewing.approve(Reviewing.get_session!(session.id))
+      assert Exception.message(error) =~ "it's the agent's Turn: take the Turn back first"
+
+      {:ok, back} = Reviewing.take_turn_back(session)
+      assert {:ok, approved} = Reviewing.approve(back)
+      assert Reviewing.outcome(approved) == :approved
+      assert thread.session_id == session.id
     end
 
     test "a Session that has ended can't be approved again", %{repo: repo} do
@@ -142,6 +180,29 @@ defmodule Akshually.ReviewingTest do
 
       assert changeset.files |> Enum.map(& &1.path) |> Enum.sort() ==
                ["README.md", "committed.txt", "untracked.txt"]
+    end
+
+    test "is still shown when a tag has the name of the default branch", %{repo: repo} do
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+      TestRepo.git!(repo, ["tag", "main"])
+      TestRepo.write!(repo, "README.md", "hello\nworld\n")
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert {:ok, changeset} = Reviewing.changeset(session)
+
+      assert Enum.map(changeset.files, & &1.path) == ["README.md"]
+    end
+
+    test "names a file whose name has a quote or a tab as it is on disk", %{repo: repo} do
+      TestRepo.write!(repo, ~s(say "hi".txt), "one\n")
+      TestRepo.write!(repo, "tab\there.txt", "two\n")
+      TestRepo.git!(repo, ["add", "-A"])
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert {:ok, changeset} = Reviewing.changeset(session)
+
+      assert changeset.files |> Enum.map(& &1.path) |> Enum.sort() ==
+               [~s(say "hi".txt), "tab\there.txt"]
     end
 
     test "shows each file's added and removed lines", %{repo: repo} do
@@ -352,6 +413,19 @@ defmodule Akshually.ReviewingTest do
       shared = Enum.find(changeset.files, &(&1.path == "shared.txt"))
       assert {:added, "2 (agent)"} in Enum.map(shared.lines, &{&1.kind, &1.text})
       refute {:added, "1 (human)"} in Enum.map(shared.lines, &{&1.kind, &1.text})
+    end
+
+    test "leaves the whole branch to be seen as well, as the Rust app's full view", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      TestRepo.write!(repo, "agent.txt", "agent\n")
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert {:ok, whole} = Reviewing.changeset(session, :whole_branch)
+
+      assert whole.files |> Enum.map(& &1.path) |> Enum.sort() ==
+               ["agent.txt", "notes.txt", "shared.txt"]
+
+      assert Reviewing.session_base?(session)
     end
 
     test "is not needed: without it the Changeset is the whole of the work", %{repo: repo} do

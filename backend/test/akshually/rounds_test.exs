@@ -105,6 +105,16 @@ defmodule Akshually.RoundsTest do
       assert {:error, _} = Reviewing.edit_draft(edited, "Again", nil)
     end
 
+    test "that reply in a Thread can't be edited to carry a suggestion", %{session: session} do
+      {:ok, thread} = Reviewing.start_thread(session, lines(:new, "lib.rs", 1, 1), "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+      {:ok, reply} = Reviewing.reply_in_thread(thread, "Because.")
+
+      assert {:error, error} = Reviewing.edit_draft(reply, "Because.", "fn x() {}\n")
+
+      assert Exception.message(error) =~ "only lines of the new side take a suggestion"
+    end
+
     test "can't be edited into an empty Comment", %{session: session} do
       {:ok, thread} = Reviewing.start_thread(session, %{kind: :review}, "x")
 

@@ -123,7 +123,7 @@ defmodule Akshually.Forge.GitLabTest do
 
     test "that doesn't exist is Not found, naming it as a Pull Request", ctx do
       assert GitLab.pull_request(ctx.host, ctx.pr) ==
-               {:error, {:not_found, "gitlab.example.com/platform/infra#97"}}
+               {:error, {:not_found, "gitlab.example.com/platform/infra!97"}}
     end
 
     test "that the token can't read is Unauthorized", ctx do
@@ -279,6 +279,13 @@ defmodule Akshually.Forge.GitLabTest do
       requests = Mock.requests(ctx.server)
       assert Enum.all?(requests, &(&1.headers["authorization"] == "Bearer pasted"))
       assert Enum.map(requests, & &1.query) |> Enum.all?(&(&1 =~ "per_page=100"))
+    end
+
+    test "says a file it can't download is an error, and doesn't raise", ctx do
+      {:ok, changeset} = GitLab.changeset(ctx.host, ctx.pr)
+
+      assert {:error, message} = changeset.read.(:new, "lib/b.rs")
+      assert message =~ "lib/b.rs"
     end
 
     test "reads each side's whole text when asked: the merge-base for old, the head for new",
@@ -504,7 +511,7 @@ defmodule Akshually.Forge.GitLabTest do
       Mock.route(ctx.server, "GET", @mr <> "/discussions", {404, [], %{"message" => "404"}})
 
       assert GitLab.threads(ctx.host, ctx.pr) ==
-               {:error, {:not_found, "gitlab.example.com/platform/infra#97"}}
+               {:error, {:not_found, "gitlab.example.com/platform/infra!97"}}
     end
   end
 

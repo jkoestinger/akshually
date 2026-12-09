@@ -19,6 +19,12 @@ defmodule Akshually.ForgeChangesetTest do
     %Changeset{files: files, read: fn side, path -> Map.get(texts, {side, path}, "") end}
   end
 
+  test "a warning git printed before the first file of a diff is not a file" do
+    diff = "warning: something git wants said\ndiff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-x\n+y\n"
+
+    assert %Changeset{files: [%FileDiff{path: "a.txt"}]} = Changeset.parse(diff)
+  end
+
   test "a patch is parsed into the lines of a diff" do
     lines = Changeset.parse_patch(@patch)
 
@@ -29,6 +35,14 @@ defmodule Akshually.ForgeChangesetTest do
              {:added, nil, 2},
              {:added, nil, 3}
            ]
+  end
+
+  test "a file the Forge can't give is an error when coloured or rendered, not a crash" do
+    file = %FileDiff{path: "lib.rs", status: :modified, lines: Changeset.parse_patch(@patch)}
+    failing = %Changeset{files: [file], read: fn _side, _path -> {:error, "lib.rs is gone"} end}
+
+    assert Changeset.colour(failing, "lib.rs") == {:error, "lib.rs is gone"}
+    assert Changeset.rendered(failing, "lib.rs") == {:error, "lib.rs is gone"}
   end
 
   test "a file is coloured from the whole text of each side, read when asked" do

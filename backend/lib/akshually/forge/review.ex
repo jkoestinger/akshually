@@ -34,10 +34,14 @@ defmodule Akshually.Forge.Review do
           verdict: verdict(),
           body: String.t(),
           comments: [Comment.t()],
-          replies: [Reply.t()]
+          replies: [Reply.t()],
+          resolve: [String.t()],
+          reopen: [String.t()]
         }
 
-  defstruct [:verdict, body: "", comments: [], replies: []]
+  # `resolve` and `reopen` are ids of Threads already on the Forge to mark Resolved there, or
+  # to reopen, beyond what the replies do.
+  defstruct [:verdict, body: "", comments: [], replies: [], resolve: [], reopen: []]
 
   @doc "Every Verdict, in the order to offer them."
   @spec verdicts() :: [verdict()]

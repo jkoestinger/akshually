@@ -9,6 +9,8 @@ defmodule Akshually.Reviewing.Changes.PublishReview do
 
   alias Akshually.Reviewing.Comment
 
+  require Ash.Query
+
   @impl true
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn changeset, session ->
@@ -36,10 +38,13 @@ defmodule Akshually.Reviewing.Changes.PublishReview do
     end)
   end
 
+  # The Forge has the Drafts already: one the human discarded meanwhile is simply not there to mark.
   defp mark_published(ids, now) do
-    Enum.reduce_while(ids, :ok, fn id, :ok ->
-      case Comment
-           |> Ash.get!(id)
+    Comment
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.read!()
+    |> Enum.reduce_while(:ok, fn comment, :ok ->
+      case comment
            |> Ash.Changeset.for_update(:mark_published, %{published_at: now})
            |> Ash.update() do
         {:ok, _comment} -> {:cont, :ok}

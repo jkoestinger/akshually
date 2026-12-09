@@ -124,10 +124,9 @@ defmodule Akshually.Socket.Connection do
   defp answer_thread({:error, {:no_session, repo, branch}}),
     do: {:error, :no_session, "no Session for #{repo} on branch #{branch}"}
 
+  # The CLI tells what to run first (`hint` in `main.rs`): said once.
   defp answer_thread({:error, {:no_session, url}}),
-    do:
-      {:error, :no_session,
-       "no Session on #{url}: run `akshually draft --pr` or `review --pr` first"}
+    do: {:error, :no_session, "no Session on #{url}"}
 
   defp answer_thread({:error, :ended}), do: {:error, :ended, "this Session has ended"}
 
