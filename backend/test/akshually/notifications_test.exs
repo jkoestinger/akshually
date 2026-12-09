@@ -47,6 +47,18 @@ defmodule Akshually.NotificationsTest do
     assert id == session.id
   end
 
+  test "taking the Turn back before the agent got the Round notifies as the Turn flips" do
+    {:ok, session} = Reviewing.request_review(TestRepo.init!())
+    assert_receive {:shell_request, %{event: "notify"}}
+    agent_turn!(session)
+    refute_receive {:shell_request, %{event: "notify"}}, @silence
+
+    {:ok, _session} = Reviewing.take_turn_back(session)
+
+    assert_receive {:shell_request, %{event: "notify", session: id}}
+    assert id == session.id
+  end
+
   test "a change that leaves it the human's Turn does not notify again" do
     {:ok, session} = Reviewing.request_review(TestRepo.init!())
     assert_receive {:shell_request, %{event: "notify"}}
