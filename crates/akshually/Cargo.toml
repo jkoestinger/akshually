@@ -33,6 +33,9 @@ name = "self_update"
 [[test]]
 name = "stack_cli"
 
+[[test]]
+name = "window_shell"
+
 [lints]
 workspace = true
 
