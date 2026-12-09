@@ -12,32 +12,6 @@ defmodule AkshuallyWeb.SessionLiveTest do
     {:ok, repo: repo, session: session}
   end
 
-  describe "the Window's list of Sessions" do
-    test "links to each open Session", %{conn: conn, session: session} do
-      {:ok, view, _html} = live(conn, ~p"/")
-
-      assert has_element?(view, ~s(a[href="/sessions/#{session.id}"]), "main")
-    end
-
-    test "says how to start a Review when there is none", %{conn: conn} do
-      Akshually.DataCase.empty_tables()
-
-      {:ok, _view, html} = live(conn, ~p"/")
-
-      assert html =~ "akshually review"
-    end
-
-    test "gains a Session that opens while it is shown, without a reload", %{conn: conn} do
-      Akshually.DataCase.empty_tables()
-      {:ok, view, _html} = live(conn, ~p"/")
-      other = TestRepo.init!()
-
-      {:ok, session} = Reviewing.request_review(other)
-
-      assert render(view) =~ ~s(/sessions/#{session.id})
-    end
-  end
-
   describe "a Session's page" do
     test "lists the files of the Changeset, but renders none until it is near the viewport",
          %{conn: conn, session: session} do

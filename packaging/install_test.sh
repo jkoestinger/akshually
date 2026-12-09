@@ -50,7 +50,8 @@ publish() {
     "$root/packaging/package.sh" linux "$build/bin/akshually" "akshually-$tag-x86_64-unknown-linux-gnu" "$dir" \
         >/dev/null 2>&1
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
-        "$root/packaging/package.sh" macos "$build/bin/akshually" "akshually-$tag-$target" "$dir" >/dev/null 2>&1
+        "$root/packaging/package.sh" macos "$build/bin/akshually" "akshually-$tag-$target" "$dir" \
+            "$work/backend-release" "$work/akshually-shell" >/dev/null 2>&1
     done
     (cd "$dir" && sha256 akshually-* >SHA256SUMS)
 
@@ -59,6 +60,15 @@ publish() {
         mkdir -p "$releases/latest"
         cp -R "$dir" "$releases/latest/download"
     fi
+}
+
+# Writes a stand-in backend release (`$work/backend-release`) and shell (`$work/akshually-shell`),
+# each printing what it is, for the assets that hold them.
+fake_backend_and_shell() {
+    mkdir -p "$work/backend-release/bin"
+    printf '#!/bin/sh\necho backend\n' >"$work/backend-release/bin/akshually"
+    printf '#!/bin/sh\necho shell\n' >"$work/akshually-shell"
+    chmod 755 "$work/backend-release/bin/akshually" "$work/akshually-shell"
 }
 
 sha256() {
@@ -352,7 +362,51 @@ package() {
     local build="$work/build/package"
     mkdir -p "$build"
     fake_binary "$build/akshually" 1.2.3
-    asset=$("$root/packaging/package.sh" "$1" "$build/akshually" akshually-v1.2.3-test "$work/package" 2>/dev/null)
+    local inside=()
+    [[ $1 == macos ]] && inside=("$work/backend-release" "$work/akshually-shell")
+    asset=$("$root/packaging/package.sh" "$1" "$build/akshually" akshually-v1.2.3-test "$work/package" \
+        ${inside[@]+"${inside[@]}"} 2>/dev/null)
+}
+
+test_package_macos_holds_the_backend_and_the_shell_inside_the_bundle() {
+    package macos
+
+    mkdir "$work/unpacked"
+    unzip -q "$asset" -d "$work/unpacked"
+    local contents="$work/unpacked/Akshually.app/Contents"
+    [[ $("$contents/Resources/backend/bin/akshually") == "backend" ]] || fail "no backend release in Resources/backend"
+    [[ $("$contents/MacOS/akshually-shell") == "shell" ]] || fail "no shell beside the binary in Contents/MacOS"
+    [[ $(ls -A "$work/unpacked") == Akshually.app ]] || fail "the zip holds: $(ls -A "$work/unpacked")"
+}
+
+test_package_linux_holds_one_binary_and_no_second_executable() {
+    package linux
+
+    mkdir "$work/unpacked"
+    tar -C "$work/unpacked" -xzf "$asset"
+    local found
+    found=$(cd "$work/unpacked" && find . -type f -perm -u+x | sort)
+    [[ $found == "./akshually-v1.2.3-test/akshually" ]] || fail "executables in the tarball: $found"
+}
+
+test_payload_holds_the_release_and_the_shell_as_the_binary_unpacks_them() {
+    local out="$work/payload.tar.gz" listed
+    "$root/packaging/payload.sh" "$work/backend-release" "$work/akshually-shell" "$out" >/dev/null
+
+    mkdir "$work/unpacked"
+    tar -C "$work/unpacked" -xzf "$out"
+    [[ $("$work/unpacked/release/bin/akshually") == "backend" ]] || fail "no release/bin/akshually"
+    [[ $("$work/unpacked/akshually-shell") == "shell" ]] || fail "no akshually-shell"
+    listed=$(cd "$work/unpacked" && echo ./*)
+    [[ $listed == "./akshually-shell ./release" ]] || fail "the payload holds: $listed"
+}
+
+test_payload_refuses_a_directory_that_is_not_a_release() {
+    mkdir -p "$work/not-a-release"
+
+    if "$root/packaging/payload.sh" "$work/not-a-release" "$work/akshually-shell" "$work/payload.tar.gz" 2>/dev/null; then
+        fail "packed a directory with no bin/akshually"
+    fi
 }
 
 test_package_linux_holds_the_icons_and_a_launcher_entry_naming_them() {
@@ -407,7 +461,9 @@ else
     while read -r name; do tests+=("$name"); done < <(declare -F | awk '$3 ~ /^test_/ { sub(/^test_/, "", $3); print $3 }')
 fi
 for name in "${tests[@]}"; do
-    rm -rf "$work/fakebin" "$work/build" "$work/package" "$work/unpacked" "$work/old-release"
+    rm -rf "$work/fakebin" "$work/build" "$work/package" "$work/unpacked" "$work/old-release" \
+        "$work/payload.tar.gz" "$work/not-a-release"
+    fake_backend_and_shell
     home="$work/home-$name" releases="$work/releases-$name"
     mkdir -p "$home" "$releases"
     if ("test_$name"); then

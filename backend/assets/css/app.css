@@ -195,6 +195,10 @@
 .viewer [class^="l-escape"] { color: var(--syn-constant); }
 .viewer [class^="l-punctuation"], .viewer [class^="l-operator"] { color: var(--syn-punctuation); }
 
+/* A badge's label is its whole point: it never wraps or shrinks, in a menu row (a grid, where
+   `shrink-0` does nothing) or a header alike. */
+.badge { white-space: nowrap; flex-shrink: 0; }
+
 /* Search: every match is outlined, the current one stands out. */
 :root, [data-theme=light] { --search-match: oklch(0.7 0.15 80); --search-current: oklch(0.85 0.15 85 / 0.5); }
 [data-theme=dark] { --search-match: oklch(0.75 0.14 80); --search-current: oklch(0.6 0.14 80 / 0.5); }

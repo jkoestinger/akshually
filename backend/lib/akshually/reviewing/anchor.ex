@@ -32,13 +32,21 @@ defmodule Akshually.Reviewing.Anchor do
   @spec excerpt(Path.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def excerpt(_repo, %{kind: :review}), do: {:ok, ""}
 
-  def excerpt(repo, %{kind: :file, path: path}) when is_binary(path) do
-    with {:ok, _file, _changeset} <- changed_file(repo, path), do: {:ok, ""}
+  def excerpt(repo, anchor) do
+    with {:ok, changeset} <- Changeset.local(repo), do: excerpt_in(changeset, anchor)
   end
 
-  def excerpt(repo, %{kind: :lines, path: path, side: side, start: first, end: last})
+  @doc "Like `excerpt/2`, in `changeset`, for a Session whose Changeset is not the default one."
+  @spec excerpt_in(Changeset.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
+  def excerpt_in(_changeset, %{kind: :review}), do: {:ok, ""}
+
+  def excerpt_in(changeset, %{kind: :file, path: path}) when is_binary(path) do
+    with {:ok, _file} <- changed_file(changeset, path), do: {:ok, ""}
+  end
+
+  def excerpt_in(changeset, %{kind: :lines, path: path, side: side, start: first, end: last})
       when is_binary(path) and side in [:old, :new] and is_integer(first) and is_integer(last) do
-    with {:ok, file, changeset} <- changed_file(repo, path),
+    with {:ok, file} <- changed_file(changeset, path),
          {:ok, text} <- side_text(changeset, file, side) do
       lines = String.split(text, ~r/(?<=\n)/, trim: true)
 
@@ -48,24 +56,28 @@ defmodule Akshually.Reviewing.Anchor do
     end
   end
 
-  def excerpt(_repo, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}
+  def excerpt_in(_changeset, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}
 
-  defp changed_file(repo, path) do
-    with {:ok, changeset} <- Changeset.local(repo) do
-      case Enum.find(changeset.files, &(&1.path == path)) do
-        nil -> {:error, "#{path} isn't changed"}
-        file -> {:ok, file, changeset}
-      end
+  defp changed_file(changeset, path) do
+    case Enum.find(changeset.files, &(&1.path == path)) do
+      nil -> {:error, "#{path} isn't changed"}
+      file -> {:ok, file}
     end
   end
 
-  defp side_text(_changeset, %{status: :added, path: path}, :old),
+  @doc """
+  The whole text of one side of `file` in `changeset`: the Changeset's base for the old
+  side, its tree for the new one. An error when the file has no such side.
+  """
+  @spec side_text(Changeset.t(), Changeset.FileDiff.t(), :old | :new) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def side_text(_changeset, %{status: :added, path: path}, :old),
     do: {:error, "#{path} has no old side"}
 
-  defp side_text(_changeset, %{status: :deleted, path: path}, :new),
+  def side_text(_changeset, %{status: :deleted, path: path}, :new),
     do: {:error, "#{path} has no new side"}
 
-  defp side_text(changeset, %{path: path}, side) do
+  def side_text(changeset, %{path: path}, side) do
     rev = if side == :old, do: changeset.base, else: changeset.tree
     Git.run(changeset.repo, ["show", "#{rev}:#{path}"])
   end

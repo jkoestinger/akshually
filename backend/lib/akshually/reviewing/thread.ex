@@ -25,8 +25,8 @@ defmodule Akshually.Reviewing.Thread do
   sqlite do
     table "threads"
     repo Akshually.Repo
-    # So the migration can add the column to a table that already holds Threads.
-    migration_defaults reopened: "false"
+    # So the migration can add the columns to a table that already holds Threads.
+    migration_defaults outdated: "false", reopened: "false"
   end
 
   actions do
@@ -71,6 +71,11 @@ defmodule Akshually.Reviewing.Thread do
         |> Ash.Changeset.force_change_attribute(:reopened_round_id, nil)
         |> Ash.Changeset.force_change_attribute(:reopened, changeset.data.resolved_by == nil)
       end
+    end
+
+    update :reanchor do
+      description "The Thread follows its code in a new Changeset, or becomes Outdated."
+      accept [:start_line, :end_line, :outdated]
     end
 
     create :start do
@@ -121,6 +126,10 @@ defmodule Akshually.Reviewing.Thread do
 
     # The Round that told the agent of the reopening, until it is withdrawn.
     attribute :reopened_round_id, :uuid
+
+    # Whether its Anchor no longer exists in the Changeset: it keeps its last Anchor and its
+    # excerpt. Set by `reanchor`.
+    attribute :outdated, :boolean, allow_nil?: false, default: false, public?: true
 
     create_timestamp :inserted_at
   end
