@@ -590,6 +590,20 @@ defmodule Akshually.Reviewing do
   @spec draft?(Comment.t()) :: boolean()
   defdelegate draft?(comment), to: Drafts
 
+  @doc "Whether `thread`, whose Comments are loaded, is more than the human's Drafts."
+  @spec sent?(Thread.t()) :: boolean()
+  defdelegate sent?(thread), to: ThreadRules
+
+  @doc "Splits what the human wrote into the Comment's body and the code it suggests, if any."
+  @spec read_suggestion(String.t()) :: {String.t(), String.t() | nil}
+  defdelegate read_suggestion(text), to: Akshually.Reviewing.SuggestionMarkdown, as: :read
+
+  @doc "The text the human edits for a Comment: its body, with its suggestion written in."
+  @spec write_suggestion(String.t(), String.t() | nil) :: String.t()
+  defdelegate write_suggestion(body, suggestion),
+    to: Akshually.Reviewing.SuggestionMarkdown,
+    as: :write
+
   # --- Threads, Comments and Rounds ---
 
   @doc "Whose move `session` waits on, as of when it was read."

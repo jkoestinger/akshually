@@ -19,7 +19,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Changeset
   alias Akshually.Preferences
   alias Akshually.Reviewing
-  alias Akshually.Reviewing.SuggestionMarkdown
   alias AkshuallyWeb.SessionLive.Conversing
   alias AkshuallyWeb.SessionLive.Ending
   alias AkshuallyWeb.SessionLive.FileDiff
@@ -168,7 +167,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("start_thread", %{"body" => body}, socket) do
     %{session: session, composer: %{anchor: anchor}} = socket.assigns
 
-    {body, suggestion} = SuggestionMarkdown.read(body)
+    {body, suggestion} = Reviewing.read_suggestion(body)
 
     case Reviewing.start_thread(session, anchor, body, suggestion) do
       {:ok, _thread} ->
@@ -185,7 +184,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("cancel_edit", _params, socket), do: {:noreply, assign(socket, :editing, nil)}
 
   def handle_event("save_comment", %{"_id" => id, "body" => body}, socket) do
-    {body, suggestion} = SuggestionMarkdown.read(body)
+    {body, suggestion} = Reviewing.read_suggestion(body)
 
     case with_comment(id, &Reviewing.edit_draft(&1, body, suggestion)) do
       {:ok, _comment} ->

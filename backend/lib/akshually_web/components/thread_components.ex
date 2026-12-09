@@ -11,8 +11,6 @@ defmodule AkshuallyWeb.ThreadComponents do
   use Phoenix.Component
 
   alias Akshually.Reviewing
-  alias Akshually.Reviewing.SuggestionMarkdown
-  alias Akshually.Reviewing.ThreadRules
   alias Phoenix.LiveView.JS
 
   @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`."
@@ -74,7 +72,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   end
 
   # The human can edit or discard their own Draft, and a co-Reviewer's.
-  defp editable?(comment), do: ThreadRules.draft?(comment) or Reviewing.agent_draft?(comment)
+  defp editable?(comment), do: Reviewing.draft?(comment) or Reviewing.agent_draft?(comment)
 
   attr :thread, :map, required: true
   attr :editing, :string, default: nil
@@ -102,7 +100,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         id={"edit-#{comment.id}"}
       >
         <input type="hidden" name="_id" value={comment.id} />
-        <textarea data-enter-sends name="body" class="textarea textarea-bordered w-full" rows="3">{SuggestionMarkdown.write(comment.body, comment.suggestion)}</textarea>
+        <textarea data-enter-sends name="body" class="textarea textarea-bordered w-full" rows="3">{Reviewing.write_suggestion(comment.body, comment.suggestion)}</textarea>
         <div class="flex gap-2">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
           <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
@@ -116,7 +114,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         <p :if={comment.suggestion} class="mt-1 text-xs opacity-70">Suggested change:</p>
         <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
         <div class="mt-1 flex items-center gap-2 text-xs">
-          <span :if={ThreadRules.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
+          <span :if={Reviewing.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
           <span :if={Reviewing.agent_draft?(comment)} class="badge badge-sm badge-info">
             Agent's Draft
           </span>
@@ -148,7 +146,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         </div>
       </div>
     </div>
-    <div :if={@thread.open? and ThreadRules.sent?(@thread)} class="mt-2 flex flex-col gap-2">
+    <div :if={@thread.open? and Reviewing.sent?(@thread)} class="mt-2 flex flex-col gap-2">
       <form id={"reply-#{@name}"} phx-submit="reply" class="flex flex-col gap-2">
         <input type="hidden" name="thread" value={@thread.id} />
         <textarea
