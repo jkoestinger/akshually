@@ -577,8 +577,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
     ~H"""
     <Layouts.app flash={@flash} wide>
       <div class="flex items-center justify-between gap-4">
-        <div>
-          <.link navigate={~p"/"} class="link text-sm">All Sessions</.link>
+        <div class="min-w-0">
           <h1 class="truncate text-xl font-semibold">
             {if @session.source == :pull_request, do: @session.title, else: @session.branch}
           </h1>
