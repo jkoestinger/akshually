@@ -41,7 +41,7 @@ defmodule Akshually.NotificationsTest do
     agent_turn!(session)
     refute_receive {:shell_request, %{event: "notify"}}, @silence
 
-    {:ok, _session} = Reviewing.agent_asks_for_review(session)
+    {:ok, _session} = Reviewing.give_turn_to_human(session)
 
     assert_receive {:shell_request, %{event: "notify", session: id}}
     assert id == session.id
