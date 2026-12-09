@@ -26,13 +26,20 @@ defmodule Akshually.ShellLinkTest do
     sock
   end
 
-  test "the shell attaches and is then asked things as lines on its connection", %{runtime_dir: dir} do
+  test "the shell attaches and is then asked things as lines on its connection", %{
+    runtime_dir: dir
+  } do
     sock = attach(dir)
     assert %{"v" => @version, "ok" => %{}} = read(sock)
 
     :ok = Shell.request(%{event: "notify", title: "Your Turn to review", body: "repo (main)"})
 
-    assert %{"v" => @version, "event" => "notify", "title" => "Your Turn to review", "body" => "repo (main)"} =
+    assert %{
+             "v" => @version,
+             "event" => "notify",
+             "title" => "Your Turn to review",
+             "body" => "repo (main)"
+           } =
              read(sock)
   end
 
@@ -49,7 +56,9 @@ defmodule Akshually.ShellLinkTest do
     assert %{"err" => %{"code" => "busy"}} = read(second)
   end
 
-  test "a shell that went away no longer receives requests, and another may attach", %{runtime_dir: dir} do
+  test "a shell that went away no longer receives requests, and another may attach", %{
+    runtime_dir: dir
+  } do
     first = attach(dir)
     assert %{"ok" => %{}} = read(first)
     :gen_tcp.close(first)
@@ -85,19 +94,23 @@ defmodule Akshually.ShellLinkTest do
     test "update_failed puts the reason in the notice", %{runtime_dir: dir} do
       call(dir, %{v: @version, op: "update_available", version: "0.2.0"})
 
-      assert %{"ok" => %{}} = call(dir, %{v: @version, op: "update_failed", message: "no write access"})
+      assert %{"ok" => %{}} =
+               call(dir, %{v: @version, op: "update_failed", message: "no write access"})
 
       assert %{stage: :failed, error: "no write access"} = Akshually.Updates.notice()
     end
 
-    test "update_installed, as the old CLI sends it, makes the notice offer Restart", %{runtime_dir: dir} do
+    test "update_installed, as the old CLI sends it, makes the notice offer Restart", %{
+      runtime_dir: dir
+    } do
       assert %{"ok" => %{}} = call(dir, %{v: @version, op: "update_installed", version: "0.2.0"})
 
       assert %{version: "0.2.0", stage: :installed} = Akshually.Updates.notice()
     end
 
     test "a report without its version is a bad request", %{runtime_dir: dir} do
-      assert %{"err" => %{"code" => "bad_request"}} = call(dir, %{v: @version, op: "update_available"})
+      assert %{"err" => %{"code" => "bad_request"}} =
+               call(dir, %{v: @version, op: "update_available"})
     end
   end
 

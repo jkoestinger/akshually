@@ -46,7 +46,9 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
     assert has_element?(view, @notice, "0.2.0")
   end
 
-  test "Update asks the shell to install, then Restart, once installed, asks it to restart", %{conn: conn} do
+  test "Update asks the shell to install, then Restart, once installed, asks it to restart", %{
+    conn: conn
+  } do
     :ok = Shell.attach(self())
     :ok = Updates.available("0.2.0")
     {:ok, view, _html} = live(conn, ~p"/")

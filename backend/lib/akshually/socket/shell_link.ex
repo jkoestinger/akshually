@@ -21,8 +21,11 @@ defmodule Akshually.Socket.ShellLink do
       :ok = :inet.setopts(socket, active: :once)
       relay(socket)
     else
-      {:error, :forbidden} -> write(socket, error(:forbidden, "that is not the shell of this launch"))
-      {:error, :busy} -> write(socket, error(:busy, "a shell is already attached"))
+      {:error, :forbidden} ->
+        write(socket, error(:forbidden, "that is not the shell of this launch"))
+
+      {:error, :busy} ->
+        write(socket, error(:busy, "a shell is already attached"))
     end
 
     :ok

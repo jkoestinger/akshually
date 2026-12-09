@@ -11,6 +11,7 @@ defmodule Akshually.Socket.Connection do
 
   alias Akshually.Reviewing
   alias Akshually.Socket
+  alias Akshually.Socket.ShellLink
 
   @version Socket.version()
 
@@ -52,8 +53,9 @@ defmodule Akshually.Socket.Connection do
     do: "this akshually speaks protocol #{Socket.version()}; restart akshually"
 
   defp dispatch({:ok, %{"op" => "review"} = request}, socket), do: review(request, socket)
+
   defp dispatch({:ok, %{"op" => "shell"} = request}, socket),
-    do: Akshually.Socket.ShellLink.serve(request, socket)
+    do: ShellLink.serve(request, socket)
 
   defp dispatch({:ok, request}, socket), do: send_reply(socket, answer(request))
   defp dispatch({:error, code, message}, socket), do: send_reply(socket, {:error, code, message})
@@ -67,7 +69,7 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => op} = request)
        when op in ["update_available", "update_installed", "update_failed"],
-       do: Akshually.Socket.ShellLink.report(request)
+       do: ShellLink.report(request)
 
   defp answer(%{"op" => "start", "cwd" => cwd}) when is_binary(cwd) do
     case Reviewing.start(cwd) do

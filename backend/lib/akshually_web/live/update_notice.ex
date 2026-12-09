@@ -45,9 +45,14 @@ defmodule AkshuallyWeb.UpdateNotice do
 
   defp ask(socket, action) do
     case action.() do
-      :ok -> assign(socket, :update_error, nil)
-      {:error, :no_shell} -> assign(socket, :update_error, "The app's shell isn't there to do that.")
-      {:error, :nothing_to_install} -> assign(socket, :update_error, nil)
+      :ok ->
+        assign(socket, :update_error, nil)
+
+      {:error, :no_shell} ->
+        assign(socket, :update_error, "The app's shell isn't there to do that.")
+
+      {:error, :nothing_to_install} ->
+        assign(socket, :update_error, nil)
     end
   end
 
