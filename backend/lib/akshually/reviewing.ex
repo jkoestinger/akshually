@@ -71,7 +71,7 @@ defmodule Akshually.Reviewing do
   end
 
   @typedoc "How a Session ended, as the agent's `review` call receives it."
-  @type outcome :: :approved | :abandoned
+  @type outcome :: :approved | :abandoned | :published
 
   @doc """
   The Session for the agent's `review` call in `cwd`: the current one for the repository's
@@ -488,6 +488,18 @@ defmodule Akshually.Reviewing do
   end
 
   def publication(%Session{}), do: nil
+
+  @doc """
+  The ending of `session` as the agent's `review` call receives it: its outcome, and for a
+  Published one the Verdict and the review's page (`akshually-core`'s `Outcome::Published`).
+  """
+  @spec wire_ending(Session.t(), outcome()) :: map()
+  def wire_ending(%Session{} = session, :published) do
+    %{verdict: verdict, url: url} = publication(session)
+    %{outcome: :published, verdict: verdict, url: url}
+  end
+
+  def wire_ending(%Session{}, outcome), do: %{outcome: outcome}
 
   @doc "Whether `comment` is a Draft: no Round carried it and no Publish sent it."
   @spec draft?(Comment.t()) :: boolean()

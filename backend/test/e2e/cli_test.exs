@@ -323,6 +323,23 @@ defmodule Akshually.E2E.CliTest do
       assert out =~ "Abandoned"
     end
 
+    test "review --pr prints the Verdict and the review's page when the human Publishes, and exits 0",
+         %{dir: dir, repo: repo} do
+      Fake.reset()
+      Fake.put(repo: "acme/web", number: 7, title: "Add retries", author: "maria")
+      url = "https://github.com/acme/web/pull/7"
+
+      cli = Task.async(fn -> E2E.cli(repo, ["review", "--pr", url], env(dir)) end)
+      session = wait_for_session()
+      {:ok, _thread} = Reviewing.start_thread(session, %{kind: :review}, "Close.")
+
+      {:ok, _} = Reviewing.publish(session, :request_changes, "")
+
+      assert Task.await(cli, 10_000) ==
+               {"Published with the Verdict request changes: " <>
+                  "https://github.com/acme/web/pull/7#pullrequestreview-1\n", 0}
+    end
+
     test "a call fails with a clear error when no app runs and launching is off" do
       lonely = TestRepo.dir!()
 
