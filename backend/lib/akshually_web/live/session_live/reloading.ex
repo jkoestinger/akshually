@@ -144,7 +144,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     %{session: session, changeset: changeset} = socket.assigns
 
     offered =
-      checking?(session) and changeset.ok? and fresh.tree != changeset.result.tree
+      checking?(session) and changeset.ok? and fresh.files != changeset.result.files
 
     assign(socket, :offered, offered)
   end

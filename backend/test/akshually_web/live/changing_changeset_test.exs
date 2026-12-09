@@ -61,6 +61,25 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       refute has_element?(view, "[data-reload-offer]")
     end
 
+    test "are not offered for a new untracked file when untracked files are excluded",
+         %{conn: conn, repo: repo} do
+      TestRepo.commit!(repo, "track the files")
+      TestRepo.write!(repo, "other.rs", "changed\n")
+      {:ok, session} = Reviewing.request_review(repo, untracked: false)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      show(view)
+
+      TestRepo.write!(repo, "scratch.txt", "mine\n")
+      check_disk(view)
+
+      refute has_element?(view, "[data-reload-offer]")
+
+      TestRepo.write!(repo, "other.rs", "y\n")
+      check_disk(view)
+
+      assert has_element?(view, "[data-reload-offer]")
+    end
+
     test "withdraw the offer when they are undone", %{repo: repo, view: view} do
       TestRepo.write!(repo, "other.rs", "y\n")
       check_disk(view)
