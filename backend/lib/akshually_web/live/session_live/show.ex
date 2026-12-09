@@ -20,6 +20,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Preferences
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.Reloading
   alias AkshuallyWeb.SessionLive.SearchBar
   alias AkshuallyWeb.SessionLive.Searching
 
@@ -39,8 +40,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(:search, nil)
          |> assign(:rendered, %{})
          |> assign(composer: nil, editing: nil)
+         |> Reloading.init()
          |> load(session)
-         |> assign_async(:changeset, fn -> load_changeset(session) end)}
+         |> Reloading.load_changeset()}
 
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
@@ -48,14 +50,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   end
 
   defp load(socket, session) do
-    assign(socket, session: session, threads: Reviewing.threads(session))
-  end
-
-  defp load_changeset(session) do
-    case Reviewing.changeset(session) do
-      {:ok, changeset} -> {:ok, %{changeset: changeset}}
-      {:error, message} -> {:error, message}
-    end
+    socket
+    |> assign(session: session, threads: Reviewing.threads(session))
+    |> Reloading.settle()
   end
 
   @impl true
@@ -149,7 +146,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   end
 
   def handle_event("hand_over_round", _params, socket) do
-    case Reviewing.hand_over_round(socket.assigns.session) do
+    case Reviewing.hand_over_round(socket.assigns.session, Reloading.shown_tree(socket)) do
       {:ok, _round} -> {:noreply, assign(socket, composer: nil, editing: nil)}
       {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
     end
@@ -167,6 +164,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
   # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
   # and only once.
   def handle_event("near", %{"path" => path}, socket), do: {:noreply, colour_file(socket, path)}
+
+  def handle_event("reload", _params, socket), do: {:noreply, Reloading.reload(socket)}
+
+  def handle_event("show_changes", %{"view" => view}, socket),
+    do: {:noreply, Reloading.show(socket, view)}
 
   def handle_event("search_open", _params, socket), do: {:noreply, Searching.open(socket)}
   def handle_event("search_close", _params, socket), do: {:noreply, Searching.close(socket)}
@@ -241,6 +243,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
      |> Searching.refresh()}
   end
 
+  def handle_async(:check_disk, result, socket), do: {:noreply, Reloading.checked(socket, result)}
+  def handle_async(:reload, result, socket), do: {:noreply, Reloading.reloaded(socket, result)}
+
   def handle_async({:render, path}, _failed, socket) do
     {:noreply, put_flash(socket, :error, "can't render #{path}")}
   end
@@ -257,6 +262,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
     {:noreply, assign(socket, :diff_layout, Preferences.diff_layout())}
   end
 
+  def handle_info(%Phoenix.Socket.Broadcast{event: "changeset", payload: %{by: by}}, socket),
+    do:
+      {:noreply,
+       socket |> load(Reviewing.get_session!(socket.assigns.session.id)) |> Reloading.changed(by)}
+
+  def handle_info(:tick_disk, socket), do: {:noreply, Reloading.tick(socket)}
+  def handle_info(:check_disk, socket), do: {:noreply, Reloading.check(socket)}
+
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
   end
@@ -268,10 +281,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   # --- what the page shows ---
 
-  defp general_threads(threads), do: Enum.filter(threads, &(&1.kind in [:file, :review]))
+  defp general_threads(threads),
+    do: Enum.filter(threads, &(&1.kind in [:file, :review] and not &1.outdated))
+
+  # A Thread whose code is gone has no place in the diff: it has a section of its own.
+  defp outdated_threads(threads), do: Enum.filter(threads, & &1.outdated)
 
   defp threads_of(threads, path),
-    do: Enum.filter(threads, &(&1.kind == :lines and &1.path == path))
+    do: Enum.filter(threads, &(&1.kind == :lines and &1.path == path and not &1.outdated))
 
   # The composer, for the file it is on.
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
@@ -315,6 +332,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
       </div>
 
+      <Reloading.bar offered={@offered} view={@view} since_available={@since_available} />
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">
@@ -329,6 +347,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
             Comment on the Review
           </button>
         </div>
+      </section>
+
+      <section :if={outdated_threads(@threads) != []} id="outdated" class="flex flex-col gap-1">
+        <h2 class="text-sm font-semibold opacity-70">Outdated</h2>
+        <.thread :for={thread <- outdated_threads(@threads)} thread={thread} editing={@editing} />
       </section>
 
       <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
@@ -356,7 +379,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             id={"file-" <> file.path}
             file={file}
             layout={@diff_layout}
-            threads={threads_of(@threads, file.path)}
+            threads={threads_of(Reloading.placed(@threads, @view), file.path)}
             composer={composer_in(@composer, file.path)}
             editing={@editing}
             open?={Reviewing.outcome(@session) == nil}
