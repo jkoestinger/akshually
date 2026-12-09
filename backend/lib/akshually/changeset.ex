@@ -98,9 +98,7 @@ defmodule Akshually.Changeset do
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   # With no default branch to fork from, the work is whatever differs from HEAD.
-  @doc "The commit the Changeset is against: the merge-base with the default branch, else HEAD."
-  @spec base(Path.t()) :: {:ok, String.t()} | {:error, String.t()}
-  def base(repo) do
+  defp base(repo) do
     case Git.default_branch(repo) do
       nil -> Git.head(repo)
       default -> Git.merge_base(repo, default)

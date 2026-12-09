@@ -22,6 +22,6 @@ defmodule Akshually.Reviewing.Changes.DiscardDraft do
 
   defp remove_empty_thread(thread_id) do
     thread = Ash.get!(Thread, thread_id, load: :comments)
-    if thread.comments == [], do: Ash.destroy(thread), else: :ok
+    if thread.comments == [], do: Ash.destroy(thread, action: :discard), else: :ok
   end
 end

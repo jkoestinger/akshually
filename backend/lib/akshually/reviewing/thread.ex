@@ -24,7 +24,11 @@ defmodule Akshually.Reviewing.Thread do
   end
 
   actions do
-    defaults [:read, :destroy]
+    defaults [:read]
+
+    destroy :discard do
+      description "Takes the Thread away with its opening Draft. Only `Comment.discard` calls it."
+    end
 
     create :start do
       description "The human opens a Thread at an Anchor with a first Comment, a Draft."

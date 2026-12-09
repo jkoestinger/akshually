@@ -23,8 +23,8 @@ defmodule Akshually.Reviewing.Anchor do
 
   @doc """
   The anchored code in the Changeset of the work in `repo`: for a line range, the lines read
-  from the whole file on that side (the base's for the old side, the working tree's for the
-  new one), line endings kept; for the other Anchors, an empty string. An error says why
+  from the whole file on that side (the Changeset's base for the old side, its tree for the
+  new one, as the diff was made from them), line endings kept; for the other Anchors, an empty string. An error says why
   the Anchor doesn't fit the Changeset.
 
   Blocks on `git`.
@@ -33,13 +33,13 @@ defmodule Akshually.Reviewing.Anchor do
   def excerpt(_repo, %{kind: :review}), do: {:ok, ""}
 
   def excerpt(repo, %{kind: :file, path: path}) when is_binary(path) do
-    with {:ok, _file} <- changed_file(repo, path), do: {:ok, ""}
+    with {:ok, _file, _changeset} <- changed_file(repo, path), do: {:ok, ""}
   end
 
   def excerpt(repo, %{kind: :lines, path: path, side: side, start: first, end: last})
       when is_binary(path) and side in [:old, :new] and is_integer(first) and is_integer(last) do
-    with {:ok, file} <- changed_file(repo, path),
-         {:ok, text} <- side_text(repo, file, side) do
+    with {:ok, file, changeset} <- changed_file(repo, path),
+         {:ok, text} <- side_text(changeset, file, side) do
       lines = String.split(text, ~r/(?<=\n)/, trim: true)
 
       if first < 1 or first > last or last > length(lines),
@@ -54,25 +54,19 @@ defmodule Akshually.Reviewing.Anchor do
     with {:ok, changeset} <- Changeset.local(repo) do
       case Enum.find(changeset.files, &(&1.path == path)) do
         nil -> {:error, "#{path} isn't changed"}
-        file -> {:ok, file}
+        file -> {:ok, file, changeset}
       end
     end
   end
 
-  defp side_text(_repo, %{status: :added, path: path}, :old),
+  defp side_text(_changeset, %{status: :added, path: path}, :old),
     do: {:error, "#{path} has no old side"}
 
-  defp side_text(_repo, %{status: :deleted, path: path}, :new),
+  defp side_text(_changeset, %{status: :deleted, path: path}, :new),
     do: {:error, "#{path} has no new side"}
 
-  defp side_text(repo, %{path: path}, :old) do
-    with {:ok, base} <- Changeset.base(repo), do: Git.run(repo, ["show", "#{base}:#{path}"])
-  end
-
-  defp side_text(repo, %{path: path}, :new) do
-    case File.read(Path.join(repo, path)) do
-      {:ok, text} -> {:ok, text}
-      {:error, reason} -> {:error, "can't read #{path}: #{:file.format_error(reason)}"}
-    end
+  defp side_text(changeset, %{path: path}, side) do
+    rev = if side == :old, do: changeset.base, else: changeset.tree
+    Git.run(changeset.repo, ["show", "#{rev}:#{path}"])
   end
 end
