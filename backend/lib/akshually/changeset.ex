@@ -25,10 +25,11 @@ defmodule Akshually.Changeset do
             path: String.t(),
             status: :added | :deleted | :modified,
             binary?: boolean(),
+            generated?: boolean(),
             lines: [line()]
           }
 
-    defstruct path: nil, status: :modified, binary?: false, lines: []
+    defstruct path: nil, status: :modified, binary?: false, generated?: false, lines: []
   end
 
   # `repo`, `base` and `tree` say where each side of a file's text can be read from in a
@@ -236,8 +237,65 @@ defmodule Akshually.Changeset do
       changeset = parse(diff)
       files = Enum.reject(changeset.files, &(&1.path in excluded))
       # `from` and `to` are where each side of a file's text is read from, to colour it.
-      {:ok, %{changeset | files: files, repo: repo, base: from, tree: to}}
+      {:ok, mark_generated(%{changeset | files: files, repo: repo, base: from, tree: to})}
     end
+  end
+
+  # File names that are generated: lock files.
+  @generated_names ~w(Cargo.lock package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml
+    bun.lockb Gemfile.lock composer.lock poetry.lock uv.lock Pipfile.lock go.sum flake.lock
+    mix.lock pubspec.lock Package.resolved)
+
+  # Generators put their `@generated` marker in a header comment.
+  @marker_lines 5
+
+  @doc """
+  Sets `generated?` on each file of `changeset`: a file `.gitattributes` marks
+  `linguist-generated` (or, unset, says is not), else a lock file by its name, else one with
+  `@generated` in its first lines (as far as the diff shows them). A Changeset without a
+  repository has no attributes to ask.
+  """
+  @spec mark_generated(t()) :: t()
+  def mark_generated(%__MODULE__{} = changeset) do
+    attributes = generated_attributes(changeset)
+
+    files =
+      for file <- changeset.files do
+        generated? = Map.get_lazy(attributes, file.path, fn -> generated_by_content?(file) end)
+        %{file | generated?: generated?}
+      end
+
+    %{changeset | files: files}
+  end
+
+  defp generated_by_content?(%FileDiff{binary?: true}), do: false
+
+  defp generated_by_content?(file) do
+    Path.basename(file.path) in @generated_names or
+      Enum.any?(file.lines, fn line ->
+        number = if file.status == :deleted, do: line.old, else: line.new
+        is_integer(number) and number <= @marker_lines and String.contains?(line.text, "@generated")
+      end)
+  end
+
+  # `%{path => true | false}` for the files whose `linguist-generated` attribute is set or unset.
+  defp generated_attributes(%{repo: nil}), do: %{}
+
+  defp generated_attributes(%{repo: repo, files: files}) do
+    files
+    |> Enum.map(& &1.path)
+    |> Enum.chunk_every(200)
+    |> Enum.flat_map(fn paths ->
+      case Git.run(repo, ["check-attr", "-z", "linguist-generated", "--" | paths]) do
+        {:ok, out} -> out |> String.split("\0", trim: true) |> Enum.chunk_every(3)
+        {:error, _message} -> []
+      end
+    end)
+    |> Enum.reduce(%{}, fn
+      [path, _attribute, value], acc when value in ["set", "true"] -> Map.put(acc, path, true)
+      [path, _attribute, value], acc when value in ["unset", "false"] -> Map.put(acc, path, false)
+      _unspecified, acc -> acc
+    end)
   end
 
   @typedoc "A row of the side-by-side layout: a line across both sides, or the old line and the new."

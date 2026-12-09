@@ -107,7 +107,7 @@ defmodule Akshually.Forge.GitHub do
       end
     end
 
-    %Changeset{files: files, base: merge_base, read: read}
+    Changeset.mark_generated(%Changeset{files: files, base: merge_base, read: read})
   end
 
   defp sides(%{"filename" => path, "status" => status} = file) do
