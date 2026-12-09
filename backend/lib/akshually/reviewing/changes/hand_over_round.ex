@@ -7,7 +7,7 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
 
   use Ash.Resource.Change
 
-  alias Akshually.Reviewing.Comment
+  alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Thread
 
@@ -56,9 +56,11 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
   end
 
   defp drafts(session) do
-    Comment
-    |> Ash.Query.filter(session_id == ^session.id and author == :human and is_nil(round_id))
+    Thread
+    |> Ash.Query.filter(session_id == ^session.id)
+    |> Ash.Query.load([:comments, :on_pull_request?])
     |> Ash.read!()
+    |> Enum.flat_map(&Drafts.to_carry/1)
   end
 
   defp reopened(session) do

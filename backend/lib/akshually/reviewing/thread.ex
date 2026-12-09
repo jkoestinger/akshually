@@ -159,6 +159,11 @@ defmodule Akshually.Reviewing.Thread do
       description "Whether its Session is still open: an ended one takes no more from either party."
       public? true
     end
+
+    calculate :on_pull_request?, :boolean, expr(session.source == :pull_request) do
+      description "Whether its Session is on a Pull Request, where only questions on the agent's Drafts go to the agent."
+      public? true
+    end
   end
 
   identities do

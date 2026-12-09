@@ -95,4 +95,128 @@ defmodule Akshually.CoReviewTest do
       assert session.turn == :human
     end
   end
+
+  describe "questions on the agent's Drafts" do
+    setup do
+      {:ok, questioned} = Reviewing.agent_draft(@url, lines(2, 2), "Validate the state.")
+      {:ok, other} = Reviewing.agent_draft(@url, %{kind: :review}, "Small and clear.")
+      {:ok, session} = Reviewing.open_co_review(@url)
+      Reviewing.agent_asks_for_review(session)
+      {:ok, session: Reviewing.get_session!(session.id), questioned: questioned, other: other}
+    end
+
+    test "the agent's review call makes it the human's Turn", %{session: session} do
+      assert session.turn == :human
+    end
+
+    test "reach the agent as a Round, with only the question and not the human's own Drafts",
+         %{session: session, questioned: questioned, other: other} do
+      {:ok, mine} = Reviewing.start_thread(session, %{kind: :file, path: "README.md"}, "Docs?")
+      {:ok, _} = Reviewing.reply_in_thread(questioned, "Which state? There are two.")
+      assert Reviewing.to_hand_over(Reviewing.threads(session)) == 1
+
+      assert {:ok, round} = Reviewing.hand_over_round(session)
+
+      assert %{outcome: :round, threads: [%{id: "T1", comments: [comment]}]} = Reviewing.wire(round)
+      assert comment.body == "Which state? There are two."
+      assert Reviewing.get_session!(session.id).turn == :agent
+      assert Reviewing.agent_draft?(comment_of(questioned))
+      assert Reviewing.agent_draft?(comment_of(other))
+      assert Reviewing.draft?(comment_of(mine))
+    end
+
+    test "handing over with no question is refused", %{session: session} do
+      {:ok, _mine} = Reviewing.start_thread(session, %{kind: :file, path: "README.md"}, "Docs?")
+
+      assert {:error, _} = Reviewing.hand_over_round(session)
+    end
+
+    test "are answered by the co-Reviewer in their Threads only, and only the Draft is Published",
+         %{session: session, questioned: questioned, other: other} do
+      {:ok, _} = Reviewing.reply_in_thread(questioned, "Which state?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      assert {:ok, _} = Reviewing.agent_reply_in_pull_request(@url, "T1", "The OAuth `state`.")
+
+      assert {:error, {:unknown_thread, "T2"}} =
+               Reviewing.agent_reply_in_pull_request(@url, "T2", "Never asked.")
+
+      assert {:ok, _} = Reviewing.agent_resolve_in_pull_request(@url, "T1")
+      assert Reviewing.get_thread!(questioned.id).resolved_by == :agent
+
+      assert Enum.map(Reviewing.comments(questioned), &{&1.author, &1.body}) == [
+               {:agent, "Validate the state."},
+               {:human, "Which state?"},
+               {:agent, "The OAuth `state`."}
+             ]
+
+      {:ok, _} = Reviewing.keep_draft(comment_of(questioned))
+      assert {:ok, _} = Reviewing.publish(session!(), :request_changes, "")
+      assert [{_pr, review}] = Fake.published()
+      assert Enum.map(review.comments, & &1.body) == ["Validate the state."]
+      assert Reviewing.agent_draft?(comment_of(other))
+    end
+
+    test "an answer to a Pull Request nobody opened is refused and opens nothing" do
+      Fake.put(repo: "acme/web", number: 8, title: "Other")
+
+      assert {:error, {:no_session, _}} =
+               Reviewing.agent_reply_in_pull_request(
+                 "https://github.com/acme/web/pull/8",
+                 "T1",
+                 "Hi."
+               )
+
+      assert length(Reviewing.list_sessions!()) == 1
+    end
+  end
+
+  describe "the human's say over the agent's Drafts" do
+    test "a kept Draft becomes the human's own, and only kept ones are Published" do
+      {:ok, kept} = Reviewing.agent_draft(@url, lines(2, 2), "Name the provider.")
+      {:ok, edited} = Reviewing.agent_draft(@url, %{kind: :file, path: "README.md"}, "Docs?")
+      {:ok, discarded} = Reviewing.agent_draft(@url, %{kind: :review}, "Looks fine.")
+      {:ok, unvetted} = Reviewing.agent_draft(@url, %{kind: :file, path: "login.rs"}, "Test?")
+
+      assert {:ok, comment} = Reviewing.keep_draft(comment_of(kept))
+      assert comment.author == :human
+      refute Reviewing.agent_draft?(comment)
+      assert Reviewing.draft?(comment)
+
+      assert {:ok, comment} =
+               Reviewing.edit_draft(comment_of(edited), "Link the SSO docs here.", nil)
+
+      assert {comment.author, comment.body} == {:human, "Link the SSO docs here."}
+      assert :ok = Reviewing.discard_draft(comment_of(discarded))
+      assert Reviewing.threads(session!()) |> Enum.map(& &1.id) == [kept.id, edited.id, unvetted.id]
+
+      assert Reviewing.agent_draft?(comment_of(unvetted))
+
+      assert {:ok, plan} = Reviewing.publish_plan(session!())
+      assert Enum.map(plan.kept, fn {thread, _} -> thread.id end) == [kept.id, edited.id]
+      assert Enum.map(plan.discarded, fn {thread, _} -> thread.id end) == [unvetted.id]
+
+      assert {:ok, _} = Reviewing.publish(session!(), :request_changes, "")
+      assert [{_pr, review}] = Fake.published()
+      assert Enum.map(review.comments, & &1.body) == ["Name the provider.", "Link the SSO docs here."]
+    end
+
+    test "an edit can change or drop the suggestion" do
+      {:ok, thread} = Reviewing.agent_draft(@url, lines(2, 2), "Name it.", "    okta();\n")
+
+      {:ok, comment} = Reviewing.edit_draft(comment_of(thread), "Name it.", nil)
+
+      assert comment.suggestion == nil
+    end
+
+    test "only an agent's Draft can be kept" do
+      {:ok, session} = Reviewing.open_pull_request(@url)
+      {:ok, mine} = Reviewing.start_thread(session, %{kind: :review}, "Mine.")
+      {:ok, theirs} = Reviewing.agent_draft(@url, %{kind: :review}, "Theirs.")
+      {:ok, kept} = Reviewing.keep_draft(comment_of(theirs))
+
+      assert {:error, _} = Reviewing.keep_draft(comment_of(mine))
+      assert {:error, _} = Reviewing.keep_draft(kept)
+    end
+  end
 end

@@ -49,6 +49,13 @@ defmodule Akshually.Reviewing.Comment do
       require_atomic? false
       accept [:body, :suggestion]
       change Changes.EditDraft
+      change Changes.KeepDraft
+    end
+
+    update :keep do
+      description "The human keeps a co-Reviewer's Draft: it is theirs from now on, and goes out with Publish."
+      require_atomic? false
+      change {Changes.KeepDraft, only_agent_drafts?: true}
     end
 
     update :carry do

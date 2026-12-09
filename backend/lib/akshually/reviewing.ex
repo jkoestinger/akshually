@@ -606,10 +606,19 @@ defmodule Akshually.Reviewing do
   @spec agent_draft(String.t(), Anchor.t(), String.t(), String.t() | nil) ::
           {:ok, Thread.t()} | {:error, String.t() | Exception.t()}
   def agent_draft(url, anchor, body, suggestion \\ nil) do
-    with {:ok, session} <- open_pull_request(url, agent: :co_reviewer),
-         {:ok, session} <- join(session, :co_reviewer) do
+    with {:ok, session} <- open_co_review(url) do
       start_thread(session.id, anchor, body, suggestion, :agent)
     end
+  end
+
+  @doc """
+  The Session of the agent's `review --pr` call on the Pull Request at `url`: opened if it isn't
+  yet (in the agent's Turn), the agent in it as co-Reviewer. Blocks on the Forge.
+  """
+  @spec open_co_review(String.t()) :: {:ok, Session.t()} | {:error, String.t() | Exception.t()}
+  def open_co_review(url) do
+    with {:ok, session} <- open_pull_request(url, agent: :co_reviewer),
+         do: join(session, :co_reviewer)
   end
 
   @doc """
@@ -676,7 +685,7 @@ defmodule Akshually.Reviewing do
     Thread
     |> Ash.Query.filter(session_id == ^session.id)
     |> Ash.Query.sort(number: :asc)
-    |> Ash.Query.load([:comments, :open?])
+    |> Ash.Query.load([:comments, :open?, :on_pull_request?])
     |> Ash.read!()
   end
 
@@ -697,7 +706,16 @@ defmodule Akshually.Reviewing do
   @spec anchor(Thread.t()) :: Anchor.t()
   defdelegate anchor(thread), to: Drafts
 
-  @doc "The human rewrites their own Draft `comment`; errors once a Round carries it."
+  @doc "The human keeps a co-Reviewer's Draft `comment`: it is theirs, and Publish sends it. Errors for any other Comment."
+  @spec keep_draft(Comment.t()) :: {:ok, Comment.t()} | {:error, Exception.t()}
+  def keep_draft(%Comment{id: id}) do
+    Comment |> Ash.get!(id) |> Ash.Changeset.for_update(:keep) |> Ash.update()
+  end
+
+  @doc """
+  The human rewrites their own Draft `comment`, or a co-Reviewer's, which is then theirs;
+  errors once a Round carries it.
+  """
   @spec edit_draft(Comment.t(), String.t(), String.t() | nil) ::
           {:ok, Comment.t()} | {:error, Exception.t()}
   def edit_draft(%Comment{id: id}, body, suggestion) do
@@ -746,7 +764,7 @@ defmodule Akshually.Reviewing do
   def to_hand_over(threads) do
     Enum.sum(
       for thread <- threads do
-        Enum.count(thread.comments, &ThreadRules.draft?/1) + if(thread.reopened, do: 1, else: 0)
+        length(Drafts.to_carry(thread)) + if(thread.reopened, do: 1, else: 0)
       end
     )
   end
@@ -812,6 +830,45 @@ defmodule Akshually.Reviewing do
          {:ok, branch} <- Git.branch(repo),
          {:ok, session} <- agent_session(repo, branch) do
       find_carried_thread(session, name)
+    end
+  end
+
+  @doc """
+  The agent, as co-Reviewer, replies to the Thread `name` of the Pull Request at `url`: one the
+  human's question was handed over in. Never opens a Session, and asks no Forge.
+  """
+  @spec agent_reply_in_pull_request(String.t(), String.t(), String.t()) ::
+          {:ok, Comment.t()} | {:error, agent_error() | String.t() | Exception.t()}
+  def agent_reply_in_pull_request(url, name, body) do
+    with {:ok, thread} <- agent_pull_request_thread(url, name), do: reply(thread, :agent, body)
+  end
+
+  @doc "The agent, as co-Reviewer, marks the Thread `name` of the Pull Request at `url` Resolved."
+  @spec agent_resolve_in_pull_request(String.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
+  def agent_resolve_in_pull_request(url, name) do
+    with {:ok, thread} <- agent_pull_request_thread(url, name), do: resolve(thread, :agent)
+  end
+
+  defp agent_pull_request_thread(url, name) do
+    with {:ok, {host, place}} <- Forge.locate(url),
+         {:ok, session} <- open_pull_request_session(host, place, url) do
+      find_carried_thread(session, name)
+    end
+  end
+
+  # The open Session on the Pull Request, if there is one: the agent's call never opens it.
+  defp open_pull_request_session(host, place, url) do
+    found =
+      host.host
+      |> String.downcase()
+      |> pull_request_sessions!(place.number)
+      |> Enum.find(&(String.downcase(&1.repo) == String.downcase(place.repo)))
+
+    case found do
+      nil -> {:error, {:no_session, url}}
+      %Session{ending: nil} = session -> {:ok, session}
+      %Session{} -> {:error, :ended}
     end
   end
 

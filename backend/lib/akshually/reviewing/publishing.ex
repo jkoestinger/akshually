@@ -39,7 +39,7 @@ defmodule Akshually.Reviewing.Publishing do
   def sort(threads) do
     sorted =
       for thread <- threads,
-          drafts = Enum.filter(thread.comments, &Drafts.draft?/1),
+          drafts = Enum.filter(thread.comments, &(Drafts.draft?(&1) or Drafts.agent_draft?(&1))),
           drafts != [] do
         sort_thread(thread, drafts)
       end
