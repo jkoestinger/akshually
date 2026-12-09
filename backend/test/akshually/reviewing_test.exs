@@ -78,6 +78,21 @@ defmodule Akshually.ReviewingTest do
       assert [%{verdict: :approve}] = Reviewing.reviews(approved)
     end
 
+    test "is refused during the agent's Turn, until the human takes the Turn back", %{repo: repo} do
+      TestRepo.write!(repo, "README.md", "hello\nworld\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, thread} = Reviewing.start_thread(session, %{kind: :review}, "Fine.")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      assert {:error, error} = Reviewing.approve(Reviewing.get_session!(session.id))
+      assert Exception.message(error) =~ "it's the agent's Turn: take the Turn back first"
+
+      {:ok, back} = Reviewing.take_turn_back(session)
+      assert {:ok, approved} = Reviewing.approve(back)
+      assert Reviewing.outcome(approved) == :approved
+      assert thread.session_id == session.id
+    end
+
     test "a Session that has ended can't be approved again", %{repo: repo} do
       {:ok, session} = Reviewing.request_review(repo)
       {:ok, approved} = Reviewing.approve(session)

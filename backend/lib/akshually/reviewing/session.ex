@@ -129,6 +129,9 @@ defmodule Akshually.Reviewing.Session do
       validate attribute_does_not_equal(:agent, :co_reviewer),
         message: "a co-review has no Verdict: close it"
 
+      validate attribute_equals(:turn, :human),
+        message: "it's the agent's Turn: take the Turn back first"
+
       change set_attribute(:ending, :approved)
       change Changes.GiveVerdict
     end
