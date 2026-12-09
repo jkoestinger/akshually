@@ -32,6 +32,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
      |> assign_new(:marks, fn -> %{} end)
      |> assign_new(:folded, fn -> nil end)
      |> assign_new(:viewed?, fn -> false end)
+     |> assign_new(:generation, fn -> nil end)
      |> assign(assigns)
      |> start_folded()}
   end
@@ -133,7 +134,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         />
         <div
           :if={state(@file, @coloured, @rendered) == "waiting"}
-          id={"waiting-" <> @file.path}
+          id={"waiting-#{@generation}-#{@file.path}"}
           phx-hook="AkshuallyWeb.SessionLive.Show.NearViewport"
           data-path={@file.path}
           style={"min-height: #{length(@file.lines) * 1.25}rem"}

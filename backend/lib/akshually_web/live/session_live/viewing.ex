@@ -23,11 +23,12 @@ defmodule AkshuallyWeb.SessionLive.Viewing do
   @spec toggle(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def toggle(socket, path) do
     case socket.assigns do
-      %{changeset: %{ok?: true, result: changeset}, viewed: %{ok?: true} = viewed} ->
+      %{changeset: %{ok?: true, loading: nil, result: changeset}, viewed: %{ok?: true} = viewed} ->
         if Enum.any?(changeset.files, &(&1.path == path)),
           do: toggle(socket, changeset, viewed, path),
           else: socket
 
+      # While a Changeset loads, the ticks being read would overwrite this one.
       _not_loaded ->
         socket
     end

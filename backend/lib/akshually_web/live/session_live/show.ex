@@ -283,27 +283,35 @@ defmodule AkshuallyWeb.SessionLive.Show do
         send_update(FileDiff, id: "file-" <> path, rendered: nil)
         {:noreply, socket |> assign(:rendered, Map.delete(rendered, path)) |> Searching.refresh()}
 
-      changeset.ok? and listed?(changeset.result, path) ->
+      settled?(changeset) and listed?(changeset.result, path) ->
+        %{generation: generation} = socket.assigns
         changeset = changeset.result
 
         {:noreply,
-         start_async(socket, {:render, path}, fn -> Changeset.rendered(changeset, path) end)}
+         start_async(socket, {:render, path}, fn ->
+           {generation, Changeset.rendered(changeset, path)}
+         end)}
 
       true ->
         {:noreply, socket}
     end
   end
 
+  # The Changeset shown is the one chosen: while a new one loads, the old one is still on
+  # screen, and nothing is made from it.
+  defp settled?(changeset), do: changeset.ok? and !changeset.loading
+
   # Colours the file of `path` if it is in the Changeset and was not asked for yet.
   defp colour_file(socket, path) do
-    %{changeset: changeset, requested: requested} = socket.assigns
+    %{changeset: changeset, requested: requested, generation: generation} = socket.assigns
 
-    if changeset.ok? and listed?(changeset.result, path) and not MapSet.member?(requested, path) do
+    if settled?(changeset) and listed?(changeset.result, path) and
+         not MapSet.member?(requested, path) do
       changeset = changeset.result
 
       socket
       |> assign(:requested, MapSet.put(requested, path))
-      |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)
+      |> start_async({:colour, path}, fn -> {generation, Changeset.colour(changeset, path)} end)
     else
       socket
     end
@@ -345,22 +353,29 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp listed?(changeset, path), do: Enum.any?(changeset.files, &(&1.path == path))
 
   @impl true
-  # A colour that finishes after the Changeset was replaced (`requested` was emptied) is of
-  # the old one, and is dropped.
-  def handle_async({:colour, path}, {:ok, {:ok, file}}, socket) do
-    if MapSet.member?(socket.assigns.requested, path),
+  # A colour or a Rendered view carries the generation of the Changeset it was made from. One
+  # that finishes after the Changeset was replaced is of the old one, and is dropped.
+  def handle_async(:changeset, result, socket),
+    do: {:noreply, Reloading.changeset_loaded(socket, result)}
+
+  def handle_async({:colour, path}, {:ok, {generation, {:ok, file}}}, socket) do
+    if generation == socket.assigns.generation,
       do: send_update(FileDiff, id: "file-" <> path, coloured: file)
 
     {:noreply, socket}
   end
 
-  def handle_async({:render, path}, {:ok, {:ok, rendered}}, socket) do
-    send_update(FileDiff, id: "file-" <> path, rendered: rendered)
+  def handle_async({:render, path}, {:ok, {generation, {:ok, rendered}}}, socket) do
+    if generation == socket.assigns.generation do
+      send_update(FileDiff, id: "file-" <> path, rendered: rendered)
 
-    {:noreply,
-     socket
-     |> assign(:rendered, Map.put(socket.assigns.rendered, path, rendered))
-     |> Searching.refresh()}
+      {:noreply,
+       socket
+       |> assign(:rendered, Map.put(socket.assigns.rendered, path, rendered))
+       |> Searching.refresh()}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_async(:check_disk, result, socket), do: {:noreply, Reloading.checked(socket, result)}
@@ -448,6 +463,30 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   # Comments are written while the Session is open.
   defp reviewable?(session), do: Reviewing.outcome(session) == nil
+
+  defp file_threads(assigns, path) do
+    threads_of(
+      remote(assigns.remote_threads, assigns.replies, assigns.replying, assigns.session) ++
+        Reloading.placed(assigns.threads, assigns.view),
+      path
+    )
+  end
+
+  # The Comment being edited, for the file whose Threads hold it: the other files are not
+  # told, so editing one Comment does not draw every file again.
+  defp editing_in(nil, _threads), do: nil
+
+  defp editing_in(editing, threads) do
+    if Enum.any?(threads, fn thread ->
+         Enum.any?(editable_comments(thread), &(&1.id == editing))
+       end),
+       do: editing
+  end
+
+  # A Thread already on the Forge holds the human's reply Drafts; the Forge's own Comments
+  # can't be edited and have no id.
+  defp editable_comments(%Akshually.Forge.RemoteThread{drafts: drafts}), do: drafts
+  defp editable_comments(thread), do: thread.comments
 
   # The composer, for the file it is on.
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
@@ -654,15 +693,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
             id={"file-" <> file.path}
             file={file}
             layout={@diff_layout}
-            threads={
-              threads_of(
-                remote(@remote_threads, @replies, @replying, @session) ++
-                  Reloading.placed(@threads, @view),
-                file.path
-              )
-            }
+            generation={@generation}
+            threads={file_threads(assigns, file.path)}
             composer={composer_in(@composer, file.path)}
-            editing={@editing}
+            editing={editing_in(@editing, file_threads(assigns, file.path))}
             open?={reviewable?(@session)}
             viewed?={Viewing.viewed?(@viewed, file.path)}
           />

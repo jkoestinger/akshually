@@ -93,6 +93,7 @@ defmodule AkshuallyWeb.PublishLiveTest do
       view |> element("#composer") |> render_submit(%{body: "Name this."})
 
       {:ok, reopened, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(reopened)
 
       assert has_element?(reopened, "[data-thread=T1] .badge", "Draft")
     end

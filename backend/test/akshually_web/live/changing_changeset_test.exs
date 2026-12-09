@@ -199,6 +199,80 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
     end
   end
 
+  describe "a Changeset replaced while the page is open" do
+    defp waiting_ids(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=waiting-]")
+      |> LazyHTML.attribute("id")
+    end
+
+    test "has its placeholders made anew, so one that was near during the reload asks again",
+         %{repo: repo, session: session, conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      before = waiting_ids(view)
+      assert length(before) == 2
+
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n")
+      agent_asks_again(session)
+      render_async(view)
+
+      refute waiting_ids(view) -- before == []
+      assert length(waiting_ids(view)) == 2
+    end
+
+    test "is not coloured for a file that came near while it was loading", %{
+      repo: repo,
+      session: session,
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      TestRepo.write!(repo, "lib.rs", "fn z() {}\n")
+      agent_asks_again(session)
+
+      # The reload is on its way: the old Changeset is still shown, and nothing is made of it.
+      render_hook(view, "near", %{"path" => "lib.rs"})
+      render_async(view)
+
+      assert has_element?(view, ~s([data-file="lib.rs"][data-state="waiting"]))
+      refute code(view) =~ "fnb(){}"
+    end
+
+    test "moves Search to the new lines", %{repo: repo, session: session, view: view} do
+      render_click(view, "search_open", %{})
+      render_change(view, "search", %{"query" => "fn b"})
+      assert view |> element("#search-count") |> render() =~ "1 of 1"
+
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn b2() {}\n")
+      agent_asks_again(session)
+      show(view)
+
+      assert view |> element("#search-count") |> render() =~ "1 of 2"
+    end
+
+    test "can be searched at once, before it has loaded", %{session: session, conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_click(view, "search_open", %{})
+      render_change(view, "search", %{"query" => "fn b"})
+      render_async(view)
+
+      assert view |> element("#search-count") |> render() =~ "1 of 1"
+    end
+
+    test "that can't be read is said, and the old one is not passed off as the new",
+         %{repo: repo, session: session, view: view} do
+      File.rm_rf!(repo)
+      AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: :human})
+      render_async(view)
+
+      assert has_element?(view, "[role=alert].alert-error")
+      refute has_element?(view, "[data-file]")
+    end
+  end
+
   describe "the changes since the last Round" do
     setup %{repo: repo, view: view} do
       comment_on(view, 2)

@@ -22,6 +22,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.Searching
+  alias Phoenix.LiveView.AsyncResult
 
   @doc "The page starts out showing the full Changeset, with nothing on offer, and starts checking."
   @spec init(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -31,6 +32,8 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     assign(socket,
       offered: false,
       view: :full,
+      generation: nil,
+      loading_generation: nil,
       since_available: false,
       forge_etag: nil,
       forge_timer: false,
@@ -100,20 +103,76 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   def forge_checked(socket, _unchanged_or_failed), do: socket
 
-  @doc "Reads the Changeset in the view chosen, off the page's process."
+  @doc """
+  Reads the Changeset in the view chosen, off the page's process. The one shown stays on
+  screen, marked loading, until the new one lands (`changeset_loaded/2`).
+  """
   @spec load_changeset(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def load_changeset(socket) do
     %{session: session, view: view} = socket.assigns
+    generation = System.unique_integer([:positive, :monotonic])
 
-    assign_async(socket, [:changeset, :viewed], fn ->
+    socket
+    |> assign(
+      loading_generation: generation,
+      changeset: loading(socket.assigns[:changeset]),
+      viewed: loading(socket.assigns[:viewed])
+    )
+    |> start_async(:changeset, fn ->
       case Reviewing.changeset(session, view) do
         {:ok, changeset} ->
-          {:ok, %{changeset: changeset, viewed: Reviewing.viewed_paths(session, changeset)}}
+          {:ok, generation, changeset, Reviewing.viewed_paths(session, changeset)}
 
         {:error, message} ->
-          {:error, message}
+          {:error, generation, message}
       end
     end)
+  end
+
+  defp loading(%AsyncResult{} = result), do: AsyncResult.loading(result)
+  defp loading(nil), do: AsyncResult.loading()
+
+  @doc """
+  The Changeset arrived. It gets a generation of its own: what is coloured or rendered for
+  it, and the placeholders waiting for it, carry that number, so nothing made for an earlier
+  Changeset is ever drawn into this one. Search runs again over the new lines. A Changeset
+  that can't be read replaces the one shown, so a view that was not loaded is not passed off
+  as the one chosen.
+  """
+  @spec changeset_loaded(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def changeset_loaded(socket, {:ok, {:ok, generation, changeset, viewed}}) do
+    if generation == socket.assigns.loading_generation do
+      socket
+      |> assign(
+        generation: generation,
+        changeset: AsyncResult.ok(socket.assigns.changeset, changeset),
+        viewed: AsyncResult.ok(socket.assigns.viewed, viewed)
+      )
+      |> Searching.refresh()
+    else
+      socket
+    end
+  end
+
+  def changeset_loaded(socket, {:ok, {:error, generation, message}}) do
+    if generation == socket.assigns.loading_generation,
+      do: changeset_failed(socket, {:error, message}),
+      else: socket
+  end
+
+  def changeset_loaded(socket, {:exit, reason}),
+    do:
+      changeset_failed(
+        socket,
+        {:error, "can't read the changes: #{Exception.format_exit(reason)}"}
+      )
+
+  defp changeset_failed(socket, error) do
+    assign(socket,
+      generation: nil,
+      changeset: AsyncResult.failed(AsyncResult.loading(), error),
+      viewed: AsyncResult.failed(AsyncResult.loading(), error)
+    )
   end
 
   @doc "The timer ran: look at the disk, and again later."
@@ -170,7 +229,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   """
   @spec changed(Phoenix.LiveView.Socket.t(), :human | :agent) :: Phoenix.LiveView.Socket.t()
   def changed(socket, by) do
-    session = Reviewing.get_session!(socket.assigns.session.id)
+    session = socket.assigns.session
 
     view =
       cond do
@@ -213,7 +272,6 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
     socket
     |> assign(requested: MapSet.new(), rendered: %{})
-    |> Searching.refresh()
     |> load_changeset()
   end
 
