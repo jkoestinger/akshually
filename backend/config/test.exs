@@ -3,7 +3,11 @@ import Config
 # Tests keep their state, database included, in a throwaway directory
 # (removed by test/test_helper.exs), never in the user's real state directory.
 test_state_dir = Path.join(System.tmp_dir!(), "akshually-test-#{System.pid()}")
-config :akshually, state_dir: test_state_dir, serve_socket: false
+# No config file: a developer's own settings must not change what the tests see.
+config :akshually,
+  state_dir: test_state_dir,
+  config_file: Path.join(test_state_dir, "no-config.toml"),
+  serve_socket: false
 
 config :ash,
   policies: [show_policy_breakdowns?: true],
