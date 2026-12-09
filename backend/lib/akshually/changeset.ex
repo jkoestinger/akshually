@@ -71,19 +71,21 @@ defmodule Akshually.Changeset do
         {:ok, file}
 
       file ->
-        old = Highlight.lines(path, side(changeset, changeset.base, path))
-        new = Highlight.lines(path, side(changeset, changeset.tree, path))
+        old = path |> Highlight.lines(side(changeset, changeset.base, path)) |> List.to_tuple()
+        new = path |> Highlight.lines(side(changeset, changeset.tree, path)) |> List.to_tuple()
         {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
     end
   end
 
-  defp colour_line(%{kind: :removed, old: n} = line, old, _new),
-    do: Map.put(line, :html, Enum.at(old, n - 1))
-
-  defp colour_line(%{new: n} = line, _old, new) when is_integer(n),
-    do: Map.put(line, :html, Enum.at(new, n - 1))
-
+  defp colour_line(%{kind: :removed, old: n} = line, old, _new), do: put_html(line, old, n)
+  defp colour_line(%{new: n} = line, _old, new) when is_integer(n), do: put_html(line, new, n)
   defp colour_line(line, _old, _new), do: Map.put(line, :html, escape(line.text))
+
+  # A side shorter than the diff says (a textconv or a changed file) shows the line plain.
+  defp put_html(line, side, n) when n >= 1 and n <= tuple_size(side),
+    do: Map.put(line, :html, elem(side, n - 1))
+
+  defp put_html(line, _side, _n), do: Map.put(line, :html, escape(line.text))
 
   # A file missing from a side (added, deleted) has no text there.
   defp side(%{repo: repo}, rev, path) do

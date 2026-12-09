@@ -160,7 +160,9 @@
 
 .viewer [class^="l-keyword"], .viewer [class^="l-tag"], .viewer [class^="l-conditional"],
 .viewer [class^="l-repeat"], .viewer [class^="l-include"] { color: var(--syn-keyword); }
-.viewer [class^="l-string"], .viewer [class^="l-markup-link"] { color: var(--syn-string); }
+.viewer [class^="l-string"], .viewer [class^="l-markup-link"], .viewer [class^="l-markup-raw"] { color: var(--syn-string); }
+.viewer [class^="l-markup-heading"], .viewer [class^="l-markup-bold"], .viewer [class^="l-label"] { color: var(--syn-function); }
+.viewer [class^="l-character"] { color: var(--syn-constant); }
 .viewer [class^="l-comment"] { color: var(--syn-comment); font-style: italic; }
 .viewer [class^="l-function"], .viewer [class^="l-constructor"] { color: var(--syn-function); }
 .viewer [class^="l-type"], .viewer [class^="l-module"], .viewer [class^="l-attribute"],

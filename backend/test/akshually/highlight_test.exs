@@ -24,14 +24,29 @@ defmodule Akshually.HighlightTest do
   end
 
   test "covers the languages the Window names" do
-    for path <-
-          ~w(a.rs a.ex a.exs a.ts a.tsx a.js a.mjs a.py a.go a.json a.toml a.yaml a.md a.sh a.html a.css) do
-      assert [line] = Highlight.lines(path, "x\n")
-      assert is_binary(line)
-    end
+    snippets = %{
+      "a.rs" => ~s|fn main() { let s = "x"; }|,
+      "a.ex" => ~s|defmodule A do\n  def a, do: "x"\nend|,
+      "a.exs" => ~s|IO.puts("x")|,
+      "a.ts" => ~s|const a: string = "x";|,
+      "a.tsx" => ~s|const a = <div className="x" />;|,
+      "a.js" => ~s|const a = "x";|,
+      "a.mjs" => ~s|export const a = "x";|,
+      "a.py" => ~s|def a():\n    return "x"|,
+      "a.go" => ~s|func main() { a := "x" }|,
+      "a.json" => ~s|{"a": 1}|,
+      "a.toml" => ~s|[a]\nb = "x"|,
+      "a.yaml" => ~s|a: "x"|,
+      "a.md" => "# Title",
+      "a.sh" => ~s|echo "x"|,
+      "a.html" => ~s|<div class="x">y</div>|,
+      "a.css" => "a { color: red; }"
+    }
 
-    assert [html] = Highlight.lines("a.json", ~s({"a": 1}\n))
-    assert html =~ "<span"
+    for {path, snippet} <- snippets do
+      assert [first | _] = Highlight.lines(path, snippet <> "\n")
+      assert first =~ ~s(<span class="l-), "#{path} is not coloured"
+    end
   end
 
   test "shows a text too large to colour plain" do
