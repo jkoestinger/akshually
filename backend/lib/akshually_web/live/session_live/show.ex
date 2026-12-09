@@ -449,6 +449,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
       </div>
 
+      <ReadingAids.bar changeset={@changeset} />
       <Reloading.bar
         offered={@offered}
         view={@view}
@@ -466,7 +467,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
         Waiting for the agent. You can go on writing Comments: they go with the next Round.
       </p>
 
-      <ReadingAids.bar changeset={@changeset} />
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">

@@ -121,7 +121,6 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
         type="button"
         class="btn btn-sm btn-ghost"
         data-shortcuts-open
-        onclick="document.getElementById('shortcuts').showModal()"
       >
         Shortcuts
       </button>
@@ -157,6 +156,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             this.el.addEventListener("click", (event) => {
               const button = event.target.closest("[data-visit]")
               if (button) this.visit(button.dataset.visit)
+              if (event.target.closest("[data-shortcuts-open]")) document.getElementById("shortcuts").showModal()
             })
             this.handleEvent("visit_thread", ({id}) => this.land(id))
           },
@@ -184,7 +184,10 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
           escape(target, field) {
             const composer = document.getElementById("composer")
             if (!composer) return
-            if (field && !(target.tagName === "TEXTAREA" && composer.contains(target) && target.value.trim() === "")) return
+            // Only an empty Comment is thrown away, never one that has been written.
+            const text = composer.querySelector("textarea")
+            if (text && text.value.trim() !== "") return
+            if (field && target !== text) return
             this.pushEvent("cancel_composer", {})
           },
           // The first Thread of the diff that is not above the top of the view, for the server
