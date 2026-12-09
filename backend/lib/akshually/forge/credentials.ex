@@ -12,13 +12,46 @@ defmodule Akshually.Forge.Credentials do
   alias Akshually.Config.Settings
   alias Akshually.Forge.Host
 
-  @type sources :: %{gh: Path.t(), env: %{optional(String.t()) => String.t()}, config: Path.t()}
+  @gitlab_token_variables ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"]
 
-  @doc "The `gh` on `PATH`, this process's environment and the config file."
+  @type sources :: %{
+          gh: Path.t(),
+          glab: Path.t(),
+          env: %{optional(String.t()) => String.t()},
+          config: Path.t()
+        }
+
+  @doc "The `gh` and `glab` on `PATH`, this process's environment and the config file."
   @spec from_env() :: sources()
   def from_env do
     Application.get_env(:akshually, :credential_sources) ||
-      %{gh: "gh", env: System.get_env(), config: Settings.file()}
+      %{gh: "gh", glab: "glab", env: System.get_env(), config: Settings.file()}
+  end
+
+  @doc """
+  A GitLab token for `host`: `glab`'s (it has none to give while it keeps tokens in the OS
+  keyring), then `GITLAB_TOKEN` if `host` is the one `GITLAB_HOST` names (gitlab.com when
+  unset), as `glab` does, then the one pasted into the host's `[[hosts]]` entry.
+  """
+  @spec gitlab_token(Host.t(), sources()) :: {:ok, String.t()} | {:error, :none}
+  def gitlab_token(%Host{} = host, sources) do
+    # `glab` answers with its environment's token whatever the host: ask for its config only.
+    clean = for variable <- @gitlab_token_variables, do: {variable, nil}
+    env_host = bare_host(sources.env["GITLAB_HOST"] || "gitlab.com")
+
+    found =
+      cli_token(sources.glab, ["config", "get", "token", "--host", host.host], env: clean) ||
+        if(String.downcase(env_host) == String.downcase(host.host),
+          do: non_empty(sources.env["GITLAB_TOKEN"])
+        ) ||
+        non_empty(host.token)
+
+    if found, do: {:ok, found}, else: {:error, :none}
+  end
+
+  # `GITLAB_HOST` is taken by `glab` with or without a scheme.
+  defp bare_host(value) do
+    value |> String.trim() |> String.replace(~r{^[a-z]+://}i, "") |> String.trim_trailing("/")
   end
 
   @doc """
@@ -42,8 +75,8 @@ defmodule Akshually.Forge.Credentials do
   end
 
   # What the program prints, if it succeeds with some output. A missing program is no token.
-  defp cli_token(program, args) do
-    case System.cmd(program, args) do
+  defp cli_token(program, args, options \\ []) do
+    case System.cmd(program, args, options) do
       {output, 0} -> non_empty(output)
       {_output, _failed} -> nil
     end
