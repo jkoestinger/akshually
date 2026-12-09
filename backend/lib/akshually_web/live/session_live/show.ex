@@ -25,8 +25,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         {:ok,
          socket
          |> assign(:session, session)
-         |> assign(:shown, %{})
-         |> assign(:loading, MapSet.new())
+         |> assign(:requested, MapSet.new())
          |> assign_async(:changeset, fn -> load_changeset(session) end)}
 
       {:error, _not_found} ->
@@ -55,15 +54,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
   # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
   # and only once.
   def handle_event("near", %{"path" => path}, socket) do
-    %{changeset: changeset, shown: shown, loading: loading} = socket.assigns
+    %{changeset: changeset, requested: requested} = socket.assigns
 
-    if changeset.ok? and listed?(changeset.result, path) and not Map.has_key?(shown, path) and
-         not MapSet.member?(loading, path) do
+    if changeset.ok? and listed?(changeset.result, path) and not MapSet.member?(requested, path) do
       changeset = changeset.result
 
       {:noreply,
        socket
-       |> assign(:loading, MapSet.put(loading, path))
+       |> assign(:requested, MapSet.put(requested, path))
        |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)}
     else
       {:noreply, socket}
@@ -74,16 +72,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   @impl true
   def handle_async({:colour, path}, {:ok, {:ok, file}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:shown, Map.put(socket.assigns.shown, path, file))
-     |> assign(:loading, MapSet.delete(socket.assigns.loading, path))}
+    send_update(AkshuallyWeb.SessionLive.FileDiff, id: "file-" <> path, coloured: file)
+    {:noreply, socket}
   end
 
   def handle_async({:colour, path}, _failed, socket) do
     {:noreply,
      socket
-     |> assign(:loading, MapSet.delete(socket.assigns.loading, path))
+     |> assign(:requested, MapSet.delete(socket.assigns.requested, path))
      |> put_flash(:error, "can't colour #{path}")}
   end
 
@@ -116,27 +112,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <div role="alert" class="alert alert-error">{message}</div>
         </:failed>
         <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
-        <section
+        <.live_component
           :for={file <- changeset.files}
-          data-file={file.path}
-          data-state={state(file, @shown)}
-          class="rounded-box border border-base-300"
-        >
-          <h2 class="border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
-            {file.path}
-            <span :if={file.status != :modified} class="badge badge-sm ml-2">{file.status}</span>
-          </h2>
-          <p :if={file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
-          <div
-            :if={state(file, @shown) == "waiting"}
-            id={"waiting-" <> file.path}
-            phx-hook=".NearViewport"
-            data-path={file.path}
-            style={"min-height: #{length(file.lines) * 1.25}rem"}
-          >
-          </div>
-          <pre :if={state(file, @shown) == "shown"} class="viewer overflow-x-auto text-sm"><code><.diff_line :for={line <- Map.fetch!(@shown, file.path).lines} line={line} /></code></pre>
-        </section>
+          module={AkshuallyWeb.SessionLive.FileDiff}
+          id={"file-" <> file.path}
+          file={file}
+        />
       </.async_result>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".NearViewport">
@@ -158,32 +139,4 @@ defmodule AkshuallyWeb.SessionLive.Show do
     </Layouts.app>
     """
   end
-
-  defp state(%{binary?: true}, _shown), do: "binary"
-
-  defp state(%{path: path}, shown),
-    do: if(Map.has_key?(shown, path), do: "shown", else: "waiting")
-
-  # The line numbers and the +/- are drawn from `data-gutter` by CSS, so they are not text
-  # and are not copied with it.
-  attr :line, :map, required: true
-
-  defp diff_line(assigns) do
-    ~H"""
-    <span data-kind={@line.kind} data-gutter={gutter(@line)} class="viewer-line">{[
-      Phoenix.HTML.raw(@line.html),
-      "\n"
-    ]}</span>
-    """
-  end
-
-  defp gutter(%{kind: kind, old: old, new: new}) when kind in [:added, :removed, :context] do
-    marker = %{added: "+", removed: "-", context: " "}[kind]
-    "#{pad(old)} #{pad(new)} #{marker}"
-  end
-
-  defp gutter(_line), do: ""
-
-  defp pad(nil), do: "    "
-  defp pad(number), do: number |> Integer.to_string() |> String.pad_leading(4)
 end

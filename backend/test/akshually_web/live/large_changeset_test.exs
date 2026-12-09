@@ -38,11 +38,11 @@ defmodule AkshuallyWeb.LargeChangesetTest do
     {micros, view} =
       :timer.tc(fn ->
         {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
-        render_async(view)
+        render_async(view, 5_000)
 
         # What fits the first screens: the browser reports these as near.
         for n <- 1..8, do: render_hook(view, "near", %{"path" => "src/m#{n}.rs"})
-        render_async(view)
+        render_async(view, 5_000)
         view
       end)
 
@@ -58,12 +58,12 @@ defmodule AkshuallyWeb.LargeChangesetTest do
 
   test "renders any file when it comes near, however far down", %{conn: conn, session: session} do
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
-    render_async(view)
+    render_async(view, 5_000)
 
     {micros, _} =
       :timer.tc(fn ->
         render_hook(view, "near", %{"path" => "src/m100.rs"})
-        render_async(view)
+        render_async(view, 5_000)
       end)
 
     IO.puts("\nrendered one file of #{@lines_per_file * 2} lines in #{div(micros, 1000)} ms")

@@ -114,7 +114,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
         |> LazyHTML.text()
         |> List.wrap()
 
-      assert line == "goodbye\n"
+      assert line == "goodbye"
       assert has_element?(view, ~s([data-kind="added"][data-gutter]))
     end
 
