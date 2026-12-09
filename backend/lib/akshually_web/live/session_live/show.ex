@@ -19,6 +19,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Changeset
   alias Akshually.Preferences
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Conversing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.Reloading
@@ -67,6 +68,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
       {:error, message} -> {:error, message}
     end
   end
+
+  # A reload takes the Threads the Forge has at the new head.
+  defp reload_remote_threads(%{assigns: %{session: %{source: :pull_request} = session}} = socket),
+    do: assign_async(socket, :remote_threads, fn -> load_remote_threads(session) end)
+
+  defp reload_remote_threads(socket), do: socket
 
   @impl true
   def handle_event("approve", _params, socket) do
@@ -193,6 +200,18 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("open_publish", _params, socket),
     do: {:noreply, assign(socket, :publishing, true)}
 
+  def handle_event("reply", %{"thread" => id, "body" => body}, socket),
+    do: {:noreply, Conversing.reply(socket, id, body)}
+
+  def handle_event("resolve", %{"id" => id}, socket),
+    do: {:noreply, Conversing.resolve(socket, id)}
+
+  def handle_event("reopen", %{"id" => id}, socket),
+    do: {:noreply, Conversing.reopen(socket, id)}
+
+  def handle_event("take_turn_back", _params, socket),
+    do: {:noreply, Conversing.take_turn_back(socket)}
+
   def handle_event("hand_over_round", _params, socket) do
     case Reviewing.hand_over_round(socket.assigns.session, Reloading.shown_tree(socket)) do
       {:ok, _round} -> {:noreply, assign(socket, composer: nil, editing: nil)}
@@ -298,6 +317,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_async(:check_disk, result, socket), do: {:noreply, Reloading.checked(socket, result)}
   def handle_async(:reload, result, socket), do: {:noreply, Reloading.reloaded(socket, result)}
 
+  def handle_async(:check_forge, result, socket),
+    do: {:noreply, Reloading.forge_checked(socket, result)}
+
   def handle_async({:render, path}, _failed, socket) do
     {:noreply, put_flash(socket, :error, "can't render #{path}")}
   end
@@ -317,13 +339,18 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_info(%Phoenix.Socket.Broadcast{event: "changeset", payload: %{by: by}}, socket),
     do:
       {:noreply,
-       socket |> load(Reviewing.get_session!(socket.assigns.session.id)) |> Reloading.changed(by)}
+       socket
+       |> load(Reviewing.get_session!(socket.assigns.session.id))
+       |> Reloading.changed(by)
+       |> reload_remote_threads()}
 
   def handle_info({PublishDialog, :closed}, socket),
     do: {:noreply, assign(socket, :publishing, false)}
 
   def handle_info(:tick_disk, socket), do: {:noreply, Reloading.tick(socket)}
   def handle_info(:check_disk, socket), do: {:noreply, Reloading.check(socket)}
+  def handle_info(:tick_forge, socket), do: {:noreply, Reloading.tick_forge(socket)}
+  def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
@@ -373,8 +400,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
   defp composer_in(_composer, _path), do: nil
 
-  defp drafts(threads) do
-    for thread <- threads, comment <- thread.comments, Reviewing.draft?(comment), do: comment
+  # "Hand over 2 Drafts": what the next Round carries, a reopened Thread being one of it too.
+  defp hand_over_label(threads) do
+    count = Reviewing.to_hand_over(threads)
+    noun = if Enum.any?(threads, & &1.reopened), do: "item", else: "Draft"
+    "Hand over #{count} #{noun}#{if count == 1, do: "", else: "s"}"
   end
 
   @impl true
@@ -402,13 +432,21 @@ defmodule AkshuallyWeb.SessionLive.Show do
             {if @session.turn == :human, do: "Your Turn", else: "Agent's Turn"}
           </span>
           <button
-            :if={@session.source == :local and @session.turn == :human and drafts(@threads) != []}
+            :if={
+              @session.source == :local and @session.turn == :human and
+                Reviewing.to_hand_over(@threads) > 0
+            }
             class="btn btn-secondary"
             phx-click="hand_over_round"
           >
-            Hand over {length(drafts(@threads))} {if length(drafts(@threads)) == 1,
-              do: "Draft",
-              else: "Drafts"}
+            {hand_over_label(@threads)}
+          </button>
+          <button
+            :if={@session.source == :local and @session.turn == :agent}
+            class="btn btn-outline"
+            phx-click="take_turn_back"
+          >
+            Take the Turn back
           </button>
           <button class="btn" phx-click="close">Close</button>
           <%!-- A Pull Request's Verdict is given by Publishing its Drafts. --%>
@@ -445,7 +483,23 @@ defmodule AkshuallyWeb.SessionLive.Show do
         session={@session}
       />
 
-      <Reloading.bar offered={@offered} view={@view} since_available={@since_available} />
+      <Reloading.bar
+        offered={@offered}
+        view={@view}
+        since_available={@since_available}
+        source={@session.source}
+        pull_request_state={@pull_request_state}
+      />
+      <p
+        :if={
+          @session.source == :local and @session.turn == :agent and Reviewing.outcome(@session) == nil
+        }
+        data-waiting
+        class="alert alert-info alert-soft text-sm"
+      >
+        Waiting for the agent. You can go on writing Comments: they go with the next Round.
+      </p>
+
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">

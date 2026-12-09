@@ -59,19 +59,54 @@ defmodule Akshually.Forge.GitHub do
   def pull_request(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- context(host),
          {:ok, pull} <- get_json(ctx, url(ctx, pr, ["pulls", to_string(pr.number)]), pr) do
-      {:ok,
-       %{
-         pr
-         | url: pull["html_url"],
-           title: pull["title"],
-           author: get_in(pull, ["user", "login"]),
-           head_branch: get_in(pull, ["head", "ref"]),
-           head_sha: get_in(pull, ["head", "sha"]),
-           base_branch: get_in(pull, ["base", "ref"]),
-           base_sha: get_in(pull, ["base", "sha"])
-       }}
+      {:ok, pull_request_from(pr, pull)}
     end
   end
+
+  @doc """
+  The Pull Request as the Forge has it now, asked conditionally: `etag` is the one the last
+  answer came with, and GitHub answers a 304, which costs no rate limit, while nothing
+  changed. The caller keeps the ETag, so the adapter holds no state.
+  """
+  @impl Akshually.Forge
+  def update(%Host{} = host, %PullRequest{} = pr, etag) do
+    with {:ok, ctx} <- context(host),
+         url = url(ctx, pr, ["pulls", to_string(pr.number)]),
+         {:ok, response} <- send_request(ctx, :get, url, conditional(etag)) do
+      updated(ctx, pr, response)
+    end
+  end
+
+  defp updated(_ctx, _pr, %{status: 304}), do: {:ok, :unchanged}
+
+  defp updated(ctx, pr, response) do
+    with {:ok, pull} <-
+           decode(ctx, response, {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}) do
+      {:ok, pull_request_from(pr, pull), response.headers["etag"]}
+    end
+  end
+
+  defp conditional(nil), do: []
+  defp conditional(etag), do: [{"if-none-match", etag}]
+
+  defp pull_request_from(pr, pull) do
+    %{
+      pr
+      | url: pull["html_url"],
+        title: pull["title"],
+        author: get_in(pull, ["user", "login"]),
+        head_branch: get_in(pull, ["head", "ref"]),
+        head_sha: get_in(pull, ["head", "sha"]),
+        base_branch: get_in(pull, ["base", "ref"]),
+        base_sha: get_in(pull, ["base", "sha"]),
+        state: state(pull)
+    }
+  end
+
+  defp state(%{"merged" => true}), do: :merged
+  defp state(%{"merged_at" => at}) when is_binary(at), do: :merged
+  defp state(%{"state" => "closed"}), do: :closed
+  defp state(_open), do: :open
 
   @doc """
   The Changeset: each file with the lines of GitHub's own patch, so a Thread's line is the

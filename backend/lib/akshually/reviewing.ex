@@ -25,6 +25,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.SessionBase
   alias Akshually.Reviewing.Thread
+  alias Akshually.Reviewing.ThreadRules
 
   require Ash.Query
 
@@ -49,7 +50,10 @@ defmodule Akshually.Reviewing do
     end
 
     resource Review
-    resource Thread
+
+    resource Thread do
+      define :get_thread, action: :read, get_by: [:id]
+    end
 
     resource Comment do
       define :get_comment, action: :read, get_by: [:id]
@@ -222,6 +226,53 @@ defmodule Akshually.Reviewing do
           })
         end
     end
+  end
+
+  @doc """
+  The human reloads a Pull Request after a push: the Review is pinned to the head the Forge
+  has now, and the Threads follow their code or become Outdated, as `reanchor/2` does for
+  local work (it says so to the Window). The Forge is asked first, so a failure leaves the
+  Session as it was. Blocks on the network.
+  """
+  @spec reload_pull_request(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
+  def reload_pull_request(%Session{source: :pull_request} = session, by) do
+    with {:ok, host, pinned} <- forge_pull_request(session),
+         {:ok, now} <- Forge.pull_request(host, pinned),
+         :ok <- repin(session, now) do
+      reanchor(session, by)
+    else
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
+  @doc """
+  Asks the Forge whether the Pull Request of `session` received a push, or was merged or
+  closed, since its Review was pinned. `etag` is the one the last answer came with: the answer
+  is `:unchanged` while the Forge says nothing changed since, which costs no rate limit.
+  Blocks on the network.
+  """
+  @spec check_pull_request(Session.t(), String.t() | nil) ::
+          {:ok, :unchanged}
+          | {:ok, %{pushed?: boolean(), state: :open | :merged | :closed}, String.t() | nil}
+          | {:error, String.t()}
+  def check_pull_request(%Session{source: :pull_request} = session, etag) do
+    with {:ok, host, pinned} <- forge_pull_request(session),
+         {:ok, now, etag} <- Forge.update(host, pinned, etag) do
+      {:ok, %{pushed?: now.head_sha != pinned.head_sha, state: now.state}, etag}
+    else
+      {:ok, :unchanged} -> {:ok, :unchanged}
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
+  defp repin(session, pr) do
+    [review | _] = reviews(session)
+
+    review
+    |> Ash.Changeset.for_update(:repin, %{head_sha: pr.head_sha, base_sha: pr.base_sha})
+    |> Ash.update!()
+
+    :ok
   end
 
   @doc "How `session` is named: its branch for local work, `acme/web #482` for a Pull Request."
@@ -585,13 +636,13 @@ defmodule Akshually.Reviewing do
     end
   end
 
-  @doc "Every Thread of `session`, by number, with its Comments."
+  @doc "Every Thread of `session`, by number, with its Comments and whether its Session is open (`open?`)."
   @spec threads(Session.t()) :: [Thread.t()]
   def threads(%Session{} = session) do
     Thread
     |> Ash.Query.filter(session_id == ^session.id)
     |> Ash.Query.sort(number: :asc)
-    |> Ash.Query.load(:comments)
+    |> Ash.Query.load([:comments, :open?])
     |> Ash.read!()
   end
 
@@ -643,6 +694,121 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The human takes the Turn back from an agent that works on, to go on drafting, hand over
+  another Round or close the Session. Rounds the agent never got are withdrawn: their
+  Comments are Drafts again. Errors unless the Session is open and it is the agent's Turn.
+  """
+  @spec take_turn_back(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
+  def take_turn_back(%Session{id: id}) do
+    Session |> Ash.get!(id) |> Ash.Changeset.for_update(:take_turn_back) |> Ash.update()
+  end
+
+  @doc """
+  How many things handing over now would carry: the human's Drafts, and the Threads they
+  reopened. `threads` come from `threads/1`.
+  """
+  @spec to_hand_over([Thread.t()]) :: non_neg_integer()
+  def to_hand_over(threads) do
+    Enum.sum(
+      for thread <- threads do
+        Enum.count(thread.comments, &ThreadRules.draft?/1) + if(thread.reopened, do: 1, else: 0)
+      end
+    )
+  end
+
+  @doc """
+  The human replies in `thread`, a Draft that goes with the next Round. Errors when the
+  Comment is empty, the Thread is still all Drafts, or the Session has ended.
+  """
+  @spec reply_in_thread(Thread.t(), String.t()) :: {:ok, Comment.t()} | {:error, Exception.t()}
+  def reply_in_thread(%Thread{id: id}, body), do: reply(Ash.get!(Thread, id), :human, body)
+
+  @doc "The human marks `thread` Resolved. Errors when it is Resolved already, or is still all Drafts."
+  @spec resolve_thread(Thread.t()) :: {:ok, Thread.t()} | {:error, Exception.t()}
+  def resolve_thread(%Thread{id: id}), do: resolve(Ash.get!(Thread, id), :human)
+
+  @doc "The human reopens a Resolved `thread`, whoever resolved it. The next Round tells the agent."
+  @spec reopen_thread(Thread.t()) :: {:ok, Thread.t()} | {:error, Exception.t()}
+  def reopen_thread(%Thread{id: id}) do
+    Thread |> Ash.get!(id) |> Ash.Changeset.for_update(:reopen) |> Ash.update()
+  end
+
+  @typedoc "Why the agent's `reply` or `resolve` was refused, beside an exception."
+  @type agent_error ::
+          :ended
+          | {:no_session, Path.t(), String.t()}
+          | {:unknown_thread, String.t()}
+
+  @doc """
+  The agent replies to the Thread `name` (`"T3"`) in the Session of the work in `cwd`. The
+  human sees it at once. Only a Thread a Round carried is the agent's to answer.
+  """
+  @spec agent_reply(Path.t(), String.t(), String.t()) ::
+          {:ok, Comment.t()} | {:error, agent_error() | String.t() | Exception.t()}
+  def agent_reply(cwd, name, body) do
+    with {:ok, thread} <- agent_thread(cwd, name), do: reply(thread, :agent, body)
+  end
+
+  @doc "The agent marks the Thread `name` in the Session of the work in `cwd` Resolved."
+  @spec agent_resolve(Path.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
+  def agent_resolve(cwd, name) do
+    with {:ok, thread} <- agent_thread(cwd, name), do: resolve(thread, :agent)
+  end
+
+  defp reply(%Thread{id: id, session_id: session_id}, author, body) do
+    Comment
+    |> Ash.Changeset.for_create(:reply, %{
+      thread_id: id,
+      session_id: session_id,
+      author: author,
+      body: body
+    })
+    |> Ash.create()
+  end
+
+  defp resolve(thread, by) do
+    thread |> Ash.Changeset.for_update(:resolve, %{by: by}) |> Ash.update()
+  end
+
+  # The Thread the agent's call names, in the Session it is working on: never a new Session.
+  defp agent_thread(cwd, name) do
+    with {:ok, repo} <- Git.toplevel(cwd),
+         {:ok, branch} <- Git.branch(repo),
+         {:ok, session} <- agent_session(repo, branch) do
+      find_carried_thread(session, name)
+    end
+  end
+
+  defp agent_session(repo, branch) do
+    case current_session(repo, branch) do
+      {:ok, nil} -> {:error, {:no_session, repo, branch}}
+      {:ok, %Session{ending: nil} = session} -> {:ok, session}
+      {:ok, _ended} -> {:error, :ended}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp find_carried_thread(session, name) do
+    with {:ok, number} <- thread_number(name),
+         [thread] <- threads(session) |> Enum.filter(&(&1.number == number)),
+         true <- ThreadRules.carried?(thread) do
+      {:ok, thread}
+    else
+      _unknown -> {:error, {:unknown_thread, name}}
+    end
+  end
+
+  defp thread_number("T" <> digits) do
+    case Integer.parse(digits) do
+      {number, ""} -> {:ok, number}
+      _not_a_number -> :error
+    end
+  end
+
+  defp thread_number(_name), do: :error
+
   @doc "The agent asks for review again: the Turn becomes the human's."
   @spec give_turn_to_human(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
   def give_turn_to_human(%Session{id: id}) do
@@ -689,13 +855,20 @@ defmodule Akshually.Reviewing do
   @doc "The Threads `round` carries, by number, each with the Comments it carries."
   @spec round_threads(Round.t()) :: [{Thread.t(), [Comment.t()]}]
   def round_threads(%Round{id: id}) do
-    Comment
-    |> Ash.Query.filter(round_id == ^id)
-    |> Ash.Query.sort(inserted_at: :asc, id: :asc)
-    |> Ash.Query.load(:thread)
+    carried =
+      Comment
+      |> Ash.Query.filter(round_id == ^id)
+      |> Ash.Query.sort(inserted_at: :asc, id: :asc)
+      |> Ash.Query.load(:thread)
+      |> Ash.read!()
+      |> Enum.group_by(& &1.thread.id)
+
+    # A reopened Thread goes with the Round even when no Comment of it does.
+    Thread
+    |> Ash.Query.filter(id in ^Map.keys(carried) or reopened_round_id == ^id)
+    |> Ash.Query.sort(number: :asc)
     |> Ash.read!()
-    |> Enum.group_by(& &1.thread)
-    |> Enum.sort_by(fn {thread, _comments} -> thread.number end)
+    |> Enum.map(&{&1, Map.get(carried, &1.id, [])})
   end
 
   @doc """
@@ -713,15 +886,22 @@ defmodule Akshually.Reviewing do
           comments: Enum.map(comments, &wire_comment(&1, number))
         }
 
-        # The CLI reads a missing `outdated` as false.
-        if thread.outdated, do: Map.put(base, :outdated, true), else: base
+        # The CLI reads what is missing as unset: not Resolved, not Outdated, not Reopened.
+        base
+        |> put_if(:resolved, thread.resolved_by)
+        |> put_if(:reopened, thread.reopened_round_id == round.id || nil)
+        |> put_if(:outdated, thread.outdated || nil)
       end
 
     %{outcome: :round, number: number, threads: threads}
   end
 
   defp wire_comment(comment, round) do
-    base = %{author: comment.author, body: comment.body, round: round}
-    if comment.suggestion, do: Map.put(base, :suggestion, comment.suggestion), else: base
+    %{author: comment.author, body: comment.body, round: round}
+    |> put_if(:suggestion, comment.suggestion)
   end
+
+  # What the CLI reads as absent when it is left out.
+  defp put_if(map, _key, nil), do: map
+  defp put_if(map, key, value), do: Map.put(map, key, value)
 end

@@ -6,9 +6,9 @@
       "type": "uuid",
       "source": "id",
       "references": null,
-      "primary_key?": true,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": true
     },
     {
       "default": "nil",
@@ -16,9 +16,9 @@
       "type": "bigint",
       "source": "number",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -26,9 +26,9 @@
       "type": "text",
       "source": "kind",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -36,9 +36,9 @@
       "type": "text",
       "source": "path",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": true,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -46,9 +46,9 @@
       "type": "text",
       "source": "side",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": true,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -56,9 +56,9 @@
       "type": "bigint",
       "source": "start_line",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": true,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -66,9 +66,9 @@
       "type": "bigint",
       "source": "end_line",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": true,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -76,9 +76,39 @@
       "type": "text",
       "source": "excerpt",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
+    },
+    {
+      "default": "nil",
+      "size": null,
+      "type": "text",
+      "source": "resolved_by",
+      "references": null,
+      "allow_nil?": true,
+      "generated?": false,
+      "primary_key?": false
+    },
+    {
+      "default": "false",
+      "size": null,
+      "type": "boolean",
+      "source": "reopened",
+      "references": null,
+      "allow_nil?": false,
+      "generated?": false,
+      "primary_key?": false
+    },
+    {
+      "default": "nil",
+      "size": null,
+      "type": "uuid",
+      "source": "reopened_round_id",
+      "references": null,
+      "allow_nil?": true,
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "false",
@@ -86,9 +116,9 @@
       "type": "boolean",
       "source": "outdated",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -96,9 +126,9 @@
       "type": "text",
       "source": "forge_id",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": true,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -106,9 +136,9 @@
       "type": "utc_datetime_usec",
       "source": "inserted_at",
       "references": null,
-      "primary_key?": false,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     },
     {
       "default": "nil",
@@ -132,13 +162,13 @@
         "destination_attribute_default": null,
         "destination_attribute_generated": null
       },
-      "primary_key?": false,
       "allow_nil?": false,
-      "generated?": false
+      "generated?": false,
+      "primary_key?": false
     }
   ],
   "table": "threads",
-  "hash": "574458DBF415F1C3D707C8D2DF335A5F3278035910673F7CF27F1888C52AA484",
+  "hash": "8581DC547D93C1EDED5FE1544369FE20EC13DEB76D6DF79D4BF7FEA1CE7ACB9F",
   "multitenancy": {
     "global": null,
     "attribute": null,
@@ -151,15 +181,15 @@
         "session_id",
         "forge_id"
       ],
-      "base_filter": null,
       "nils_distinct?": true,
+      "base_filter": null,
       "index_name": "threads_forge_thread_index"
     }
   ],
   "repo": "Elixir.Akshually.Repo",
   "strict?": false,
-  "base_filter": null,
   "custom_indexes": [],
+  "base_filter": null,
   "custom_statements": [],
   "has_create_action": true
 }

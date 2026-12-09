@@ -198,6 +198,21 @@ defmodule Akshually.E2E.CliTest do
       {:ok, _round} = Reviewing.hand_over_round(session)
     end
 
+    # Runs a `review` that gets Round 1 with T1 and prints it, so the Thread is the agent's.
+    defp handed_over_thread(dir, repo) do
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+
+      hand_over(repo, [
+        {%{kind: :lines, side: :new, path: "lib.rs", start: 2, end: 3}, "Why two?"}
+      ])
+
+      assert {_round, 0} = Task.await(cli, 10_000)
+
+      Poll.until("the Round to be acknowledged", fn ->
+        Reviewing.pending_round(wait_for_session()) == nil
+      end)
+    end
+
     test "review prints the handed over Round as markdown and exits 0", %{dir: dir, repo: repo} do
       repo_with_work(repo)
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
@@ -271,6 +286,71 @@ defmodule Akshually.E2E.CliTest do
 
       assert out =~ "# Round 1\n"
       assert out =~ "## T1 · whole Review\n\nAdd a changelog entry.\n"
+    end
+
+    test "reply and resolve answer at once and change the Thread", %{dir: dir, repo: repo} do
+      repo_with_work(repo)
+      handed_over_thread(dir, repo)
+      session = wait_for_session()
+
+      assert E2E.cli(repo, ["reply", "T1", "Done."], env(dir)) == {"", 0}
+
+      assert E2E.cli(repo, ["reply", "T1", "-"], env(dir), "Second line\nwith `code`\n") ==
+               {"", 0}
+
+      assert E2E.cli(repo, ["resolve", "T1"], env(dir)) == {"", 0}
+
+      assert [thread] = Reviewing.threads(session)
+      assert thread.resolved_by == :agent
+
+      assert Enum.map(thread.comments, &{&1.author, &1.body}) == [
+               human: "Why two?",
+               agent: "Done.",
+               agent: "Second line\nwith `code`\n"
+             ]
+    end
+
+    test "a Thread the human reopened comes back in the next Round, marked Reopened", %{
+      dir: dir,
+      repo: repo
+    } do
+      repo_with_work(repo)
+      handed_over_thread(dir, repo)
+      session = wait_for_session()
+      {:ok, _} = Reviewing.give_turn_to_human(session)
+      {:ok, _} = Reviewing.resolve_thread(hd(Reviewing.threads(session)))
+      {:ok, _} = Reviewing.reopen_thread(hd(Reviewing.threads(session)))
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      {out, 0} = E2E.cli(repo, ["review"], env(dir))
+
+      assert out =~ "# Round 2\n"
+      assert out =~ "## T1 · lib.rs, new lines 2-3 · Reopened\n"
+      assert out =~ "The human reopened this Thread"
+    end
+
+    test "reply or resolve for an unknown Thread exits 1 and says what to run", %{
+      dir: dir,
+      repo: repo
+    } do
+      repo_with_work(repo)
+      handed_over_thread(dir, repo)
+
+      for args <- [["reply", "T9", "Hi"], ["resolve", "T9"]] do
+        assert {out, 1} = E2E.cli(repo, args, env(dir))
+        assert out =~ "no Thread T9"
+        assert out =~ "run `akshually review`"
+      end
+    end
+
+    test "reply or resolve with no Session exits 1 and says what to run", %{dir: dir} do
+      other = TestRepo.init!()
+
+      for args <- [["reply", "T1", "Hi"], ["resolve", "T1"]] do
+        assert {out, 1} = E2E.cli(other, args, env(dir))
+        assert out =~ "no Session for"
+        assert out =~ "run `akshually review` first"
+      end
     end
 
     test "review outside a repository exits 1 and says why", %{dir: dir} do

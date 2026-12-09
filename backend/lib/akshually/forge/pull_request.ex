@@ -4,7 +4,8 @@ defmodule Akshually.Forge.PullRequest do
   `number`) and what the Forge says about it. The domain never sees a Forge's own shape.
 
   `head_sha` is the commit its Changeset shows, `base_sha` the commit it was compared
-  against when fetched (the target branch's tip on GitHub).
+  against when fetched (the target branch's tip on GitHub). `state` is whether the Forge
+  still has it open, or it was merged or closed there.
   """
 
   @type t :: %__MODULE__{
@@ -17,7 +18,8 @@ defmodule Akshually.Forge.PullRequest do
           head_branch: String.t() | nil,
           base_branch: String.t() | nil,
           head_sha: String.t() | nil,
-          base_sha: String.t() | nil
+          base_sha: String.t() | nil,
+          state: :open | :merged | :closed
         }
 
   defstruct [
@@ -30,6 +32,7 @@ defmodule Akshually.Forge.PullRequest do
     :head_branch,
     :base_branch,
     :head_sha,
-    :base_sha
+    :base_sha,
+    state: :open
   ]
 end

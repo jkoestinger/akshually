@@ -32,6 +32,11 @@ defmodule Akshually.Reviewing.Review do
       accept [:session_id, :head_sha, :base_sha]
     end
 
+    update :repin do
+      description "The Pull Request's Review takes the commits the Forge has now (a reload)."
+      accept [:head_sha, :base_sha]
+    end
+
     update :set_options do
       description "Takes the options of the agent's latest `review` call."
       accept [:base_ref, :range, :untracked]

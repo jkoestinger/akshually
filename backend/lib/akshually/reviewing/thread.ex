@@ -6,6 +6,10 @@ defmodule Akshually.Reviewing.Thread do
   discarded Thread's number is never given again. It keeps the code it was written
   against as its `excerpt`. Threads are only started through `start`, and go when their
   opening Draft is discarded.
+
+  It is Resolved once either party marks it (`resolved_by`), and the human can reopen it:
+  the next Round tells the agent of a reopening, even without a new Comment, and
+  `reopened_round_id` says which Round did. Who may do what is in `ThreadRules`.
   """
 
   use Ash.Resource,
@@ -21,7 +25,8 @@ defmodule Akshually.Reviewing.Thread do
   sqlite do
     table "threads"
     repo Akshually.Repo
-    migration_defaults outdated: "false"
+    # So the migration can add the columns to a table that already holds Threads.
+    migration_defaults outdated: "false", reopened: "false"
   end
 
   actions do
@@ -29,6 +34,43 @@ defmodule Akshually.Reviewing.Thread do
 
     destroy :discard do
       description "Takes the Thread away with its opening Draft. Only `Comment.discard` calls it."
+    end
+
+    update :resolve do
+      description "Either party marks the Thread as dealt with."
+      require_atomic? false
+      argument :by, :atom, allow_nil?: false, constraints: [one_of: [:human, :agent]]
+      change {Changes.CheckThreadAction, action: :resolve}
+      change set_attribute(:resolved_by, arg(:by))
+      # A reopening not yet handed over no longer needs telling.
+      change set_attribute(:reopened, false)
+    end
+
+    update :reopen do
+      description "The human reopens a Resolved Thread; the next Round tells the agent."
+      require_atomic? false
+      change {Changes.CheckThreadAction, action: :reopen}
+      change set_attribute(:resolved_by, nil)
+      change set_attribute(:reopened, true)
+    end
+
+    update :carry_reopening do
+      description "A Round tells the agent of the reopening. Only handing over a Round calls it."
+      require_atomic? false
+      argument :round_id, :uuid, allow_nil?: false
+      change set_attribute(:reopened, false)
+      change set_attribute(:reopened_round_id, arg(:round_id))
+    end
+
+    update :withdraw_reopening do
+      description "The Round that told of the reopening is withdrawn: it needs telling again, unless the Thread is Resolved again."
+      require_atomic? false
+
+      change fn changeset, _context ->
+        changeset
+        |> Ash.Changeset.force_change_attribute(:reopened_round_id, nil)
+        |> Ash.Changeset.force_change_attribute(:reopened, changeset.data.resolved_by == nil)
+      end
     end
 
     update :reanchor do
@@ -60,6 +102,7 @@ defmodule Akshually.Reviewing.Thread do
     module AkshuallyWeb.Endpoint
     prefix "session"
     publish_all :create, [:session_id], event: "changed"
+    publish_all :update, [:session_id], event: "changed"
     publish_all :destroy, [:session_id], event: "changed"
   end
 
@@ -84,6 +127,15 @@ defmodule Akshually.Reviewing.Thread do
       public?: true,
       constraints: [allow_empty?: true, trim?: false]
 
+    # Who marked it Resolved, while it is.
+    attribute :resolved_by, :atom, public?: true, constraints: [one_of: [:human, :agent]]
+
+    # The human reopened it and no Round has told the agent yet.
+    attribute :reopened, :boolean, allow_nil?: false, default: false, public?: true
+
+    # The Round that told the agent of the reopening, until it is withdrawn.
+    attribute :reopened_round_id, :uuid
+
     # Whether its Anchor no longer exists in the Changeset: it keeps its last Anchor and its
     # excerpt. Set by `reanchor`.
     attribute :outdated, :boolean, allow_nil?: false, default: false, public?: true
@@ -98,6 +150,13 @@ defmodule Akshually.Reviewing.Thread do
   relationships do
     belongs_to :session, Session, allow_nil?: false, public?: true
     has_many :comments, Comment, sort: [inserted_at: :asc, id: :asc]
+  end
+
+  calculations do
+    calculate :open?, :boolean, expr(is_nil(session.ending)) do
+      description "Whether its Session is still open: an ended one takes no more from either party."
+      public? true
+    end
   end
 
   identities do

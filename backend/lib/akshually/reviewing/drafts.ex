@@ -5,12 +5,9 @@ defmodule Akshually.Reviewing.Drafts do
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Thread
 
-  @doc """
-  Whether `comment` is a Draft: no Round has carried it and no Publish has sent it.
-  """
+  @doc "Whether `comment` is a Draft: the human's, with no Round carrying it and no Publish sending it."
   @spec draft?(Comment.t()) :: boolean()
-  def draft?(%Comment{round_id: round_id, published_at: published_at}),
-    do: round_id == nil and published_at == nil
+  defdelegate draft?(comment), to: Akshually.Reviewing.ThreadRules
 
   @doc "`:ok`, or why `comment` isn't the human's own Draft to edit or discard."
   @spec check_editable(Comment.t()) :: :ok | {:error, String.t()}

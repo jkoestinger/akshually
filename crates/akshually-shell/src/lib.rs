@@ -1,9 +1,19 @@
 //! The shell's hold on the backend (ADR 0005): starting it with a free port and a token of this
 //! launch only, waiting until it serves, and stopping it. The backend ends with its stdin: the
 //! shell keeps the pipe's write end, so the end of the Window, and the end of the shell by any
-//! means, close it.
+//! means, close it. It also does what the backend asks of the shell: desktop notifications, and
+//! installing and restarting into an Update (ADR 0003).
 
 #![warn(clippy::unwrap_used)] // Tests may unwrap; production code may not (CODING_STANDARDS.md).
+
+mod link;
+mod relaunch;
+mod serve;
+mod updates;
+
+pub use relaunch::relaunch;
+pub use serve::{Desktop, serve};
+pub use updates::{CHECK_EVERY, InstallError, Updates, check_and_report, watch_updates};
 
 use std::ffi::OsString;
 use std::fs::File;

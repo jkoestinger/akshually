@@ -7,14 +7,16 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
-use akshually_core::{Paths, ipc};
-use akshually_shell::{Backend, Launch, ReadyError};
+use akshually_core::update::{Releases, Updater, installed_exe};
+use akshually_core::{Paths, Settings, ipc};
+use akshually_shell::{Backend, CHECK_EVERY, Desktop, Launch, ReadyError, Updates, relaunch, serve, watch_updates};
 
 /// Names the `akshually` binary to run as the backend, when it isn't the one beside the shell.
 const CLI_ENV: &str = "AKSHUALLY_CLI";
@@ -58,9 +60,17 @@ fn run() -> Result<()> {
         }
     }
     let url = backend.window_url().parse().context("the backend's address is not a URL")?;
+    let token = backend.token().to_owned();
+    let paths = Paths::from_env();
+    // The update replaces the `akshually` install: the shell itself runs from an unpacked copy.
+    let cli = cli()?.canonicalize().context("can't find the akshually install")?;
+    let updates = Arc::new(Updates::new(Updater::new(Releases::from_env(), cli.clone()), Settings::file_from_env()));
     let backend = Arc::new(Mutex::new(Some(backend)));
+    let restarting = Arc::new(AtomicBool::new(false));
 
     let watched = backend.clone();
+    let restartable = backend.clone();
+    let watching_restart = restarting.clone();
     let app = tauri::Builder::default()
         .setup(move |app| {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -78,6 +88,10 @@ fn run() -> Result<()> {
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(WATCH);
+                    // A restart stops the backend on purpose, and exits when it is done.
+                    if watching_restart.load(Ordering::SeqCst) {
+                        continue;
+                    }
                     let gone = watched.lock().map_or(true, |mut b| b.as_mut().is_none_or(|b| b.exited().is_some()));
                     if gone {
                         handle.exit(1);
@@ -85,6 +99,23 @@ fn run() -> Result<()> {
                     }
                 }
             });
+
+            // What the backend asks of the shell, and the check for a newer Release (ADR 0003).
+            let desktop: Arc<dyn Desktop> = Arc::new(AppDesktop {
+                handle: app.handle().clone(),
+                backend: restartable,
+                restarting,
+                paths: paths.clone(),
+                installed: installed_exe(&cli),
+            });
+            let served = paths.clone();
+            let checked = updates.clone();
+            std::thread::spawn(move || {
+                if let Err(error) = serve(&served, &token, updates, desktop) {
+                    eprintln!("akshually: the link to the backend ended: {error:#}");
+                }
+            });
+            watch_updates(paths, checked, CHECK_EVERY);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -99,6 +130,55 @@ fn run() -> Result<()> {
         }
     });
     Ok(())
+}
+
+/// What the backend asks of the shell, done with the Window and the OS.
+struct AppDesktop {
+    handle: AppHandle,
+    backend: Arc<Mutex<Option<Backend>>>,
+    /// Set while a restart stops the backend, so the watcher doesn't take that for a crash.
+    restarting: Arc<AtomicBool>,
+    paths: Paths,
+    /// The binary of the install, which an Update has replaced: what a restart runs.
+    installed: PathBuf,
+}
+
+impl Desktop for AppDesktop {
+    fn focused(&self) -> bool {
+        self.handle.get_webview_window("main").and_then(|window| window.is_focused().ok()).unwrap_or(false)
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        let (title, body) = (title.to_owned(), body.to_owned());
+        // The D-Bus call blocks.
+        std::thread::spawn(move || {
+            // Icon by name and the desktop entry's name, so the shell shows the installed icon.
+            let mut notification = notify_rust::Notification::new();
+            notification.appname("Akshually").icon("akshually").summary(&title).body(&body);
+            #[cfg(target_os = "linux")]
+            notification.hint(notify_rust::Hint::DesktopEntry("akshually".into()));
+            let _ = notification.show();
+        });
+    }
+
+    fn restart(&self) {
+        self.restarting.store(true, Ordering::SeqCst);
+        let backend = self.backend.lock().ok().and_then(|mut slot| slot.take());
+        let (handle, paths, installed) = (self.handle.clone(), self.paths.clone(), self.installed.clone());
+        std::thread::spawn(move || {
+            let restarted = match backend {
+                Some(backend) => relaunch(backend, &paths, &installed, STOP_GRACE),
+                None => Err(anyhow::anyhow!("the backend is already gone")),
+            };
+            match restarted {
+                Ok(()) => handle.exit(0),
+                Err(error) => {
+                    eprintln!("akshually: can't restart: {error:#}");
+                    handle.exit(1);
+                }
+            }
+        });
+    }
 }
 
 /// The `akshually` binary that serves the backend: the one beside this shell, which is how both

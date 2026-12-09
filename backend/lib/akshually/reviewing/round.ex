@@ -29,6 +29,10 @@ defmodule Akshually.Reviewing.Round do
       accept [:session_id, :number, :tree]
     end
 
+    destroy :withdraw do
+      description "The human took the Turn back before the agent got the Round. Only `Session.take_turn_back` calls it."
+    end
+
     update :acknowledge do
       description "The agent got the Round."
       require_atomic? false

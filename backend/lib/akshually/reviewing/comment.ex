@@ -3,7 +3,8 @@ defmodule Akshually.Reviewing.Comment do
   A Comment: a single message inside a Thread, in markdown, optionally with a code
   suggestion.
 
-  Until a Round carries it, it is a Draft, and the human can edit or discard their own.
+  Until a Round carries it, it is a Draft, and the human can edit or discard their own. The
+  agent's Comments are no Drafts: the human sees them at once and no Round carries them.
   """
 
   use Ash.Resource,
@@ -28,6 +29,18 @@ defmodule Akshually.Reviewing.Comment do
     create :write do
       description "Writes a Comment as a Draft. Only `Thread.start` calls it."
       accept [:thread_id, :session_id, :author, :body, :suggestion]
+    end
+
+    create :reply do
+      description "Either party answers in a Thread a Round carried. The human's reply is a Draft."
+      accept [:thread_id, :session_id, :author, :body]
+      change Changes.Reply
+    end
+
+    update :withdraw do
+      description "A withdrawn Round gives the human's Comment back as a Draft. Only taking the Turn back calls it."
+      require_atomic? false
+      change set_attribute(:round_id, nil)
     end
 
     update :edit do
