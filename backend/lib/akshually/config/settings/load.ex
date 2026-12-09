@@ -20,7 +20,7 @@ defmodule Akshually.Config.Settings.Load do
 
     with {:ok, table} <- table(file),
          {:ok, attributes} <- validate(table) do
-      {:ok, [struct!(Settings, attributes)]}
+      {:ok, [struct!(Settings, Map.put(attributes, :file, file))]}
     else
       {:error, :unreadable, reason} ->
         {:error, "can't read #{file}: #{:file.format_error(reason)}"}

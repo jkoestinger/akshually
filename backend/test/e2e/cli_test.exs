@@ -94,9 +94,10 @@ defmodule Akshually.E2E.CliTest do
         cli = Task.async(fn -> E2E.cli(repo, ["review" | args], env(dir)) end)
         session = wait_for_session()
         {:ok, changeset} = Reviewing.changeset(session)
-        {:ok, ended} = Reviewing.approve(session)
+        {:ok, _ended} = Reviewing.approve(session)
         Task.await(cli, 10_000)
-        {:ok, _} = Reviewing.acknowledge(ended)
+        # The CLI acknowledges what it printed; the next call opens a new Session after that.
+        Poll.until("the outcome to be acknowledged", fn -> Reviewing.list_sessions!() == [] end)
         changeset.files |> Enum.map(& &1.path) |> Enum.sort()
       end
 
@@ -134,14 +135,12 @@ defmodule Akshually.E2E.CliTest do
       Application.put_env(:akshually, :config_file, config)
       on_exit(fn -> Application.put_env(:akshually, :config_file, previous) end)
 
-      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
-      session = wait_for_session()
+      {out, status} = E2E.cli(repo, ["review"], env(dir))
 
-      assert {:error, message} = Reviewing.changeset(session)
-      assert message =~ config
-      assert message =~ "is not a valid akshually config"
-      {:ok, _} = Reviewing.approve(session)
-      Task.await(cli, 10_000)
+      assert status == 1
+      assert out =~ config
+      assert out =~ "is not a valid akshually config"
+      assert Reviewing.list_sessions!() == []
     end
 
     test "review --format json prints the outcome as JSON", %{dir: dir, repo: repo} do
@@ -285,6 +284,26 @@ defmodule Akshually.E2E.CliTest do
 
       assert files == ["after.txt"]
 
+      call(dir, %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}})
+      Task.await(cli, 30_000)
+    end
+
+    test "the launched app reads the config file AKSHUALLY_CONFIG names", ctx do
+      %{dir: dir, repo: repo, env: env} = ctx
+      config = Path.join(dir, "config.toml")
+      File.write!(config, "untracked = false\n")
+      env = List.keystore(env, "AKSHUALLY_CONFIG", 0, {"AKSHUALLY_CONFIG", config})
+      TestRepo.write!(repo, "tracked.txt", "t\n")
+      TestRepo.commit!(repo, "tracked")
+      TestRepo.write!(repo, "tracked.txt", "edited\n")
+      TestRepo.write!(repo, "untracked.txt", "u\n")
+
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env) end)
+
+      %{"sessions" => [%{"id" => id, "files" => files}]} =
+        wait_for_state(dir, &(&1["sessions"] != []))
+
+      assert files == ["tracked.txt"]
       call(dir, %{v: 3, op: "test.human", cmd: %{approve: %{session: id}}})
       Task.await(cli, 30_000)
     end

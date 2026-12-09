@@ -21,12 +21,12 @@ defmodule Akshually.Config.Settings do
   end
 
   attributes do
-    # A resource wants a primary key; there is one record, whatever its values.
-    attribute :untracked, :boolean,
-      primary_key?: true,
-      allow_nil?: false,
-      default: true,
-      public?: true
+    # The file the settings were read from, which is also what a resource wants as its key.
+    attribute :file, :string, primary_key?: true, allow_nil?: false, public?: true
+
+    # Whether a local Changeset includes untracked, non-ignored files. A `review` call can
+    # override it.
+    attribute :untracked, :boolean, allow_nil?: false, default: true, public?: true
 
     # Whether a Session that becomes the human's Turn while the Window is unfocused shows an
     # OS desktop notification.

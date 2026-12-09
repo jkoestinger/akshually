@@ -140,7 +140,10 @@ defmodule Akshually.Socket.Connection do
   end
 
   defp review(%{"cwd" => cwd} = request, socket) when is_binary(cwd) do
-    with {:ok, session} <- Reviewing.request_review(cwd, review_options(request)),
+    # The claim comes before the options are applied, so a refused call changes nothing.
+    options = [{:claim, &wait_on(&1.id)} | review_options(request)]
+
+    with {:ok, session} <- Reviewing.request_review(cwd, options),
          :ok <- wait_on(session.id) do
       AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
       await_outcome(session.id, socket)
@@ -166,10 +169,11 @@ defmodule Akshually.Socket.Connection do
   end
 
   # One `review` call per Session. The registry drops the entry when this process ends,
-  # which is how a call that went away stops being waited on.
+  # which is how a call that went away stops being waited on. Waiting twice is the same wait.
   defp wait_on(session_id) do
     case Registry.register(Socket.waiters(), session_id, nil) do
       {:ok, _owner} -> :ok
+      {:error, {:already_registered, pid}} when pid == self() -> :ok
       {:error, {:already_registered, _pid}} -> {:error, :busy}
     end
   end

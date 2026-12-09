@@ -108,6 +108,21 @@ defmodule Akshually.SocketTest do
     assert %{"err" => %{"code" => "busy"}} = read(second)
   end
 
+  test "a refused review call leaves the options of the waiting one alone", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    TestRepo.write!(repo, "untracked.txt", "u\n")
+    _first = review(dir, repo)
+    session = wait_for_session(repo)
+
+    refused = call(dir, %{v: @version, op: "review", cwd: repo, untracked: false})
+
+    assert %{"err" => %{"code" => "busy"}} = refused
+    {:ok, changeset} = Akshually.Reviewing.changeset(session)
+    assert Enum.map(changeset.files, & &1.path) == ["untracked.txt"]
+  end
+
   test "a review call that goes away stops waiting, so the next one is not busy", %{
     runtime_dir: dir,
     repo: repo

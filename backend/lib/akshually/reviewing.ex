@@ -63,23 +63,35 @@ defmodule Akshually.Reviewing do
   Options say which local work is reviewed (see `Akshually.Changeset`): `:base`, `:range`
   and `:untracked`, which the Session keeps for as long as it is open. A call that attaches
   to an open Session replaces them with its own. Options that can't be used (a ref that
-  doesn't exist, a base together with a range) are an error, and no Session is opened.
+  doesn't exist, a base together with a range) are an error, and no Session is opened. So is
+  a config file that can't be used, since the Session could never show its Changeset.
+
+  `:claim` is a function called with an open Session before a call that attaches to it
+  replaces its options; when it answers an error, that is the result and the Session is left
+  as it was. The socket uses it to refuse a second waiting call.
   """
   @spec request_review(Path.t(), keyword()) ::
-          {:ok, Session.t()} | {:error, String.t() | Exception.t()}
+          {:ok, Session.t()} | {:error, term()}
   def request_review(cwd, opts \\ []) do
     options = %{base_ref: opts[:base], range: opts[:range], untracked: opts[:untracked]}
 
     with {:ok, repo} <- Git.toplevel(cwd),
          {:ok, branch} <- Git.branch(repo),
-         :ok <- Changeset.validate(repo, Keyword.take(opts, [:base, :range])) do
+         :ok <- Changeset.validate(repo, Keyword.take(opts, [:base, :range])),
+         {:ok, _settings} <- settings() do
       case current_session(repo, branch) do
         {:ok, nil} -> open_session(Map.merge(options, %{repo: repo, branch: branch}))
-        {:ok, %Session{ending: nil} = session} -> request_again(session, options)
+        {:ok, %Session{ending: nil} = session} -> attach(session, options, opts[:claim])
         {:ok, session} -> {:ok, session}
         {:error, error} -> {:error, error}
       end
     end
+  end
+
+  defp attach(session, options, nil), do: request_again(session, options)
+
+  defp attach(session, options, claim) do
+    with :ok <- claim.(session), do: request_again(session, options)
   end
 
   @doc """
