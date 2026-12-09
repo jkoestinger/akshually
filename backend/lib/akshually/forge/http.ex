@@ -17,12 +17,18 @@ defmodule Akshually.Forge.Http do
   @user_agent "akshually/" <> to_string(Mix.Project.config()[:version])
 
   @doc """
-  Sends a `GET`, or a `POST` of `json` when given, to `url` with `headers`. A request that
+  Sends `method` to `url` with `headers`, and `json` as its body when given. A request that
   never got an answer is `{:error, {:http, host, message}}`; any status is an answer.
 
   Blocks on the network.
   """
-  @spec request(Host.t(), :get | :post, String.t(), [{String.t(), String.t()}], term()) ::
+  @spec request(
+          Host.t(),
+          :get | :post | :put | :delete,
+          String.t(),
+          [{String.t(), String.t()}],
+          term()
+        ) ::
           {:ok, response()} | {:error, Akshually.Forge.reason()}
   def request(%Host{} = host, method, url, headers, json \\ nil) do
     headers = [{"user-agent", @user_agent} | headers]

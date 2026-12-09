@@ -36,11 +36,9 @@ defmodule Akshually.Forge.GitHub do
   Request names it the same.
   """
   @impl Akshually.Forge
-  def recognise(%Host{host: host}, url) do
-    with %URI{scheme: scheme, host: name, path: path} = uri when scheme in ["http", "https"] <-
-           URI.parse(url),
-         true <- is_binary(name) and is_binary(path),
-         true <- String.downcase(authority(uri)) == String.downcase(host),
+  def recognise(%Host{host: host} = github, url) do
+    with %URI{path: path} = uri <- URI.parse(url),
+         true <- is_binary(path) and Host.serves?(github, uri),
          ["", owner, repo, "pull", number | _] when owner != "" and repo != "" <-
            String.split(path, "/"),
          {number, ""} when number > 0 <- Integer.parse(number) do
@@ -48,11 +46,6 @@ defmodule Akshually.Forge.GitHub do
     else
       _other -> :error
     end
-  end
-
-  # `host` or `host:port`, the way a Host is configured.
-  defp authority(%URI{host: host, port: port, scheme: scheme}) do
-    if port in [nil, URI.default_port(scheme)], do: host, else: "#{host}:#{port}"
   end
 
   @impl Akshually.Forge

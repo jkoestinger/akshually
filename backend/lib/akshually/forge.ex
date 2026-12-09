@@ -232,12 +232,21 @@ defmodule Akshually.Forge do
   def error_message({:moved, what}),
     do: "#{what} has new commits since it was opened: reload it, then Publish"
 
-  defp no_credentials(%Host{host: host}, config) do
-    env = if github_com?(host), do: "set GITHUB_TOKEN", else: "set GH_ENTERPRISE_TOKEN"
+  defp no_credentials(%Host{kind: kind, host: host}, config) do
+    {login, env, name} =
+      case kind do
+        :gitlab ->
+          {"glab", "set GITLAB_TOKEN (with GITLAB_HOST for a host other than gitlab.com)",
+           "gitlab"}
 
-    "no credentials for #{host}: log in with `gh auth login --hostname #{host}`, #{env}, " <>
+        :github ->
+          {"gh", if(github_com?(host), do: "set GITHUB_TOKEN", else: "set GH_ENTERPRISE_TOKEN"),
+           "github"}
+      end
+
+    "no credentials for #{host}: log in with `#{login} auth login --hostname #{host}`, #{env}, " <>
       "or paste a token into #{config}:\n\n" <>
-      ~s([[hosts]]\nkind = "github"\nhost = "#{host}"\ntoken = "<your token>"\n\n) <>
+      ~s([[hosts]]\nkind = "#{name}"\nhost = "#{host}"\ntoken = "<your token>"\n\n) <>
       "then restart akshually"
   end
 end
