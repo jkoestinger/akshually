@@ -240,7 +240,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
       comment(view, "Split this file.")
 
       html = render(view)
-      [general, diff] = String.split(html, ~s(id="diff"), parts: 2)
+      [general, diff] = String.split(html, ~s(id="diffs"), parts: 2)
 
       assert general =~ "Add a changelog entry."
       assert general =~ "Split this file."

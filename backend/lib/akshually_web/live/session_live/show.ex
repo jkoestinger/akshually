@@ -1,7 +1,7 @@
 defmodule AkshuallyWeb.SessionLive.Show do
   @moduledoc """
   The Window's page for one Session: its Changeset as a coloured diff with the Threads at
-  their Anchors, General Threads above it, Hand over and Approve.
+  their Anchors, General Threads above it, Hand over, Close and Approve.
 
   It follows the Session without a reload: every change to it is broadcast, and the page
   reads the Session and its Threads again. The Changeset is computed from git off the
@@ -20,6 +20,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Preferences
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.SearchBar
+  alias AkshuallyWeb.SessionLive.Searching
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -33,7 +35,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
         {:ok,
          socket
          |> assign(:diff_layout, Preferences.diff_layout())
-         |> assign(composer: nil, editing: nil, requested: MapSet.new())
+         |> assign(:requested, MapSet.new())
+         |> assign(:search, nil)
+         |> assign(:rendered, %{})
+         |> assign(composer: nil, editing: nil)
          |> load(session)
          |> assign_async(:changeset, fn -> load_changeset(session) end)}
 
@@ -52,8 +57,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
       {:error, message} -> {:error, message}
     end
   end
-
-  # --- events ---
 
   @impl true
   def handle_event("approve", _params, socket) do
@@ -74,32 +77,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
       {:error, _error} ->
         {:noreply, put_flash(socket, :error, "can't close: this Session has ended")}
-    end
-  end
-
-  # The human chose a Diff layout: it is kept for the whole Window and every page follows it.
-  def handle_event("layout", %{"layout" => layout}, socket)
-      when layout in ~w(stacked side_by_side) do
-    case Preferences.set_diff_layout(String.to_existing_atom(layout)) do
-      {:ok, layout} -> {:noreply, assign(socket, :diff_layout, layout)}
-      {:error, _error} -> {:noreply, put_flash(socket, :error, "can't keep the Diff layout")}
-    end
-  end
-
-  # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
-  # and only once.
-  def handle_event("near", %{"path" => path}, socket) do
-    %{changeset: changeset, requested: requested} = socket.assigns
-
-    if changeset.ok? and listed?(changeset.result, path) and not MapSet.member?(requested, path) do
-      changeset = changeset.result
-
-      {:noreply,
-       socket
-       |> assign(:requested, MapSet.put(requested, path))
-       |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)}
-    else
-      {:noreply, socket}
     end
   end
 
@@ -178,12 +155,94 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # The human chose a Diff layout: it is kept for the whole Window and every page follows it.
+  def handle_event("layout", %{"layout" => layout}, socket)
+      when layout in ~w(stacked side_by_side) do
+    case Preferences.set_diff_layout(String.to_existing_atom(layout)) do
+      {:ok, layout} -> {:noreply, assign(socket, :diff_layout, layout)}
+      {:error, _error} -> {:noreply, put_flash(socket, :error, "can't keep the Diff layout")}
+    end
+  end
+
+  # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
+  # and only once.
+  def handle_event("near", %{"path" => path}, socket), do: {:noreply, colour_file(socket, path)}
+
+  def handle_event("search_open", _params, socket), do: {:noreply, Searching.open(socket)}
+  def handle_event("search_close", _params, socket), do: {:noreply, Searching.close(socket)}
+
+  def handle_event("search", %{"query" => query}, socket) do
+    {:noreply, socket |> Searching.query(query) |> reveal_match()}
+  end
+
+  def handle_event("search_step", params, socket) do
+    direction = if params["direction"] == "previous", do: :previous, else: :next
+    {:noreply, socket |> Searching.step(direction) |> reveal_match()}
+  end
+
+  # The Rendered view of a markdown file of the Changeset, or back to its diff.
+  def handle_event("toggle_rendered", %{"path" => path}, socket) do
+    %{changeset: changeset, rendered: rendered} = socket.assigns
+
+    cond do
+      Map.has_key?(rendered, path) ->
+        send_update(FileDiff, id: "file-" <> path, rendered: nil)
+        {:noreply, socket |> assign(:rendered, Map.delete(rendered, path)) |> Searching.refresh()}
+
+      changeset.ok? and listed?(changeset.result, path) ->
+        changeset = changeset.result
+
+        {:noreply,
+         start_async(socket, {:render, path}, fn -> Changeset.rendered(changeset, path) end)}
+
+      true ->
+        {:noreply, socket}
+    end
+  end
+
+  # Colours the file of `path` if it is in the Changeset and was not asked for yet.
+  defp colour_file(socket, path) do
+    %{changeset: changeset, requested: requested} = socket.assigns
+
+    if changeset.ok? and listed?(changeset.result, path) and not MapSet.member?(requested, path) do
+      changeset = changeset.result
+
+      socket
+      |> assign(:requested, MapSet.put(requested, path))
+      |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)
+    else
+      socket
+    end
+  end
+
+  # The human moved to a match: a file not rendered yet is rendered now, not when it is near.
+  # (A folded file would be unfolded here too; there is no folding yet.)
+  defp reveal_match(socket) do
+    case Searching.current_path(socket) do
+      nil -> socket
+      path -> if socket.assigns.rendered[path], do: socket, else: colour_file(socket, path)
+    end
+  end
+
   defp listed?(changeset, path), do: Enum.any?(changeset.files, &(&1.path == path))
 
   @impl true
   def handle_async({:colour, path}, {:ok, {:ok, file}}, socket) do
     send_update(FileDiff, id: "file-" <> path, coloured: file)
     {:noreply, socket}
+  end
+
+  def handle_async({:render, path}, {:ok, {:ok, rendered}}, socket) do
+    send_update(FileDiff, id: "file-" <> path, rendered: rendered)
+
+    {:noreply,
+     socket
+     |> assign(:rendered, Map.put(socket.assigns.rendered, path, rendered))
+     |> Searching.refresh()}
+  end
+
+  def handle_async({:render, path}, _failed, socket) do
+    {:noreply, put_flash(socket, :error, "can't render #{path}")}
   end
 
   def handle_async({:colour, path}, _failed, socket) do
@@ -236,7 +295,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <span data-turn={@session.turn} class="badge badge-outline">
             {if @session.turn == :human, do: "Your Turn", else: "Agent's Turn"}
           </span>
-          <button class="btn" phx-click="close">Close</button>
           <button
             :if={@session.turn == :human and drafts(@threads) != []}
             class="btn btn-secondary"
@@ -246,6 +304,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
               do: "Draft",
               else: "Drafts"}
           </button>
+          <button class="btn" phx-click="close">Close</button>
           <button class="btn btn-primary" phx-click="approve">Approve</button>
         </div>
         <span :if={Reviewing.outcome(@session) == :approved} class="badge badge-success badge-lg">
@@ -255,6 +314,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
           Abandoned
         </span>
       </div>
+
+      <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">
         <h2 class="text-sm font-semibold opacity-70">General</h2>
@@ -283,26 +344,24 @@ defmodule AkshuallyWeb.SessionLive.Show do
             {label}
           </button>
         </div>
-        <div id="diff" class="flex flex-col gap-4">
-          <.async_result :let={changeset} assign={@changeset}>
-            <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
-            <:failed :let={{:error, message}}>
-              <div role="alert" class="alert alert-error">{message}</div>
-            </:failed>
-            <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
-            <.live_component
-              :for={file <- changeset.files}
-              module={FileDiff}
-              id={"file-" <> file.path}
-              file={file}
-              layout={@diff_layout}
-              threads={threads_of(@threads, file.path)}
-              composer={composer_in(@composer, file.path)}
-              editing={@editing}
-              open?={Reviewing.outcome(@session) == nil}
-            />
-          </.async_result>
-        </div>
+        <.async_result :let={changeset} assign={@changeset}>
+          <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
+          <:failed :let={{:error, message}}>
+            <div role="alert" class="alert alert-error">{message}</div>
+          </:failed>
+          <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
+          <.live_component
+            :for={file <- changeset.files}
+            module={FileDiff}
+            id={"file-" <> file.path}
+            file={file}
+            layout={@diff_layout}
+            threads={threads_of(@threads, file.path)}
+            composer={composer_in(@composer, file.path)}
+            editing={@editing}
+            open?={Reviewing.outcome(@session) == nil}
+          />
+        </.async_result>
       </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".KeepPlace">

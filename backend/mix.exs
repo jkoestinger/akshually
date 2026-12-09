@@ -83,6 +83,7 @@ defmodule Akshually.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
+      {:mdex, "~> 0.12"},
       {:lumis, "~> 0.10"},
       # One dependency per language the Window colours; a language without one is shown plain.
       {:lumis_wasm_rust, "~> 0.26"},
