@@ -125,6 +125,20 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     |> redraw()
   end
 
+  @doc """
+  Rounds the agent never got were withdrawn (the human took the Turn back): the changes
+  since the last Round are now those since the one before it, or, with none left, no longer
+  on offer and the page goes back to the full Changeset.
+  """
+  @spec rewound(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def rewound(%{assigns: %{view: :since_last_round}} = socket) do
+    if Reviewing.last_round_tree(socket.assigns.session) == nil,
+      do: socket |> assign(:view, :full) |> redraw(),
+      else: redraw(socket)
+  end
+
+  def rewound(socket), do: socket
+
   @doc "The human chose which changes to see."
   @spec show(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def show(socket, "since_last_round") when socket.assigns.since_available,

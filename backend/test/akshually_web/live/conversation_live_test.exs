@@ -137,6 +137,26 @@ defmodule AkshuallyWeb.ConversationLiveTest do
       assert Reviewing.turn(Reviewing.get_session!(session.id)) == :human
     end
 
+    test "withdraws the changes since a Round the agent never got, back to everything", %{
+      conn: conn
+    } do
+      repo = TestRepo.init!()
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      view |> element(~s(button[phx-value-view="since_last_round"])) |> render_click()
+      assert has_element?(view, ~s(button[phx-value-view="full"][aria-pressed="false"]))
+
+      view |> element("button", "Take the Turn back") |> render_click()
+
+      refute has_element?(view, ~s([aria-label="Changes shown"]))
+      assert render_async(view) =~ "lib.rs"
+      assert Reviewing.last_round_tree(session) == nil
+    end
+
     test "offers neither reply nor taking back once the Session ended", %{
       view: view,
       session: session

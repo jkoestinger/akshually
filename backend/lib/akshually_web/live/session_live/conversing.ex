@@ -8,6 +8,7 @@ defmodule AkshuallyWeb.SessionLive.Conversing do
   import Phoenix.LiveView, only: [put_flash: 3]
 
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Reloading
 
   @doc "The human replies in the Thread `id`, a Draft that goes with the next Round."
   @spec reply(Phoenix.LiveView.Socket.t(), String.t(), String.t()) :: Phoenix.LiveView.Socket.t()
@@ -24,8 +25,12 @@ defmodule AkshuallyWeb.SessionLive.Conversing do
 
   @doc "The human takes the Turn back from the agent."
   @spec take_turn_back(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def take_turn_back(socket),
-    do: act(socket, fn -> Reviewing.take_turn_back(socket.assigns.session) end)
+  def take_turn_back(socket) do
+    case Reviewing.take_turn_back(socket.assigns.session) do
+      {:ok, _session} -> Reloading.rewound(socket)
+      {:error, error} -> put_flash(socket, :error, message(error))
+    end
+  end
 
   defp thread(id), do: Reviewing.get_thread!(id)
 
