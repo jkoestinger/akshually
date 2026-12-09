@@ -9,10 +9,13 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 use akshually_core::Paths;
+use akshually_core::backend::current_exe;
 use akshually_core::ipc::{self, Connection};
 
-/// How long a CLI call waits for the app it launched to listen before giving up.
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a CLI call waits for the app it launched to listen before giving up. The first start
+/// after an install unpacks the embedded backend (about 100 MB) and migrates the database, on a
+/// slow disk.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// The first wait between tries to reach a launched app, doubling up to [`MAX_RETRY`], so a
 /// quick start is noticed at once without spinning through a slow one.
 const FIRST_RETRY: Duration = Duration::from_millis(10);
@@ -21,8 +24,8 @@ const MAX_RETRY: Duration = Duration::from_millis(200);
 
 /// Connects to the running app, launching it when none answers.
 ///
-/// Environment: `AKSHUALLY_NO_LAUNCH` fails instead of launching; `AKSHUALLY_HEADLESS` launches
-/// the app without UI (tests).
+/// Environment: `AKSHUALLY_NO_LAUNCH` fails instead of launching, and `AKSHUALLY_HEADLESS`
+/// launches the app without a Window.
 pub(crate) fn connect_or_launch(paths: &Paths) -> Result<Connection> {
     match ipc::connect(paths) {
         Err(e) if no_app(&e) => {}
@@ -72,9 +75,10 @@ fn launch(paths: &Paths) -> Result<Child> {
         .open(paths.app_log())
         .with_context(|| format!("can't open {}", paths.app_log().display()))?;
     // Canonical, so on macOS the PATH symlink resolves into the app bundle.
-    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually binary")?;
+    let exe = current_exe().context("can't find the akshually binary")?;
     let mut cmd = Command::new(exe);
     cmd.arg("app");
+    // The Window is the default; tests and servers with no display ask for none.
     if std::env::var_os("AKSHUALLY_HEADLESS").is_some() {
         cmd.arg("--headless");
     }

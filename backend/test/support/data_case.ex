@@ -1,0 +1,33 @@
+defmodule Akshually.DataCase do
+  @moduledoc """
+  The setup for tests that use the domain: the real database, emptied before each test.
+
+  Tests using it must not run async, since they share the one database.
+  """
+
+  use ExUnit.CaseTemplate
+
+  setup do
+    Akshually.DataCase.empty_tables()
+    :ok
+  end
+
+  @doc "Deletes every Session and what hangs on it."
+  @spec empty_tables() :: :ok
+  def empty_tables do
+    # Straight to the tables: the domain has no way to delete, and tests must start clean.
+    Enum.each(
+      [
+        "viewed_files",
+        "comments",
+        "threads",
+        "rounds",
+        "reviews",
+        "sessions",
+        "session_bases",
+        "preferences"
+      ],
+      &Akshually.Repo.query!("delete from #{&1}")
+    )
+  end
+end

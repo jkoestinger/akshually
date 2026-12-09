@@ -1,0 +1,95 @@
+defmodule AkshuallyWeb.SessionLive.SearchBar do
+  @moduledoc """
+  The search field of a Session's page, with the match count and next and previous, and the
+  keys that drive Search: Ctrl+F (Cmd+F) opens it, Enter goes to the next match, Shift+Enter
+  to the previous and Escape closes it, as in the Rust app.
+  """
+
+  use AkshuallyWeb, :html
+
+  alias AkshuallyWeb.SessionLive.Searching
+
+  # How long the field waits after a key before it searches, so typing doesn't search each letter.
+  @debounce_ms 150
+
+  defp debounce_ms, do: @debounce_ms
+
+  attr :search, :map, default: nil, doc: "the search state, nil while the field is closed"
+
+  @doc "The search field, with its count and the buttons to step through the matches."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
+  def bar(assigns) do
+    ~H"""
+    <div id="search-keys" phx-hook=".SearchKeys"></div>
+    <form
+      :if={@search}
+      id="search-bar"
+      phx-change="search"
+      phx-submit="search_step"
+      class="sticky top-0 z-10 flex items-center gap-2 bg-base-100 py-2"
+    >
+      <input
+        id="search-input"
+        type="search"
+        name="query"
+        value={@search.query}
+        placeholder="Search the code…"
+        autocomplete="off"
+        phx-debounce={debounce_ms()}
+        class="input input-sm input-bordered w-72"
+      />
+      <span id="search-count" class="text-sm opacity-70">{Searching.count_label(@search)}</span>
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        phx-click="search_step"
+        phx-value-direction="previous"
+        aria-label="Previous match"
+      >
+        Previous
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        phx-click="search_step"
+        phx-value-direction="next"
+        aria-label="Next match"
+      >
+        Next
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        phx-click="search_close"
+        aria-label="Close search"
+      >
+        Close
+      </button>
+    </form>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".SearchKeys">
+      export default {
+        mounted() {
+          const input = () => document.getElementById("search-input")
+          this.onKey = (event) => {
+            const chord = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey
+            if (chord && event.key.toLowerCase() === "f") {
+              event.preventDefault()
+              const focus = () => { const el = input(); if (el) { el.focus(); el.select() } }
+              if (input()) focus(); else this.pushEvent("search_open", {}, focus)
+            } else if (event.key === "Escape" && input()) {
+              this.pushEvent("search_close", {})
+            } else if (event.key === "Enter" && event.shiftKey && document.activeElement === input()) {
+              event.preventDefault()
+              this.pushEvent("search_step", {direction: "previous"})
+            }
+          }
+          window.addEventListener("keydown", this.onKey)
+        },
+        destroyed() {
+          window.removeEventListener("keydown", this.onKey)
+        }
+      }
+    </script>
+    """
+  end
+end

@@ -9,3 +9,7 @@ The Stack is detected, not declared: a Pull Request belongs to the Stack of the 
 - **One Review and one Verdict for the Stack, fanned out to every Pull Request**: dropped because a Forge takes a review per Pull Request, and a Stack is often approved at the bottom while its top still needs changes.
 - **Separate Sessions, linked for navigation**: keeps "one Session, one Changeset", but an agent co-reviewing a Stack would block on one Pull Request at a time, and the Stack Changeset would belong to no Session.
 - **Comments on the Stack Changeset**: left out. A Forge anchors a comment in one Pull Request's own diff, and mapping a line of the Stack Changeset back through the heads in between is unreliable, so the Stack Changeset is for reading only.
+
+## Status in the rewrite
+
+The first Release of the rewrite ([ADR 0005](0005-phoenix-and-ash-in-a-tauri-shell.md)) leaves Stacks out: a Session on a Pull Request holds that one Review. The decision stands and Stacks are to return.

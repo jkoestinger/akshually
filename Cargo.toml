@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/akshually"]
 
 [workspace.package]
-version = "0.0.8"
+version = "0.1.0-rc.1"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/jkoestinger/akshually"
@@ -14,7 +14,6 @@ publish = false
 
 [workspace.dependencies]
 akshually-core = { path = "crates/akshually-core" }
-akshually-ui = { path = "crates/akshually-ui" }
 akshually-testkit = { path = "crates/akshually-testkit" }
 
 # Rune is pre-release: pin one `dev` revision and upgrade it deliberately (ADR 0001).
@@ -32,7 +31,6 @@ dirs = "6"
 mockito = "1.7"
 # Desktop notifications on Linux, where rune-notify does nothing.
 notify-rust = "4"
-png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # GitLab line codes name a file by the SHA-1 of its path.
@@ -42,6 +40,10 @@ sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+# The shell's webview window (ADR 0005); only akshually-shell may depend on it. No custom
+# protocols, bundled assets or IPC: the Window shows the backend's pages over loopback.
+tauri = { version = "2", default-features = false, features = ["wry", "x11"] }
+tauri-build = { version = "2", default-features = false }
 # Blocking HTTP for the Forge adapters: no async runtime in the core.
 ureq = { version = "3.5", features = ["json"] }
 url = "2.5"

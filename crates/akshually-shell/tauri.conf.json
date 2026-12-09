@@ -1,0 +1,13 @@
+{
+  "productName": "Akshually",
+  "identifier": "io.github.jkoestinger.akshually",
+  "build": {},
+  "app": {
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../../packaging/icons/hicolor/256x256/apps/akshually.png"]
+  }
+}

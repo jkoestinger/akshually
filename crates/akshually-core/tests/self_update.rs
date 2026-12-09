@@ -7,7 +7,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use akshually_core::update::{
-    Archive, Asset, Release, Releases, Target, UpdateError, Updater, Version, installed_exe, release_offered,
+    Archive, Asset, Release, Releases, Target, UpdateError, Updater, Version, clear_replaced, installed_exe,
+    release_offered,
 };
 use akshually_testkit::{FakeRelease, FakeReleases, TestDirs, tar_gz, write_executable, zip};
 
@@ -184,7 +185,7 @@ fn installing_a_release_replaces_a_macos_bundle_as_a_whole() {
     assert_eq!(fs::read_to_string(&exe).unwrap(), "new binary");
     assert_eq!(fs::read_to_string(app.join("Contents/Info.plist")).unwrap(), "new binary");
     assert!(!app.join("Contents/stale").exists(), "the old bundle's files outlived the update");
-    let left: Vec<_> = fs::read_dir(apps.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let left = visible_in(apps.path());
     assert_eq!(left, ["Akshually.app"], "the update left files beside the bundle");
 }
 
@@ -207,7 +208,7 @@ fn installing_a_release_renames_an_old_named_bundle_and_keeps_the_path_symlink_w
 
     updater.path_link(link.clone()).install(&release).unwrap();
 
-    let left: Vec<_> = fs::read_dir(apps.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let left = visible_in(apps.path());
     assert_eq!(left, ["Akshually.app"], "the old named bundle is still there, or the new one isn't");
     assert_eq!(fs::read_to_string(&link).unwrap(), "new binary", "the PATH symlink doesn't resolve to the new binary");
     assert_eq!(installed_exe(&exe), apps.path().join("Akshually.app/Contents/MacOS/akshually"));
@@ -224,7 +225,7 @@ fn installing_a_release_still_unpacks_a_zip_holding_the_old_named_bundle() {
 
     updater.path_link(link.clone()).install(&release).unwrap();
 
-    let left: Vec<_> = fs::read_dir(apps.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let left = visible_in(apps.path());
     assert_eq!(left, ["Akshually.app"]);
     assert_eq!(fs::read_to_string(&link).unwrap(), "new binary");
 }
@@ -239,7 +240,7 @@ fn an_install_whose_bundle_has_any_name_is_replaced_as_a_bundle() {
 
     updater.install(&release).unwrap();
 
-    let left: Vec<_> = fs::read_dir(apps.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let left = visible_in(apps.path());
     assert_eq!(left, ["Akshually.app"]);
 }
 
@@ -254,7 +255,7 @@ fn a_contents_macos_binary_outside_an_app_directory_is_replaced_as_a_plain_binar
     updater.install(&release).unwrap();
 
     assert_eq!(fs::read_to_string(&exe).unwrap(), "new binary");
-    let left: Vec<_> = fs::read_dir(dirs.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let left = visible_in(dirs.path());
     assert_eq!(left, ["Review"], "the update treated a directory without `.app` as a bundle");
 }
 
@@ -315,4 +316,48 @@ fn a_bundle_that_cannot_be_moved_is_refused_with_a_pointer_to_the_install_script
     fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(matches!(error, UpdateError::NotWritable { .. }), "{error:?}");
     assert_eq!(fs::read_to_string(&exe).unwrap(), "old binary");
+}
+
+/// The names in `dir` that the user would see: the update's own leftovers are hidden.
+fn visible_in(dir: &Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    names.retain(|name| !name.to_string_lossy().starts_with('.'));
+    names
+}
+
+#[test]
+fn a_replaced_bundle_stays_for_the_backend_running_from_it_until_the_next_start() {
+    let (name, archive) = macos_asset("new binary");
+    let releases = FakeReleases::new(vec![FakeRelease::new(TAG).asset(&name, archive)]);
+    let apps = TestDirs::new();
+    let app = apps.path().join("Akshually.app");
+    let exe = write_bundle(&app, "old binary");
+    fs::create_dir_all(app.join("Contents/Resources/backend")).unwrap();
+    fs::write(app.join("Contents/Resources/backend/app.css"), "served until the restart").unwrap();
+    let (release, updater) = release_and_updater(&releases, Target::new(MACOS, Archive::Zip), &exe);
+
+    updater.install(&release).unwrap();
+
+    let old = fs::read_dir(apps.path())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| path != &app)
+        .expect("the replaced bundle was deleted while its backend may still run");
+    assert!(old.file_name().unwrap().to_string_lossy().starts_with('.'), "the replaced bundle is visible: {old:?}");
+    assert_eq!(fs::read_to_string(old.join("Contents/Resources/backend/app.css")).unwrap(), "served until the restart");
+
+    clear_replaced(&installed_exe(&exe));
+
+    assert_eq!(fs::read_dir(apps.path()).unwrap().count(), 1, "the next start left the replaced bundle");
+    assert!(app.join("Contents/MacOS/akshually").exists(), "clearing removed the installed bundle");
+}
+
+#[test]
+fn clearing_replaced_bundles_leaves_a_linux_install_alone() {
+    let (dir, exe) = linux_install("binary");
+
+    clear_replaced(&exe);
+
+    assert_eq!(fs::read_to_string(&exe).unwrap(), "binary");
+    assert_eq!(visible_in(dir.path()).len(), 1);
 }

@@ -1,0 +1,279 @@
+defmodule AkshuallyWeb.PublishLiveTest do
+  # What the human does on a Pull Request's page: Drafts, replies in the Forge's Threads and
+  # Publish, with a fake Forge. The rules are pinned at the domain (`publish_test.exs`).
+  use AkshuallyWeb.ConnCase
+
+  alias Akshually.Forge.Fake
+  alias Akshually.Forge.Host
+  alias Akshually.Forge.RemoteThread
+  alias Akshually.Reviewing
+
+  @url "https://github.com/acme/web/pull/482"
+
+  setup %{conn: conn} do
+    Fake.reset()
+    Fake.login_as("lee")
+
+    changeset = Fake.lib_changeset()
+
+    remote = %RemoteThread{
+      id: "PRT_1",
+      kind: :lines,
+      path: "lib.rs",
+      side: :new,
+      start_line: 2,
+      end_line: 2,
+      comments: [%RemoteThread.Comment{author: "bob", body: "Why?"}]
+    }
+
+    pr =
+      Fake.put(
+        repo: "acme/web",
+        number: 482,
+        title: "Add retries",
+        author: "maria",
+        changeset: changeset,
+        threads: [remote]
+      )
+
+    {:ok, session} = Reviewing.open_pull_request(@url)
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    render_async(view)
+    render_hook(view, "near", %{"path" => "lib.rs"})
+    render_async(view)
+
+    {:ok, view: view, session: session, pr: pr}
+  end
+
+  defp line(view, side, number),
+    do: element(view, ~s(button[data-anchor="lib.rs:#{side}:#{number}"]))
+
+  describe "going from Thread to Thread" do
+    test "includes the Threads already on the Forge, with the human's own", %{view: view} do
+      render_hook(view, "visit_thread", %{"direction" => "next", "from" => nil})
+      assert_push_event(view, "visit_thread", %{id: "remote-thread-PRT_1"})
+
+      line(view, "new", 1) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      {:ok, ids} =
+        {:ok,
+         view
+         |> render()
+         |> LazyHTML.from_fragment()
+         |> LazyHTML.query("article[id^=thread-]")
+         |> LazyHTML.attribute("id")}
+
+      render_hook(view, "visit_thread", %{"direction" => "next", "from" => "remote-thread-PRT_1"})
+      assert_push_event(view, "visit_thread", %{id: id})
+      assert id in ids
+    end
+  end
+
+  describe "Drafts" do
+    test "are written on a line range, a file and the Review, and are shown as Drafts", %{
+      view: view
+    } do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      view |> element("button", "Comment on the Review") |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Overall: close."})
+
+      assert has_element?(view, "[data-thread=T1]", "Name this.")
+      assert has_element?(view, "[data-thread=T2] .badge", "Draft")
+    end
+
+    test "are edited by the human who wrote them", %{view: view} do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      view |> element("[data-thread=T1] button", "Edit") |> render_click()
+      view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "Name that."})
+
+      assert has_element?(view, "[data-thread=T1]", "Name that.")
+    end
+
+    test "are discarded by the human who wrote them", %{view: view} do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      view |> element("[data-thread=T1] button", "Discard") |> render_click()
+
+      refute has_element?(view, "[data-thread=T1]")
+    end
+
+    test "are still there when the Window is opened again", %{
+      view: view,
+      conn: conn,
+      session: session
+    } do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      {:ok, reopened, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(reopened)
+
+      assert has_element?(reopened, "[data-thread=T1] .badge", "Draft")
+    end
+
+    test "answer a Thread already on the Forge, as Drafts under it", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
+
+      assert has_element?(view, ~s([data-remote-thread="PRT_1"] [data-reply-draft]), "Agreed.")
+
+      assert has_element?(
+               view,
+               ~s([data-remote-thread="PRT_1"] [data-reply-draft] .badge),
+               "Draft"
+             )
+    end
+
+    test "has the human's reply Draft discarded", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
+
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Discard") |> render_click()
+
+      refute has_element?(view, "[data-reply-draft]")
+    end
+  end
+
+  describe "Resolving a Thread of the Forge" do
+    test "is asked of the Forge at Publish, and the dialog says so", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Resolve") |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-remote-thread="PRT_1"] [data-pending-resolution]),
+               "Resolve"
+             )
+
+      view |> element("button", "Publish…") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#publish [data-resolve-thread]", "Resolve on the Forge: T1")
+    end
+
+    test "is withdrawn by asking for the Thread as it is", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Resolve") |> render_click()
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Keep open") |> render_click()
+
+      refute has_element?(view, "[data-pending-resolution]")
+    end
+
+    test "reopens a Resolved Thread", %{view: view, pr: pr} do
+      Fake.push(pr,
+        threads: [
+          %RemoteThread{
+            id: "PRT_1",
+            kind: :lines,
+            path: "lib.rs",
+            side: :new,
+            start_line: 2,
+            end_line: 2,
+            resolved_by: "carol",
+            comments: [%RemoteThread.Comment{author: "bob", body: "Why?"}]
+          }
+        ]
+      )
+
+      send(view.pid, %Phoenix.Socket.Broadcast{
+        topic: "x",
+        event: "changeset",
+        payload: %{by: :human}
+      })
+
+      render_async(view)
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reopen") |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-remote-thread="PRT_1"] [data-pending-resolution]),
+               "Reopen"
+             )
+    end
+  end
+
+  describe "Publish" do
+    setup %{view: view} do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
+      :ok
+    end
+
+    defp open_dialog(view) do
+      view |> element("button", "Publish…") |> render_click()
+      render_async(view)
+      view
+    end
+
+    test "opens a dialog saying where the review goes and listing the Drafts sent", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(view, "#publish", "Sent to github.com as one review on acme/web #482")
+      assert has_element?(view, "#publish [data-sent]", "Name this.")
+      assert has_element?(view, "#publish [data-sent]", "Agreed.")
+      assert has_element?(view, ~s(#publish input[name="verdict"][value="approve"]))
+      assert has_element?(view, ~s(#publish input[name="verdict"][value="request_changes"]))
+      assert has_element?(view, ~s(#publish input[name="verdict"][value="feedback"]))
+    end
+
+    test "sends the Drafts, the summary and the Verdict as one review and ends the Session as Published",
+         %{view: view, session: session} do
+      open_dialog(view)
+
+      view
+      |> element("#publish form")
+      |> render_change(%{verdict: "request_changes", summary: "Two things."})
+
+      view |> element("#publish form") |> render_submit()
+      render_async(view)
+
+      assert [{_pr, review}] = Fake.published()
+      assert review.verdict == :request_changes
+      assert review.body == "Two things."
+      assert [%{body: "Name this."}] = review.comments
+      assert [%{thread: "PRT_1", body: "Agreed."}] = review.replies
+
+      assert render(view) =~ "Published"
+      refute has_element?(view, "#publish")
+      refute has_element?(view, "button", "Publish…")
+      refute has_element?(view, "[data-file-comment]")
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :published
+    end
+
+    test "that the Forge refuses says why and keeps the Drafts", %{view: view, pr: pr} do
+      Fake.refuse_publish(
+        pr,
+        {:api, %Host{host: "github.com"}, 422, "Line could not be resolved"}
+      )
+
+      open_dialog(view)
+
+      view |> element("#publish form") |> render_change(%{verdict: "feedback", summary: ""})
+      view |> element("#publish form") |> render_submit()
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "#publish",
+               "github.com answered HTTP 422: Line could not be resolved"
+             )
+
+      assert has_element?(view, "[data-thread=T1] .badge", "Draft")
+      assert Fake.published() == []
+    end
+
+    test "can be cancelled, which sends nothing", %{view: view} do
+      open_dialog(view)
+
+      view |> element("#publish button", "Cancel") |> render_click()
+
+      refute has_element?(view, "#publish")
+      assert Fake.published() == []
+    end
+  end
+end

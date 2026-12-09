@@ -60,6 +60,9 @@ const BUNDLE: &str = "Akshually.app";
 const OLD_BUNDLE: &str = "akshually.app";
 /// The binary's path inside a bundle.
 const BUNDLE_BINARY: &str = "Contents/MacOS/akshually";
+/// What the name of a bundle an Update replaced starts with. Hidden, and beside the install, where
+/// the next start finds it.
+const REPLACED_PREFIX: &str = ".akshually-replaced-";
 
 /// What an update replaces: the binary itself, or the macOS bundle it is inside.
 enum Install {
@@ -156,6 +159,12 @@ impl Updater {
         self
     }
 
+    /// Updates an install built as `version`, not as this binary's own.
+    pub fn running_as(mut self, version: Version) -> Self {
+        self.running = version;
+        self
+    }
+
     /// The version the install runs now.
     pub fn running(&self) -> &Version {
         &self.running
@@ -217,7 +226,15 @@ impl Updater {
                     return Err(UpdateError::Unpack { name, message: format!("it holds no {BUNDLE}") });
                 };
                 let renamed = app.with_file_name(BUNDLE);
-                swap_bundle(app, &renamed, &new, &staging.path().join("old.app"))?;
+                // Not deleted: the backend inside it runs on until the Restart, and serves its CSS and
+                // scripts from there. The next start removes it ([`clear_replaced`]).
+                let replaced = tempfile::Builder::new()
+                    .prefix(REPLACED_PREFIX)
+                    .suffix(".app")
+                    .tempdir_in(dir)
+                    .map_err(unwritable(dir))?;
+                swap_bundle(app, &renamed, &new, replaced.path())?;
+                let _ = replaced.keep();
                 if &renamed != app {
                     self.repoint_path_link(app, &renamed);
                 }
@@ -227,8 +244,7 @@ impl Updater {
     }
 }
 
-/// Puts the bundle `new` at `to`, moving the old one at `app` to `old` (inside the work dir,
-/// which goes with it). Two renames: if the second fails, the old bundle goes back, so `app` is
+/// Puts the bundle `new` at `to`, moving the old one at `app` to `old`, an empty directory. Two renames: if the second fails, the old bundle goes back, so `app` is
 /// never half-written.
 fn swap_bundle(app: &Path, to: &Path, new: &Path, old: &Path) -> Result<(), UpdateError> {
     fs::rename(app, old).map_err(io_at(app))?;
@@ -308,4 +324,18 @@ fn hex(bytes: &[u8]) -> String {
 /// Turns an error writing the Update at `path` into an [`UpdateError`].
 fn io_at(path: &Path) -> impl Fn(io::Error) -> UpdateError + '_ {
     move |source| UpdateError::Io { path: path.to_owned(), source }
+}
+
+/// Removes the bundles earlier Updates replaced, beside the install `exe` belongs to. An Update
+/// keeps the old bundle because the backend runs from it until the Restart; call this when
+/// starting, once no backend is running. Best-effort: what can't be removed stays for the next
+/// start.
+pub fn clear_replaced(exe: &Path) {
+    let install = Install::containing(exe);
+    let Ok(entries) = fs::read_dir(install.dir()) else { return };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(REPLACED_PREFIX) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }

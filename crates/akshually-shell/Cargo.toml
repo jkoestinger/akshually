@@ -1,0 +1,38 @@
+[package]
+name = "akshually-shell"
+description = "The Tauri shell of akshually: opens the Window on the backend and stops it with the Window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "akshually_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "akshually-shell"
+path = "src/main.rs"
+
+[dependencies]
+akshually-core.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+notify-rust.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The Window's GTK window, to raise it with the launch's activation token; the version Tauri uses.
+gtk = "0.19"
+
+[dev-dependencies]
+akshually-testkit.workspace = true
+tempfile.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true

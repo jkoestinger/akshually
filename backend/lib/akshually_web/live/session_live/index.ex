@@ -1,0 +1,25 @@
+defmodule AkshuallyWeb.SessionLive.Index do
+  @moduledoc """
+  The Window with no Session open: it says how to start a Review. The sidebar's hook shows a
+  Session as soon as there is one, so this page never lists any.
+  """
+
+  use AkshuallyWeb, :live_view
+
+  @impl true
+  def mount(_params, _session, socket), do: {:ok, socket}
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash}>
+      <h1 class="text-2xl font-semibold">Akshually</h1>
+      <p>There is nothing to review.</p>
+      <p>
+        An agent starts a Review with <code class="kbd">akshually review</code>. To teach an agent
+        how, run <code class="kbd">akshually agent-help</code> and give it the output.
+      </p>
+    </Layouts.app>
+    """
+  end
+end

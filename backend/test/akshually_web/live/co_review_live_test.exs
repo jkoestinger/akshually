@@ -1,0 +1,130 @@
+defmodule AkshuallyWeb.CoReviewLiveTest do
+  # What the human sees and does with a co-Reviewer's Drafts on a Pull Request's page. The
+  # rules are pinned at the domain (`co_review_test.exs`).
+  use AkshuallyWeb.ConnCase
+
+  alias Akshually.Forge.Fake
+  alias Akshually.Reviewing
+
+  @url "https://github.com/acme/web/pull/482"
+
+  setup %{conn: conn} do
+    Fake.reset()
+    Fake.login_as("lee")
+
+    changeset = Fake.lib_changeset()
+
+    Fake.put(
+      repo: "acme/web",
+      number: 482,
+      title: "Add retries",
+      author: "maria",
+      changeset: changeset
+    )
+
+    lines = %{kind: :lines, path: "lib.rs", side: :new, start: 2, end: 2}
+    {:ok, _} = Reviewing.agent_draft(@url, lines, "Name it.", "fn named() {}\n")
+    {:ok, _} = Reviewing.agent_draft(@url, %{kind: :review}, "Small and clear.")
+    {:ok, session} = Reviewing.open_co_review(@url)
+    Reviewing.agent_asks_for_review(session)
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    render_async(view)
+    render_hook(view, "near", %{"path" => "lib.rs"})
+    render_async(view)
+    {:ok, view: view, session: session}
+  end
+
+  test "shows the agent's Draft as the agent's, with its suggestion and what to do with it", %{
+    view: view
+  } do
+    assert has_element?(view, "[data-thread=T1] .badge", "Agent's Draft")
+    assert has_element?(view, "[data-thread=T1] pre", "fn named() {}")
+    assert has_element?(view, "[data-thread=T1] button", "Keep")
+    assert has_element?(view, "[data-thread=T1] button", "Edit")
+    assert has_element?(view, "[data-thread=T1] button", "Discard")
+  end
+
+  test "keeping it makes it the human's own Draft", %{view: view} do
+    view |> element("[data-thread=T1] button", "Keep") |> render_click()
+
+    assert has_element?(view, "[data-thread=T1] .badge", "Draft")
+    refute has_element?(view, "[data-thread=T1] .badge", "Agent's Draft")
+    refute has_element?(view, "[data-thread=T1] button", "Keep")
+  end
+
+  test "editing shows the suggestion as a fence, and can drop it", %{view: view} do
+    view |> element("[data-thread=T1] button", "Edit") |> render_click()
+
+    html = view |> element(~s(form[id^="edit-"] textarea)) |> render()
+    assert html =~ "```suggestion"
+    assert html =~ "fn named() {}"
+
+    view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "Name it better."})
+
+    assert has_element?(view, "[data-thread=T1]", "Name it better.")
+    refute has_element?(view, "[data-thread=T1] pre")
+    refute has_element?(view, "[data-thread=T1] .badge", "Agent's Draft")
+  end
+
+  test "discarding takes the Thread away", %{view: view} do
+    view |> element("[data-thread=T2] button", "Discard") |> render_click()
+
+    refute has_element?(view, "[data-thread=T2]")
+  end
+
+  test "a fence in a new Comment is its suggestion", %{view: view} do
+    view |> element(~s(button[data-anchor="lib.rs:new:3"])) |> render_click()
+
+    view
+    |> element("#composer")
+    |> render_submit(%{body: "Use this:\n\n```suggestion\nfn c() { 2 }\n```\n"})
+
+    assert has_element?(view, "[data-thread=T3] pre", "fn c() { 2 }")
+    refute has_element?(view, "[data-thread=T3]", "```")
+  end
+
+  test "a question goes back to the agent as a Round, and Take the Turn back is offered", %{
+    view: view,
+    session: session
+  } do
+    view
+    |> element("#reply-T1")
+    |> render_submit(%{thread: thread_id("T1", session), body: "Why?"})
+
+    assert has_element?(view, "button", "Hand over 1 Draft")
+    view |> element("button", "Hand over 1 Draft") |> render_click()
+
+    assert has_element?(view, "[data-turn=agent]")
+    assert has_element?(view, "button", "Take the Turn back")
+    assert [%{turn: :agent}] = Reviewing.list_sessions!()
+  end
+
+  test "no Hand over is offered for Drafts of the human's own", %{view: view} do
+    view |> element("button", "Comment on the Review") |> render_click()
+    view |> element("#composer") |> render_submit(%{body: "Mine."})
+
+    refute has_element?(view, "button", "Hand over")
+  end
+
+  test "the Publish dialog lists the Drafts left out apart from the ones sent", %{view: view} do
+    view |> element("[data-thread=T1] button", "Keep") |> render_click()
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    assert has_element?(view, "#publish [data-sent]", "Name it.")
+
+    assert has_element?(
+             view,
+             "#publish [data-left-out-section] [data-left-out]",
+             "Small and clear."
+           )
+  end
+
+  defp thread_id(name, session) do
+    session
+    |> Reviewing.threads()
+    |> Enum.find(&(Reviewing.thread_id(&1) == name))
+    |> Map.fetch!(:id)
+  end
+end

@@ -8,17 +8,60 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# ui_smoke.rs renders the Rune Window, which this binary no longer has; it stays on disk until
+# the cutover deletes the old UI (#143), listed out so that it is not built.
+autotests = false
+
+[[test]]
+name = "agent_help"
+
+[[test]]
+name = "bundle_layout"
+
+[[test]]
+name = "cli_contract"
+
+[[test]]
+name = "co_review_cli"
+
+[[test]]
+name = "parallel_sessions"
+
+[[test]]
+name = "payload"
+
+[[test]]
+name = "round_output"
+
+[[test]]
+name = "self_update"
+
+[[test]]
+name = "stack_cli"
+
+[[test]]
+name = "window_shell"
+
+# The release's backend and the shell, packed by `packaging/payload.sh` (its path in
+# `AKSHUALLY_PAYLOAD`), are embedded in the binary and unpacked on first run (ADR 0005). Only the
+# Linux release is built so; macOS keeps them inside the bundle.
+[features]
+embedded = []
+
 [lints]
 workspace = true
 
 [dependencies]
 akshually-core.workspace = true
-akshually-ui.workspace = true
 anyhow.workspace = true
 clap.workspace = true
-dirs.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+# Hashes the embedded payload, so a rebuilt binary's backend gets a directory of its own.
+sha2.workspace = true
 
 [dev-dependencies]
 akshually-testkit.workspace = true
-png.workspace = true
