@@ -1,11 +1,14 @@
 //! Restart after an Update: the old backend goes first, then the installed `akshually app` starts,
 //! which would otherwise find the old app's socket answering and exit quietly.
 
+#[path = "../../akshually/tests/support/fixtures.rs"]
+mod fixtures;
+
 use std::time::Duration;
 
-use akshually_core::Paths;
+use akshually::Paths;
 use akshually_shell::{Backend, relaunch};
-use akshually_testkit::{TestDirs, fake_cli, sh_script, wait_for_file};
+use fixtures::{TestDirs, fake_cli, sh_script, wait_for_file};
 
 const BACKEND: &str = r#"
 echo $$ > "$1/backend.pid"

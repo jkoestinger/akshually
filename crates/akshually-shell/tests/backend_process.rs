@@ -2,12 +2,15 @@
 //! launch only, learns when it serves, and stops it, whether the Window closes or the shell dies.
 //! The backends here are `sh` scripts that behave like the real one in the ways that matter.
 
+#[path = "../../akshually/tests/support/fixtures.rs"]
+mod fixtures;
+
 use std::net::TcpListener;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use akshually_shell::{Backend, ReadyError};
-use akshually_testkit::{sh_script, wait_for_file};
+use fixtures::{sh_script, wait_for_file};
 
 /// A backend that records what the shell gave it, then runs until its stdin is closed.
 const LISTENS_UNTIL_STDIN_CLOSES: &str = r#"

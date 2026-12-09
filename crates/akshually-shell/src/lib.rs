@@ -22,7 +22,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use akshually_core::backend::{PORT_ENV, free_port};
+use akshually::backend_env::{PORT_ENV, free_port};
 use thiserror::Error;
 
 /// The environment variable that carries the token the Window opens its pages with.

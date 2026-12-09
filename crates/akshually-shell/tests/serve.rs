@@ -9,12 +9,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use akshually_core::Paths;
-use akshually_core::update::{Archive, Releases, Target, Updater};
+use akshually::Paths;
+use akshually::update::{Archive, Releases, Target, Updater};
 use akshually_shell::{Desktop, Updates, check_and_report, serve};
-use akshually_testkit::{FakeRelease, FakeReleases, TestDirs, tar_gz, wait_until, write_executable};
 use serde_json::json;
 use support::FakeBackend;
+use support::fixtures::{FakeRelease, FakeReleases, TestDirs, tar_gz, wait_until, write_executable};
 
 const NEWER: &str = "v99.0.0";
 const TARGET: &str = "x86_64-unknown-linux-gnu";

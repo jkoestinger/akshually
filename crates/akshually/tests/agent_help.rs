@@ -1,19 +1,24 @@
-//! Seam B: `akshually agent-help` and the shipped skill it prints.
+//! `akshually agent-help` and the shipped skill it prints, held to what the CLI does: the
+//! subcommands, exit codes and outcomes the skill names are the ones the CLI has, with the
+//! outcomes fed to it by a fake app.
 
 mod support;
 
 use std::collections::BTreeSet;
 use std::process::Output;
 
-use akshually_core::{Anchor, Service, SessionId, Side, Verdict};
-use akshually_testkit::TestRepo;
-use support::{HostedApp, PR_URL, finish};
+use serde_json::{Value, json};
+
+use support::{Answer, FakeApp, finish};
+
+/// The pull request the co-review tests name.
+const PR_URL: &str = "https://forge.test/acme/web/pull/7";
 
 /// The shipped skill, which `agent-help` prints.
 const SKILL: &str = include_str!("../../../skills/akshually/SKILL.md");
 
 fn agent_help() -> String {
-    let app = HostedApp::start();
+    let app = FakeApp::start();
     let out = app.akshually(&std::env::temp_dir(), &["agent-help"]).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).expect("UTF-8")
@@ -36,7 +41,7 @@ fn documented_subcommands() -> BTreeSet<String> {
 
 /// The subcommands `akshually --help` lists (the hidden `app` isn't one).
 fn cli_subcommands() -> BTreeSet<String> {
-    let app = HostedApp::start();
+    let app = FakeApp::start();
     let out = app.akshually(&std::env::temp_dir(), &["--help"]).output().unwrap();
     let help = String::from_utf8(out.stdout).expect("UTF-8");
     let commands = help.split("Commands:\n").nth(1).expect("a Commands section");
@@ -70,68 +75,47 @@ fn documented_exit_codes() -> BTreeSet<i32> {
         .collect()
 }
 
-fn repo_with_work() -> TestRepo {
-    let repo = TestRepo::new();
-    repo.write("lib.rs", "fn a() {}\n").commit_all("base");
-    repo.branch("agent").write("lib.rs", "fn a() {}\nfn b() {}\n").commit_all("add b");
-    repo
-}
-
-/// Runs `review args` in a repository with work and lets the human answer it with `human`.
-fn review_answered(args: &[&str], human: impl FnOnce(&Service, &SessionId)) -> Output {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let child = app.akshually(repo.path(), &[&["review"], args].concat()).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    human(&app.service, &session.id);
-    finish(child)
+/// Runs `akshually args` in a directory, with a fake app that answers `review` with `outcome`.
+fn review_answered(args: &[&str], outcome: Value) -> Output {
+    let app = FakeApp::answering(vec![("review", Answer::Ok(outcome))]);
+    finish(app.akshually(&std::env::temp_dir(), args).spawn().unwrap())
 }
 
 fn review_approved(args: &[&str]) -> Output {
-    review_answered(args, |service, id| service.approve(id).unwrap())
+    review_answered(&[&["review"], args].concat(), json!({ "outcome": "approved" }))
 }
 
 fn review_abandoned(args: &[&str]) -> Output {
-    review_answered(args, |service, id| service.abandon(id).unwrap())
+    review_answered(&[&["review"], args].concat(), json!({ "outcome": "abandoned" }))
 }
 
 fn review_round_handed_over(args: &[&str]) -> Output {
-    review_answered(args, |service, id| {
-        service.comment(id, Anchor::lines(Side::New, "lib.rs", 2..=2), "Why b?").unwrap();
-        service.hand_over_round(id).unwrap();
-    })
+    let anchor = json!({ "kind": "lines", "path": "lib.rs", "side": "new", "start": 2, "end": 2 });
+    let comment = json!({ "author": "human", "body": "Why b?", "round": 1 });
+    let thread = json!({ "id": "T1", "anchor": anchor, "excerpt": "fn b() {}\n", "comments": [comment] });
+    review_answered(&[&["review"], args].concat(), json!({ "outcome": "round", "number": 1, "threads": [thread] }))
 }
 
-/// Runs `review --pr args` and lets the human Publish the Pull Request.
+/// `review --pr`, which the human Publishes.
 fn co_review_published(args: &[&str]) -> Output {
-    let app = HostedApp::with_pull_request();
-    let child = app.akshually(&std::env::temp_dir(), &[&["review", "--pr", PR_URL], args].concat()).spawn().unwrap();
-    let session = app.wait_for_co_reviewer();
-    app.service.publish(&session.id, Verdict::Approve, "").unwrap();
-    finish(child)
+    let published = json!({ "outcome": "published", "verdict": "approve", "url": format!("{PR_URL}#review") });
+    review_answered(&[&["review", "--pr", PR_URL], args].concat(), published)
 }
 
-/// Drafts on local work, runs `review args` and lets the human close the co-review.
+/// `review` on local work the human closes the co-review of.
 fn local_co_review_closed(args: &[&str]) -> Output {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let drafted = app.akshually(repo.path(), &["draft", "--review", "Small."]).output().unwrap();
-    assert_eq!(drafted.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&drafted.stderr));
-    let child = app.akshually(repo.path(), &[&["review"], args].concat()).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    app.service.close(&session.id).unwrap();
-    finish(child)
+    review_answered(&[&["review"], args].concat(), json!({ "outcome": "closed" }))
 }
 
 /// What the CLI exits with in a situation the skill gives `code` for, or `None` when there is
 /// no such situation.
 fn exit_code_reached_for(code: i32) -> Option<i32> {
-    let outside_a_repo =
-        |args: &[&str]| HostedApp::start().akshually(&std::env::temp_dir(), args).output().unwrap().status.code();
+    let failing = FakeApp::answering(vec![("review", Answer::Err("failed", "not a git repository"))]);
+    let run = |app: &FakeApp, args: &[&str]| app.akshually(&std::env::temp_dir(), args).output().unwrap().status.code();
     match code {
         0 => review_approved(&[]).status.code(),
-        1 => outside_a_repo(&["review"]),
-        2 => outside_a_repo(&["review", "--bogus"]),
+        1 => run(&failing, &["review"]),
+        2 => run(&failing, &["review", "--bogus"]),
         _ => None,
     }
 }
@@ -229,7 +213,7 @@ fn the_steps_branch_only_on_first_lines_the_skill_lists() {
 
 #[test]
 fn reply_help_and_the_skill_say_a_dash_reads_the_body_from_stdin() {
-    let app = HostedApp::start();
+    let app = FakeApp::start();
 
     let out = app.akshually(&std::env::temp_dir(), &["reply", "--help"]).output().unwrap();
 

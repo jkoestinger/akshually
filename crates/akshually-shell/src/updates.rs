@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use akshually_core::update::{Release, UpdateError, Updater, Version};
-use akshually_core::{Paths, Settings};
+use akshually::update::{Release, UpdateError, Updater, Version};
+use akshually::{Paths, Settings};
 
 use crate::link::{Report, report};
 

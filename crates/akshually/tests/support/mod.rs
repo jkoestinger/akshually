@@ -1,34 +1,160 @@
-//! Seam B harness: run the `akshually` binary as a subprocess against a headless app instance,
-//! driving the human side through seam A.
-//!
-//! - [`HostedApp`] (most tests): the test hosts the review service and its socket in-process,
-//!   and acts as the human by calling the service directly. No window, no extra process.
-//! - [`LaunchedApp`] (launch and attach only): the CLI spawns a real `akshually app --headless`
-//!   (no Rune), whose human side the test drives over the socket's test-control requests.
+//! Run the `akshually` binary as a subprocess against a fake app: the test binds the socket in a
+//! temp dir, answers each connection with the reply it scripted, and records the requests it got.
+//! What the real app does with a request is the backend's, and `backend/test/e2e/cli_test.exs`
+//! pins the binary against the real backend; here the CLI's own side is pinned.
 
 #![allow(dead_code)] // Each test binary uses part of the harness.
 
-use std::io::Write;
+pub(crate) mod fixtures;
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use akshually_core::forge::{ForgeAdapter, ForgeError, PullRequest, PullRequestRef, RemoteThread, Review};
-use akshually_core::ipc::Server;
-use akshually_core::{Changeset, FileChange, Paths, Service, SessionId, SessionView, Turn, Verdict};
-use akshually_testkit::{TestDirs, wait_until};
+use serde_json::{Value, json};
+
+use akshually::Paths;
+use fixtures::{TestDirs, wait_until};
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// `akshually args` in `cwd`, with state and runtime dirs and config file from `dirs`, so it never
-/// touches the user's own.
-fn akshually(dirs: &TestDirs, cwd: &Path, args: &[&str]) -> Command {
-    akshually_at(Path::new(env!("CARGO_BIN_EXE_akshually")), dirs, cwd, args)
+/// The protocol version the CLI speaks.
+pub(crate) const PROTOCOL: u32 = akshually::ipc::proto::VERSION;
+
+/// What the fake app answers a request with.
+#[derive(Clone, Debug)]
+pub(crate) enum Answer {
+    /// `{"v":3,"ok":body}`.
+    Ok(Value),
+    /// `{"v":3,"err":{"code":code,"message":message}}`.
+    Err(&'static str, &'static str),
+    /// This line, as it is.
+    Raw(String),
+    /// Closes the connection without a word, as an app that restarts does.
+    Hangup,
 }
 
-/// `akshually`, running the binary at `program`, such as a copy installed for an update.
-fn akshually_at(program: &Path, dirs: &TestDirs, cwd: &Path, args: &[&str]) -> Command {
+/// An app on the socket of its own temp dir. It answers every request with an empty `ok` unless
+/// told otherwise (a `draft` with the Thread `T1`), and a `review` it answers with an outcome it
+/// then waits for the acknowledgement of, as the backend does.
+pub(crate) struct FakeApp {
+    pub dirs: TestDirs,
+    requests: Arc<Mutex<Vec<Value>>>,
+    served: Arc<AtomicUsize>,
+}
+
+impl FakeApp {
+    pub(crate) fn start() -> Self {
+        Self::answering(vec![])
+    }
+
+    /// An app that answers the request with each `op` as given.
+    pub(crate) fn answering(answers: Vec<(&str, Answer)>) -> Self {
+        let dirs = TestDirs::new();
+        let paths = paths(&dirs);
+        std::fs::create_dir_all(&paths.runtime).expect("create the runtime dir");
+        let listener = UnixListener::bind(paths.socket()).expect("bind the socket");
+        let answers: HashMap<String, Answer> = answers.into_iter().map(|(op, a)| (op.to_owned(), a)).collect();
+        let (requests, served) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicUsize::new(0)));
+        let (log, count) = (requests.clone(), served.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let (answers, log, count) = (answers.clone(), log.clone(), count.clone());
+                std::thread::spawn(move || {
+                    serve(stream, &answers, &log);
+                    count.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+        });
+        FakeApp { dirs, requests, served }
+    }
+
+    pub(crate) fn paths(&self) -> Paths {
+        paths(&self.dirs)
+    }
+
+    /// `akshually args` in `cwd`, which must find this app rather than launch one.
+    pub(crate) fn akshually(&self, cwd: &Path, args: &[&str]) -> Command {
+        self.akshually_at(Path::new(env!("CARGO_BIN_EXE_akshually")), cwd, args)
+    }
+
+    /// `akshually`, running the binary at `program`, such as a copy installed for an update.
+    pub(crate) fn akshually_at(&self, program: &Path, cwd: &Path, args: &[&str]) -> Command {
+        let mut cmd = akshually_at(program, &self.dirs, cwd, args);
+        cmd.env("AKSHUALLY_NO_LAUNCH", "1");
+        cmd
+    }
+
+    /// Runs `akshually args` in `cwd` to its end, with no input.
+    pub(crate) fn run(&self, cwd: &Path, args: &[&str]) -> Output {
+        finish(self.akshually(cwd, args).spawn().expect("spawn akshually"))
+    }
+
+    /// Every request received so far, in order.
+    pub(crate) fn requests(&self) -> Vec<Value> {
+        self.requests.lock().expect("the request log").clone()
+    }
+
+    /// The one request received, as the CLI call that sent it has ended: it sends its request
+    /// before it reads the reply, which is after the app logged it.
+    pub(crate) fn only_request(&self) -> Value {
+        let mut requests = self.requests();
+        assert_eq!(requests.len(), 1, "requests: {requests:?}");
+        requests.remove(0)
+    }
+
+    /// Waits until the app has dealt with `connections` connections to the end: for a `review`,
+    /// until the CLI acknowledged the outcome or went away without.
+    pub(crate) fn wait_for_connections(&self, connections: usize) {
+        wait_until(TIMEOUT, "the app to deal with the connections", || {
+            (self.served.load(Ordering::SeqCst) >= connections).then_some(())
+        });
+    }
+}
+
+/// Reads the request from `stream` and answers it as `answers` says.
+fn serve(stream: std::os::unix::net::UnixStream, answers: &HashMap<String, Answer>, log: &Mutex<Vec<Value>>) {
+    let mut reader = BufReader::new(stream.try_clone().expect("clone the connection"));
+    let mut stream = stream;
+    let mut line = String::new();
+    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+        return;
+    }
+    let request: Value = serde_json::from_str(&line).expect("the CLI sends JSON");
+    let op = request["op"].as_str().unwrap_or_default().to_owned();
+    log.lock().expect("the request log").push(request);
+    let answer = answers.get(&op).cloned().unwrap_or_else(|| match op.as_str() {
+        "draft" => Answer::Ok(json!({ "thread": "T1" })),
+        _ => Answer::Ok(json!({})),
+    });
+    let reply = match &answer {
+        Answer::Ok(body) => json!({ "v": PROTOCOL, "ok": body }).to_string(),
+        Answer::Err(code, message) => json!({ "v": PROTOCOL, "err": { "code": code, "message": message } }).to_string(),
+        Answer::Raw(line) => line.clone(),
+        Answer::Hangup => return,
+    };
+    if writeln!(stream, "{reply}").is_err() {
+        return;
+    }
+    // A `review`'s outcome is acknowledged once the CLI has printed it.
+    if op == "review" && matches!(answer, Answer::Ok(_)) {
+        let mut ack = String::new();
+        if reader.read_line(&mut ack).unwrap_or(0) > 0 {
+            log.lock().expect("the request log").push(serde_json::from_str(&ack).expect("the CLI sends JSON"));
+            let _ = writeln!(stream, r#"{{"v":{PROTOCOL},"ok":{{}}}}"#);
+        }
+    }
+}
+
+/// `akshually args` in `cwd`, with state and runtime dirs and config file from `dirs`, so it never
+/// touches the user's own.
+pub(crate) fn akshually_at(program: &Path, dirs: &TestDirs, cwd: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(cwd)
@@ -43,221 +169,6 @@ fn akshually_at(program: &Path, dirs: &TestDirs, cwd: &Path, args: &[&str]) -> C
 
 fn paths(dirs: &TestDirs) -> Paths {
     Paths::new(dirs.state(), dirs.runtime())
-}
-
-/// An app instance hosted by the test itself: the core review service plus its socket.
-pub(crate) struct HostedApp {
-    pub dirs: TestDirs,
-    pub service: Arc<Service>,
-}
-
-impl HostedApp {
-    pub(crate) fn start() -> Self {
-        Self::serving(Service::new())
-    }
-
-    /// An app serving the one Pull Request of [`FakeForge`], at [`PR_URL`].
-    pub(crate) fn with_pull_request() -> Self {
-        Self::serving(Service::new().with_forges(vec![Box::new(FakeForge)]))
-    }
-
-    /// An app serving the Pull Requests of `forges`.
-    pub(crate) fn with_forges(forges: Vec<Box<dyn ForgeAdapter>>) -> Self {
-        Self::serving(Service::new().with_forges(forges))
-    }
-
-    /// An app serving [`StackForge`]'s Stack of two Pull Requests.
-    pub(crate) fn with_stack() -> Self {
-        Self::with_forges(vec![Box::new(StackForge)])
-    }
-
-    fn serving(service: Service) -> Self {
-        let dirs = TestDirs::new();
-        let service = Arc::new(service);
-        let server = Server::bind(&paths(&dirs), service.clone()).expect("bind the socket");
-        std::thread::spawn(move || server.serve());
-        HostedApp { dirs, service }
-    }
-
-    pub(crate) fn paths(&self) -> Paths {
-        paths(&self.dirs)
-    }
-
-    /// `akshually args` in `cwd`, which must find this app rather than launch one.
-    pub(crate) fn akshually(&self, cwd: &Path, args: &[&str]) -> Command {
-        let mut cmd = akshually(&self.dirs, cwd, args);
-        cmd.env("AKSHUALLY_NO_LAUNCH", "1");
-        cmd
-    }
-
-    /// `akshually args` like [`HostedApp::akshually`], running the binary at `program`.
-    pub(crate) fn akshually_at(&self, program: &Path, cwd: &Path, args: &[&str]) -> Command {
-        let mut cmd = akshually_at(program, &self.dirs, cwd, args);
-        cmd.env("AKSHUALLY_NO_LAUNCH", "1");
-        cmd
-    }
-
-    /// Waits until a Session for the repository at `repo` is open.
-    pub(crate) fn wait_for_session(&self, repo: &Path) -> SessionView {
-        wait_until(TIMEOUT, "the Session to open", || {
-            self.service.sessions().into_iter().find(|s| s.repo() == Some(repo))
-        })
-    }
-
-    /// Waits until a `review` call attached to Session `id` after the Round it last received,
-    /// so the Session took its Changeset and became the human's Turn again. `agent_waiting`
-    /// alone isn't enough: it can still be the call that received the Round, not yet seen gone.
-    pub(crate) fn wait_for_review(&self, id: &SessionId) {
-        wait_until(TIMEOUT, "the review to attach", || {
-            self.service.session(id).filter(|s| s.agent_waiting && s.turn == Turn::Human)
-        });
-    }
-
-    /// Waits until the co-Reviewer's `review` call waits on the Pull Request's Session.
-    pub(crate) fn wait_for_co_reviewer(&self) -> SessionView {
-        wait_until(TIMEOUT, "the co-Reviewer to wait", || {
-            self.service.sessions().into_iter().find(|s| s.pull_request().is_some() && s.agent_waiting)
-        })
-    }
-}
-
-/// The Pull Request [`FakeForge`] serves.
-pub(crate) const PR_URL: &str = "https://forge.test/acme/web/pull/7";
-
-/// A Forge with one Pull Request, `acme/web#7`, changing `login.rs` and `README.md`. Publish
-/// accepts any review; nothing goes over the network.
-pub(crate) struct FakeForge;
-
-fn pr_ref() -> PullRequestRef {
-    PullRequestRef { host: "forge.test".into(), repo: "acme/web".into(), number: 7 }
-}
-
-impl ForgeAdapter for FakeForge {
-    fn host(&self) -> &str {
-        "forge.test"
-    }
-
-    fn recognise(&self, url: &str) -> Option<PullRequestRef> {
-        url.starts_with(PR_URL).then(pr_ref)
-    }
-
-    fn pull_request(&self, _: &PullRequestRef) -> Result<PullRequest, ForgeError> {
-        Ok(PullRequest {
-            id: pr_ref(),
-            url: PR_URL.into(),
-            title: "Add SSO login".into(),
-            author: "maria".into(),
-            head_branch: "sso".into(),
-            head_sha: "headsha".into(),
-            base_sha: "basesha".into(),
-            base_branch: "main".into(),
-            from_fork: false,
-            ..Default::default()
-        })
-    }
-
-    fn changeset(&self, _: &PullRequest) -> Result<Changeset, ForgeError> {
-        Ok(Changeset {
-            base: "basesha".into(),
-            files: vec![
-                FileChange::text("login.rs", Some("fn login() {}\n"), Some("fn login() {\n    sso();\n}\n")),
-                FileChange::text("README.md", Some("# Web\n"), Some("# Web\n\nSSO.\n")),
-            ],
-        })
-    }
-
-    fn threads(&self, _: &PullRequest) -> Result<Vec<RemoteThread>, ForgeError> {
-        Ok(Vec::new())
-    }
-
-    fn viewer(&self) -> Result<String, ForgeError> {
-        Ok("me".into())
-    }
-
-    fn verdicts(&self, _: &PullRequest, _: bool) -> Result<Vec<Verdict>, ForgeError> {
-        Ok(Verdict::ALL.to_vec())
-    }
-
-    fn publish(&self, _: &PullRequest, _: &Review) -> Result<String, ForgeError> {
-        Ok(format!("{PR_URL}#pullrequestreview-1"))
-    }
-}
-
-pub(crate) fn stack_url(number: u64) -> String {
-    format!("https://forge.test/acme/web/pull/{number}")
-}
-
-pub(crate) fn stack_pr_ref(number: u64) -> PullRequestRef {
-    PullRequestRef { host: "forge.test".into(), repo: "acme/web".into(), number }
-}
-
-/// A Forge with the Stack `#1 <- #2` (branches `a` and `b`, on `main`).
-pub(crate) struct StackForge;
-
-fn stack_branches(number: u64) -> (&'static str, &'static str) {
-    match number {
-        1 => ("a", "main"),
-        _ => ("b", "a"),
-    }
-}
-
-impl ForgeAdapter for StackForge {
-    fn host(&self) -> &str {
-        "forge.test"
-    }
-
-    fn recognise(&self, url: &str) -> Option<PullRequestRef> {
-        let number = url.strip_prefix("https://forge.test/acme/web/pull/")?;
-        Some(stack_pr_ref(number.split(['/', '#']).next()?.parse().ok()?))
-    }
-
-    fn pull_request(&self, id: &PullRequestRef) -> Result<PullRequest, ForgeError> {
-        let (head, base) = stack_branches(id.number);
-        Ok(PullRequest {
-            id: id.clone(),
-            url: stack_url(id.number),
-            title: format!("Pull Request {}", id.number),
-            author: "maria".into(),
-            head_branch: head.into(),
-            head_sha: format!("head{}", id.number),
-            base_sha: format!("base{}", id.number),
-            base_branch: base.into(),
-            from_fork: false,
-            ..Default::default()
-        })
-    }
-
-    fn open_with_head_branch(&self, _: &str, branch: &str) -> Result<Vec<PullRequest>, ForgeError> {
-        let found = [1, 2].into_iter().filter(|n| stack_branches(*n).0 == branch);
-        found.map(|n| self.pull_request(&stack_pr_ref(n))).collect()
-    }
-
-    fn open_with_target_branch(&self, _: &str, branch: &str) -> Result<Vec<PullRequest>, ForgeError> {
-        let found = [1, 2].into_iter().filter(|n| stack_branches(*n).1 == branch);
-        found.map(|n| self.pull_request(&stack_pr_ref(n))).collect()
-    }
-
-    fn changeset(&self, pr: &PullRequest) -> Result<Changeset, ForgeError> {
-        let path = format!("f{}.rs", pr.id.number);
-        let files = vec![FileChange::text(&path, Some("fn a() {}\n"), Some("fn a() {\n    b();\n}\n"))];
-        Ok(Changeset { base: pr.base_sha.clone(), files })
-    }
-
-    fn threads(&self, _: &PullRequest) -> Result<Vec<RemoteThread>, ForgeError> {
-        Ok(Vec::new())
-    }
-
-    fn viewer(&self) -> Result<String, ForgeError> {
-        Ok("me".into())
-    }
-
-    fn verdicts(&self, _: &PullRequest, _: bool) -> Result<Vec<Verdict>, ForgeError> {
-        Ok(Verdict::ALL.to_vec())
-    }
-
-    fn publish(&self, pr: &PullRequest, _: &Review) -> Result<String, ForgeError> {
-        Ok(format!("{}#review", pr.url))
-    }
 }
 
 /// Runs `command` with `input` piped on its stdin and waits for it, as [`finish`] does.
@@ -281,8 +192,13 @@ pub(crate) fn finish(child: Child) -> Output {
     }
 }
 
-/// Whether the spawned CLI call is still blocked.
-pub(crate) fn still_running(child: &mut Child) -> bool {
-    std::thread::sleep(Duration::from_millis(200));
-    child.try_wait().expect("poll akshually").is_none()
+/// What the CLI printed on stdout, after checking it exited 0.
+pub(crate) fn stdout_of(out: &Output) -> String {
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout.clone()).expect("UTF-8")
+}
+
+/// What the CLI printed on stderr.
+pub(crate) fn stderr_of(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
 }

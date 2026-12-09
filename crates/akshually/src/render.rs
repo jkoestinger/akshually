@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use akshually_core::{Anchor, MemberOutcome, Outcome, Round, Thread, fence_for};
+use akshually::{Anchor, MemberOutcome, Outcome, Round, Thread, fence_for};
 
 /// What `review --format markdown` prints for `outcome`; `pr` is the Pull Request the agent
 /// co-reviews, if any, which its commands must name.

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use akshually_core::Paths;
+use akshually::Paths;
 
 use crate::link::{Link, LinkError, Report, Request, report};
 use crate::updates::Updates;
