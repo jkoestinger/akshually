@@ -14,7 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
-use akshually_core::update::{Releases, Updater, installed_exe};
+use akshually_core::update::{Releases, Updater, clear_replaced, installed_exe};
 use akshually_core::{Paths, Settings, ipc};
 use akshually_shell::{Backend, CHECK_EVERY, Desktop, Launch, ReadyError, Updates, relaunch, serve, watch_updates};
 
@@ -47,6 +47,10 @@ fn run() -> Result<()> {
     // first keeps a second launch quiet.
     if ipc::connect(&Paths::from_env()).is_ok() {
         return Ok(());
+    }
+    // No backend runs, so none runs from a bundle an Update replaced.
+    if let Ok(exe) = cli().and_then(|cli| Ok(cli.canonicalize()?)) {
+        clear_replaced(&installed_exe(&exe));
     }
     let mut backend = Backend::launch(Launch::new(cli()?).args(["app", "--headless"]))?;
     match backend.wait_ready(START_TIMEOUT) {
