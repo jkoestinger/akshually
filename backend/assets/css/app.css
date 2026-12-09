@@ -169,15 +169,47 @@
 
 /* Side by side: a row is two cells, so a long line wraps and the row grows for both. */
 .viewer-sbs .viewer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.viewer-sbs .viewer-row > .viewer-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.25rem; }
+.viewer-sbs .viewer-row > .viewer-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 .viewer-sbs .viewer-row > .viewer-line:first-child:not(:last-child) { border-right: 1px solid var(--diff-gutter); }
 /* A Thread or the composer under the side its lines are on. */
 .viewer-sbs .viewer-row > .annot-old { grid-column: 1; min-width: 0; }
 .viewer-sbs .viewer-row > .annot-new { grid-column: 2; min-width: 0; }
 .viewer-sbs .viewer-line::before { min-width: 6ch; }
+/* A wrapped line hangs (#146): the gutter is out of the flow, over the cell's left padding, so every
+   visual line starts at the code column. The code is one inline-block as wide as the cell, so it is
+   exactly as tall as its own lines while the cell stays as tall as the row (its tint and outline
+   cover it all); under the first line, the gutter strip beside it repeats an arrow per line: the
+   mask period is --viewer-line-h, so it must equal the code's line-height. Both are drawn, not text,
+   so a copy leaves them behind. --gutter-ch is the gutter text's length, set on the cell, so
+   the gutter grows with the line number. */
+.viewer-sbs {
+  --viewer-line-h: 1.25rem;
+  /* heroicons' arrow-turn-down-right, micro: the vendored plugin only declares its --hero-* variable on an element that also takes the icon's own size and mask, so the shipped SVG is inlined here once. */
+  --wrap-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M2.75 2a.75.75 0 0 1 .75.75v6.5h7.94l-.97-.97a.75.75 0 0 1 1.06-1.06l2.25 2.25a.75.75 0 0 1 0 1.06l-2.25 2.25a.75.75 0 1 1-1.06-1.06l.97-.97H2.75A.75.75 0 0 1 2 10V2.75A.75.75 0 0 1 2.75 2Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+}
+.viewer-sbs .viewer-row > .viewer-line { min-height: var(--viewer-line-h); }
+.viewer-sbs .viewer-row > .viewer-line:is([data-kind=added], [data-kind=removed], [data-kind=context]) {
+  /* the ::before's padding, text and margin */
+  --gutter-w: calc(0.5rem + var(--gutter-ch) * 1ch + 0.75rem);
+  line-height: var(--viewer-line-h);
+  padding-left: var(--gutter-w);
+}
+.viewer-sbs .viewer-line:is([data-kind=added], [data-kind=removed], [data-kind=context])::before {
+  position: absolute; top: 0; left: 0; min-width: 0; margin-right: 0; white-space: pre;
+}
+.viewer-sbs .viewer-line > .viewer-code { display: inline-block; vertical-align: top; width: 100%; position: relative; }
+.viewer-sbs .viewer-line > .viewer-code::after {
+  content: ""; position: absolute; top: var(--viewer-line-h); bottom: 0; left: calc(-1 * var(--gutter-w));
+  width: var(--gutter-w);
+  background: var(--diff-gutter);
+  mask: var(--wrap-arrow) 0.5rem 0 / 1rem var(--viewer-line-h) repeat-y;
+  pointer-events: none;
+}
+/* The Thread button stays on the line number, the first visual line, not the whole tall cell (#146). */
+.viewer-sbs .line-hit[data-hit] { bottom: auto; height: var(--viewer-line-h); }
 .viewer-sbs .viewer-row > .viewer-line[data-kind=hunk],
 .viewer-sbs .viewer-row > .viewer-line[data-kind=note] { grid-column: 1 / -1; }
-.viewer-sbs .viewer-line[data-kind=empty] { background: var(--diff-gutter); opacity: 0.08; }
+.viewer-sbs .viewer-line[data-kind=empty] { align-self: stretch; background: var(--diff-gutter); opacity: 0.08; }
 /* A press on one side selects only that side, so a copy has one side's lines. */
 [data-selecting=old] .viewer-sbs [data-side=new],
 [data-selecting=new] .viewer-sbs [data-side=old] { user-select: none; -webkit-user-select: none; }

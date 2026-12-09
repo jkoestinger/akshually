@@ -341,11 +341,12 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-side={@side}
       data-line={@number}
       data-gutter={cell_gutter(@line, @side)}
+      style={"--gutter-ch: #{String.length(cell_gutter(@line, @side))}"}
       data-search={@line.mark}
       class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
-    ><.hit :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} />{Phoenix.HTML.raw(
+    ><.hit :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} /><span class="viewer-code">{Phoenix.HTML.raw(
       @line.html
-    )}</span>
+    )}</span></span>
     """
   end
 
