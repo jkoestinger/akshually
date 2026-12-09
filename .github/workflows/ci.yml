@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `labeled` too, so that giving a Pull Request the `ci:macos` label runs it on macOS at once.
+    types: [opened, synchronize, reopened, labeled]
+
+# A new push to a Pull Request stops the run of the one before, which nobody waits for any more.
+# The runs on main are each kept.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,13 +20,29 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # GitHub's macOS runners are few, and a job that waits too long for one is cancelled. So main
+  # is always checked on macOS, and a Pull Request only when it has the `ci:macos` label.
+  platforms:
+    name: Platforms
+    runs-on: ubuntu-24.04
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - id: pick
+        env:
+          MACOS: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
+        run: |
+          if [ "$MACOS" = true ]; then os='["ubuntu-24.04","macos-15"]'; else os='["ubuntu-24.04"]'; fi
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+
   test:
     name: Test (${{ matrix.os }})
+    needs: platforms
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(needs.platforms.outputs.os) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -55,11 +79,12 @@ jobs:
 
   install-script:
     name: Install script (${{ matrix.os }})
+    needs: platforms
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(needs.platforms.outputs.os) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -74,11 +99,12 @@ jobs:
 
   backend:
     name: Backend (${{ matrix.os }})
+    needs: platforms
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(needs.platforms.outputs.os) }}
     defaults:
       run:
         working-directory: backend

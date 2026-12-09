@@ -333,6 +333,10 @@ defmodule Akshually.Socket.Connection do
   # Without the acknowledgement, the Session keeps its outcome or Round for the next
   # `review` call. `acknowledge` records that it was got.
   defp deliver(outcome, acknowledge, socket) do
+    # Back to reading on demand before the reply goes: the wait left the socket asking to be
+    # told of its data, and an acknowledgement that came as a message would never be read.
+    _ = :inet.setopts(socket, active: false)
+
     with :ok <- send_reply(socket, {:ok, outcome}),
          {:ok, line} <- await_ack(socket),
          {:ok, %{"op" => "ack"}} <- Jason.decode(line) do
@@ -346,9 +350,6 @@ defmodule Akshually.Socket.Connection do
   end
 
   defp await_ack(socket) do
-    # Back to reading on demand: the wait left the socket asking to be told of its data.
-    :ok = :inet.setopts(socket, active: false)
-
     case read_line(socket, "") do
       {:ok, line, _rest} -> {:ok, line}
       {:error, _} -> :error

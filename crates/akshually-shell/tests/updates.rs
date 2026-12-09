@@ -26,9 +26,13 @@ fn install() -> (TestDirs, PathBuf) {
     (dir, exe)
 }
 
+fn updater(github: &FakeReleases, exe: PathBuf) -> Updater {
+    Updater::new(Releases::new(&github.api()), exe).target(Target::new(TARGET, Archive::TarGz))
+}
+
 /// The shell's updates of the install `exe` from `github`, with `config` as the config file's text.
 fn updates(github: &FakeReleases, exe: PathBuf, dir: &TestDirs, config: &str) -> Updates {
-    let updater = Updater::new(Releases::new(&github.api()), exe).target(Target::new(TARGET, Archive::TarGz));
+    let updater = updater(github, exe);
     fs::write(dir.config(), config).unwrap();
     Updates::new(updater, dir.config())
 }
@@ -57,7 +61,9 @@ fn no_newer_release_finds_nothing() {
 fn a_stable_install_is_not_offered_a_pre_release() {
     let github = FakeReleases::new(vec![FakeRelease::new("v99.0.0-rc.1")]);
     let (dir, exe) = install();
-    let updates = updates(&github, exe, &dir, "");
+    // Whatever this build is: the branch is itself built as a pre-release before each release.
+    let stable = updater(&github, exe).running_as("0.1.0".parse().unwrap());
+    let updates = Updates::new(stable, dir.config());
 
     assert!(updates.check().unwrap().is_none());
 }

@@ -113,25 +113,15 @@ defmodule Akshually.SocketTest do
   } do
     first = review(dir, repo)
     session = await_session(repo)
+    waiting? = fn -> Registry.lookup(Socket.waiters(), session.id) != [] end
+    Poll.until("the review call to wait on the Session", waiting?)
+
     :gen_tcp.close(first)
 
-    # The disconnect is noticed asynchronously: ask until a call is no longer refused.
-    reply =
-      Poll.until("the next review call not to be refused", fn ->
-        sock = review(dir, repo)
-
-        case :gen_tcp.recv(sock, 0, 100) do
-          {:ok, line} ->
-            if match?(%{"err" => %{"code" => "busy"}}, Jason.decode!(line)),
-              do: nil,
-              else: :answered
-
-          {:error, :timeout} ->
-            {:waiting, sock}
-        end
-      end)
-
-    assert {:waiting, sock} = reply
+    # The disconnect is noticed asynchronously, and a reply that is slow to come doesn't tell a
+    # call that waits from one about to be refused: the wait is read where it is kept.
+    Poll.until("the call that went away to stop waiting", fn -> not waiting?.() end)
+    sock = review(dir, repo)
     {:ok, _} = Reviewing.approve(session)
     assert %{"ok" => %{"outcome" => "approved"}} = read(sock)
   end
