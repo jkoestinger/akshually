@@ -15,6 +15,7 @@ defmodule Akshually.Forge.GitHub do
   alias Akshually.Forge.Http
   alias Akshually.Forge.PullRequest
   alias Akshually.Forge.RemoteThread
+  alias Akshually.Forge.Review
 
   # GitHub's maximum page size.
   @page 100
@@ -255,6 +256,216 @@ defmodule Akshually.Forge.GitHub do
   # GitHub shows a deleted account as "ghost".
   defp login(%{"login" => login}), do: login
   defp login(_deleted), do: "ghost"
+
+  @pull_request_id_query """
+  query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id headRefOid } }
+  }
+  """
+
+  @start_review """
+  mutation($input: AddPullRequestReviewInput!) {
+    addPullRequestReview(input: $input) { pullRequestReview { id } }
+  }
+  """
+
+  @add_thread """
+  mutation($input: AddPullRequestReviewThreadInput!) {
+    addPullRequestReviewThread(input: $input) { thread { id } }
+  }
+  """
+
+  @add_reply """
+  mutation($input: AddPullRequestReviewThreadReplyInput!) {
+    addPullRequestReviewThreadReply(input: $input) { comment { id } }
+  }
+  """
+
+  @submit_review """
+  mutation($input: SubmitPullRequestReviewInput!) {
+    submitPullRequestReview(input: $input) { pullRequestReview { url } }
+  }
+  """
+
+  @review_state_query """
+  query($id: ID!) {
+    node(id: $id) { ... on PullRequestReview { state url } }
+  }
+  """
+
+  @delete_review """
+  mutation($input: DeletePullRequestReviewInput!) {
+    deletePullRequestReview(input: $input) { pullRequestReview { id } }
+  }
+  """
+
+  # --- Publish ---
+
+  @impl Akshually.Forge
+  def viewer(%Host{} = host) do
+    with {:ok, ctx} <- context(host),
+         {:ok, %{"login" => login}} <- get_json(ctx, ctx.api <> "/user", host_pr(host)) do
+      {:ok, login}
+    else
+      {:ok, _other} -> {:error, {:unexpected, host, "GitHub answered no login"}}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp host_pr(host), do: %PullRequest{host: host.host, repo: "user", number: 0}
+
+  # GitHub refuses authors approving or requesting changes on their own Pull Request.
+  @impl Akshually.Forge
+  def verdicts(_host, _pr, true), do: [:feedback]
+  def verdicts(_host, _pr, false), do: Review.verdicts()
+
+  @doc """
+  A pending review with each new Thread and reply in it, which the Verdict then submits. A
+  Pull Request pushed to since `pr` was fetched is refused first (`{:moved, name}`), and a
+  failure on the way deletes the pending review, so nothing is half-published.
+  """
+  @impl Akshually.Forge
+  def publish(%Host{} = host, %PullRequest{} = pr, %Review{} = review) do
+    with {:ok, ctx} <- context(host),
+         {:ok, pr_id} <- pull_request_id(ctx, pr),
+         {:ok, review_id} <- start_review(ctx, pr_id, pr) do
+      with :ok <- fill(ctx, review_id, review),
+           {:ok, url} <- submit(ctx, review_id, review) do
+        {:ok, url}
+      else
+        {:error, reason} = error ->
+          # The submit may have gone through with its answer lost: deleting would take back a
+          # review that went out. Ask; only a review still pending failed.
+          case may_have_gone_through?(reason) && submitted_url(ctx, review_id) do
+            {:ok, url} when is_binary(url) ->
+              {:ok, url}
+
+            _failed ->
+              # Best effort: the error that stopped Publish is the one to report.
+              _ =
+                graphql(ctx, @delete_review, %{"input" => %{"pullRequestReviewId" => review_id}})
+
+              error
+          end
+      end
+    end
+  end
+
+  defp pull_request_id(ctx, pr) do
+    [owner, repo] = String.split(pr.repo, "/", parts: 2)
+    variables = %{"owner" => owner, "repo" => repo, "number" => pr.number}
+
+    with {:ok, data} <- graphql(ctx, @pull_request_id_query, variables),
+         %{"id" => id, "headRefOid" => head} <- get_in(data, ["repository", "pullRequest"]) do
+      # GitHub would take the review against the old head, its Threads on lines that moved:
+      # refuse, so the human reloads first.
+      if head == pr.head_sha, do: {:ok, id}, else: {:error, {:moved, pr_name(pr)}}
+    else
+      {:error, _reason} = error -> error
+      _missing -> {:error, {:not_found, pr_name(pr)}}
+    end
+  end
+
+  defp pr_name(pr), do: "#{pr.host}/#{pr.repo}##{pr.number}"
+
+  defp start_review(ctx, pr_id, pr) do
+    input = %{"pullRequestId" => pr_id, "commitOID" => pr.head_sha}
+
+    with {:ok, data} <- graphql(ctx, @start_review, %{"input" => input}) do
+      string_at(ctx, data, ["addPullRequestReview", "pullRequestReview", "id"])
+    end
+  end
+
+  # Each new Thread, then each reply, into the pending review.
+  defp fill(ctx, review_id, review) do
+    threads = Enum.map(review.comments, &{@add_thread, &1})
+    replies = Enum.map(review.replies, &{@add_reply, &1})
+
+    Enum.reduce_while(threads ++ replies, :ok, fn {mutation, item}, :ok ->
+      {input, path} = fill_input(mutation, review_id, item)
+
+      with {:ok, data} <- graphql(ctx, mutation, %{"input" => input}),
+           {:ok, _id} <- string_at(ctx, data, path) do
+        {:cont, :ok}
+      else
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp fill_input(@add_thread, review_id, %Review.Comment{} = comment) do
+    base =
+      case comment.anchor do
+        %{kind: :lines, path: path, side: side, start: first, end: last} ->
+          side = if side == :old, do: "LEFT", else: "RIGHT"
+          lines = %{"path" => path, "subjectType" => "LINE", "line" => last, "side" => side}
+
+          if first < last,
+            do: Map.merge(lines, %{"startLine" => first, "startSide" => side}),
+            else: lines
+
+        %{kind: :file, path: path} ->
+          %{"path" => path, "subjectType" => "FILE"}
+      end
+
+    body =
+      case comment.suggestion do
+        nil -> comment.body
+        code -> Review.with_suggestion(comment.body, "suggestion", code)
+      end
+
+    input = Map.merge(base, %{"pullRequestReviewId" => review_id, "body" => body})
+    {input, ["addPullRequestReviewThread", "thread", "id"]}
+  end
+
+  defp fill_input(@add_reply, review_id, %Review.Reply{} = reply) do
+    input = %{
+      "pullRequestReviewId" => review_id,
+      "pullRequestReviewThreadId" => reply.thread,
+      "body" => reply.body
+    }
+
+    {input, ["addPullRequestReviewThreadReply", "comment", "id"]}
+  end
+
+  defp submit(ctx, review_id, review) do
+    # akshually's feedback is GitHub's "Comment".
+    event =
+      case review.verdict do
+        :approve -> "APPROVE"
+        :request_changes -> "REQUEST_CHANGES"
+        :feedback -> "COMMENT"
+      end
+
+    input = %{"pullRequestReviewId" => review_id, "event" => event, "body" => review.body}
+
+    with {:ok, data} <- graphql(ctx, @submit_review, %{"input" => input}) do
+      string_at(ctx, data, ["submitPullRequestReview", "pullRequestReview", "url"])
+    end
+  end
+
+  # An answer that never came, or a server error: the review may be out all the same.
+  defp may_have_gone_through?({:http, _host, _message}), do: true
+  defp may_have_gone_through?({:api, _host, status, _message}), do: status >= 500
+  defp may_have_gone_through?(_reason), do: false
+
+  # The web page of the review if it was submitted; `nil` while it is pending or unknown.
+  defp submitted_url(ctx, review_id) do
+    with {:ok, data} <- graphql(ctx, @review_state_query, %{"id" => review_id}),
+         %{"state" => state, "url" => url} when state != "PENDING" and is_binary(url) <-
+           data["node"] do
+      {:ok, url}
+    else
+      _pending_or_unknown -> nil
+    end
+  end
+
+  defp string_at(ctx, data, path) do
+    case get_in(data, path) do
+      value when is_binary(value) -> {:ok, value}
+      _missing -> {:error, {:unexpected, ctx.host, "GraphQL answered no #{Enum.join(path, "/")}"}}
+    end
+  end
 
   # --- requests ---
 
