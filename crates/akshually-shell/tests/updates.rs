@@ -95,7 +95,7 @@ fn installing_before_anything_was_found_says_so() {
 
     let error = updates.install().unwrap_err();
 
-    assert!(error.to_string().contains("no newer release"), "{error}");
+    assert!(error.to_string().contains("no newer Release"), "{error}");
     assert_eq!(fs::read_to_string(&exe).unwrap(), "old binary");
 }
 

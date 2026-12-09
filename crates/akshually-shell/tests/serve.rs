@@ -167,7 +167,7 @@ fn an_install_that_fails_tells_the_backend_why() {
     world.backend.ask(&json!({"v": 3, "event": "install"}));
 
     let failed = world.backend.report("update_failed");
-    assert!(failed["message"].as_str().unwrap().contains("no newer release"), "{failed}");
+    assert!(failed["message"].as_str().unwrap().contains("no newer Release"), "{failed}");
     assert_eq!(fs::read_to_string(&world.exe).unwrap(), "old binary");
 }
 
