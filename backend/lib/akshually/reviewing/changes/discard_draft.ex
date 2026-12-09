@@ -16,12 +16,12 @@ defmodule Akshually.Reviewing.Changes.DiscardDraft do
       end
     end)
     |> Ash.Changeset.after_action(fn _changeset, comment ->
-      thread = Ash.get!(Thread, comment.thread_id, load: :comments)
-
-      case thread.comments do
-        [] -> with :ok <- Ash.destroy(thread), do: {:ok, comment}
-        _replies -> {:ok, comment}
-      end
+      with :ok <- remove_empty_thread(comment.thread_id), do: {:ok, comment}
     end)
+  end
+
+  defp remove_empty_thread(thread_id) do
+    thread = Ash.get!(Thread, thread_id, load: :comments)
+    if thread.comments == [], do: Ash.destroy(thread), else: :ok
   end
 end
