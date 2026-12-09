@@ -308,8 +308,10 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
       view = open(conn, session)
 
-      assert view |> element("#general details p") |> render() |> text() == long
-      assert has_element?(view, "#general details p.break-words")
+      assert view |> element("#general details .markdown") |> render() |> text() |> String.trim() ==
+               long
+
+      assert has_element?(view, "#general details .markdown.break-words")
       assert has_element?(view, "#general article.break-words")
     end
   end

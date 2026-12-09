@@ -175,7 +175,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
       line(view, "lib.rs", "new", 2) |> render_click()
       comment(view, "Why `b`?")
 
-      assert has_element?(view, ~s([data-thread="T1"]), "Why `b`?")
+      assert has_element?(view, ~s([data-thread="T1"]), "Why b?")
       assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new line 2")
       refute has_element?(view, "#composer")
     end

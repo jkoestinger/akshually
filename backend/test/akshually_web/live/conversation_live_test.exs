@@ -23,6 +23,23 @@ defmodule AkshuallyWeb.ConversationLiveTest do
 
   @t1 ~s([data-thread="T1"])
 
+  describe "a Comment in a local Thread" do
+    test "is drawn as markdown, with raw HTML dropped", %{view: view, session: session} do
+      {:ok, _} =
+        Reviewing.start_thread(
+          session,
+          %{kind: :review},
+          "Use **bold** here <script>alert(1)</script>, see [docs](https://example.com)."
+        )
+
+      render_async(view)
+
+      assert has_element?(view, "#general .markdown strong", "bold")
+      assert has_element?(view, ~s(#general .markdown a[href="https://example.com"]), "docs")
+      refute render(view) =~ "<script>alert"
+    end
+  end
+
   describe "the human in a Thread" do
     test "replies, and the reply is a Draft that goes with the next Round", %{
       view: view,
