@@ -11,8 +11,10 @@ use anyhow::{Context, Result, bail};
 use akshually_core::Paths;
 use akshually_core::ipc::{self, Connection};
 
-/// How long a CLI call waits for the app it launched to listen before giving up.
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a CLI call waits for the app it launched to listen before giving up. The first start
+/// after an install unpacks the embedded backend (about 100 MB) and migrates the database, on a
+/// slow disk.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
 /// The first wait between tries to reach a launched app, doubling up to [`MAX_RETRY`], so a
 /// quick start is noticed at once without spinning through a slow one.
 const FIRST_RETRY: Duration = Duration::from_millis(10);
