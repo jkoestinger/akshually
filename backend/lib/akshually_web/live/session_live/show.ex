@@ -45,7 +45,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(:search, nil)
          |> assign(:visiting, nil)
          |> assign(:rendered, %{})
-         |> assign(composer: nil, editing: nil, replying: nil, publishing: false)
+         |> assign(composer: nil, editing: nil, replying: nil, publishing: false, confirming: nil)
          |> Reloading.init()
          |> load(session)
          |> Reloading.load_changeset()
@@ -80,7 +80,23 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp reload_remote_threads(socket), do: socket
 
   @impl true
+  # Approving throws away what was not handed over, and closing can't be undone: both ask
+  # first (an Approve with nothing to lose does not).
+  def handle_event("ask_approve", _params, socket) do
+    if Reviewing.to_hand_over(socket.assigns.threads) > 0,
+      do: {:noreply, assign(socket, :confirming, :approve)},
+      else: handle_event("approve", %{}, socket)
+  end
+
+  def handle_event("ask_close", _params, socket),
+    do: {:noreply, assign(socket, :confirming, :close)}
+
+  def handle_event("cancel_confirm", _params, socket),
+    do: {:noreply, assign(socket, :confirming, nil)}
+
   def handle_event("approve", _params, socket) do
+    socket = assign(socket, :confirming, nil)
+
     case Reviewing.approve(socket.assigns.session) do
       {:ok, session} ->
         {:noreply, assign(socket, :session, session)}
@@ -92,6 +108,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   # Closing a Session whose agent is its Author abandons it; the agent is told to stop.
   def handle_event("close", _params, socket) do
+    socket = assign(socket, :confirming, nil)
+
     case Reviewing.abandon(socket.assigns.session) do
       {:ok, session} ->
         {:noreply, assign(socket, :session, session)}
@@ -420,6 +438,47 @@ defmodule AkshuallyWeb.SessionLive.Show do
     {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
   end
 
+  attr :what, :atom, required: true, values: [:close, :approve]
+  attr :session, :map, required: true
+  attr :drafts, :integer, required: true
+
+  # The question before an end that can't be undone, with Cancel keeping everything.
+  defp confirm(assigns) do
+    ~H"""
+    <div data-confirm={@what} role="alert" class="alert alert-warning flex justify-between">
+      <span>{question(@what, @session, @drafts)}</span>
+      <span class="flex gap-2">
+        <button class="btn btn-sm btn-ghost" phx-click="cancel_confirm">Cancel</button>
+        <button
+          id="confirm-end"
+          class="btn btn-sm btn-error"
+          phx-click={if @what == :approve, do: "approve", else: "close"}
+        >
+          {confirm_label(@what, @session)}
+        </button>
+      </span>
+    </div>
+    """
+  end
+
+  defp question(:approve, _session, drafts),
+    do:
+      "Approve with #{drafts} #{if drafts == 1, do: "Draft", else: "Drafts"} not handed over? " <>
+        "They are discarded and the agent never sees them."
+
+  defp question(:close, %{agent: :co_reviewer}, _drafts),
+    do: "Close this Session? Your unsent Drafts are discarded. The co-Reviewer is told to stop."
+
+  defp question(:close, %{source: :pull_request}, _drafts),
+    do: "Close this Session? Your unpublished changes are discarded."
+
+  defp question(:close, _local, _drafts), do: "Abandon this Session? The agent is told to stop."
+
+  defp confirm_label(:approve, _session), do: "Approve"
+  defp confirm_label(:close, %{agent: :co_reviewer}), do: "Close Session"
+  defp confirm_label(:close, %{source: :pull_request}), do: "Close Session"
+  defp confirm_label(:close, _local), do: "Abandon"
+
   defp verdict_label(verdict), do: PublishDialog.verdict_label(verdict)
 
   defp message(%{errors: errors}),
@@ -554,7 +613,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           >
             Take the Turn back
           </button>
-          <button class="btn" phx-click="close">Close</button>
+          <button class="btn" phx-click="ask_close">Close</button>
           <%!-- A Pull Request's Verdict is given by Publishing its Drafts. --%>
           <button
             :if={@session.source == :pull_request}
@@ -565,9 +624,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
           </button>
           <%!-- A co-review of local work has no Verdict: it is only closed. --%>
           <button
-            :if={@session.source == :local and @session.agent != :co_reviewer}
+            :if={
+              @session.source == :local and @session.agent != :co_reviewer and
+                @session.turn == :human
+            }
             class="btn btn-primary"
-            phx-click="approve"
+            phx-click="ask_approve"
           >
             Approve
           </button>
@@ -590,6 +652,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
         </span>
       </div>
 
+      <.confirm
+        :if={@confirming && Reviewing.outcome(@session) == nil}
+        what={@confirming}
+        session={@session}
+        drafts={Reviewing.to_hand_over(@threads)}
+      />
       <ReadingAids.bar changeset={@changeset} />
       <.live_component
         :if={@publishing and Reviewing.outcome(@session) == nil}

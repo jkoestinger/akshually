@@ -127,10 +127,59 @@ defmodule AkshuallyWeb.SessionLiveTest do
       refute has_element?(view, "button", "Approve")
     end
 
+    test "Close asks first, and Cancel keeps the Session as it was", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Close") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-confirm]",
+               "Abandon this Session? The agent is told to stop."
+             )
+
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+
+      view |> element("[data-confirm] button", "Cancel") |> render_click()
+
+      refute has_element?(view, "[data-confirm]")
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+    end
+
+    test "Approve with Drafts not yet handed over asks first, with their number", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Approve") |> render_click()
+
+      assert has_element?(view, "[data-confirm]", "1 Draft")
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+
+      view |> element("[data-confirm] button", "Approve") |> render_click()
+
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :approved
+    end
+
+    test "Approve is not offered during the agent's Turn", %{conn: conn, session: session} do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      refute has_element?(view, "button", "Approve")
+      assert has_element?(view, "button", "Take the Turn back")
+    end
+
     test "Close abandons the Session, telling the agent to stop", %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       view |> element("button", "Close") |> render_click()
+      view |> element("[data-confirm] button", "Abandon") |> render_click()
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :abandoned
       assert render(view) =~ "Abandoned"
