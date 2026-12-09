@@ -184,10 +184,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("cancel_edit", _params, socket), do: {:noreply, assign(socket, :editing, nil)}
 
   def handle_event("save_comment", %{"_id" => id, "body" => body}, socket) do
-    comment = Reviewing.get_comment!(id)
     {body, suggestion} = SuggestionMarkdown.read(body)
 
-    case Reviewing.edit_draft(comment, body, suggestion) do
+    case with_comment(id, &Reviewing.edit_draft(&1, body, suggestion)) do
       {:ok, _comment} ->
         {:noreply, socket |> assign(:editing, nil) |> load(socket.assigns.session)}
 
@@ -197,14 +196,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
   end
 
   def handle_event("keep_comment", %{"id" => id}, socket) do
-    case Reviewing.keep_draft(Reviewing.get_comment!(id)) do
+    case with_comment(id, &Reviewing.keep_draft/1) do
       {:ok, _comment} -> {:noreply, load(socket, socket.assigns.session)}
       {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
     end
   end
 
   def handle_event("discard_comment", %{"id" => id}, socket) do
-    case Reviewing.discard_draft(Reviewing.get_comment!(id)) do
+    case with_comment(id, &Reviewing.discard_draft/1) do
       :ok -> {:noreply, load(socket, socket.assigns.session)}
       {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
     end
@@ -493,6 +492,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp confirm_label(:close, _local), do: "Abandon"
 
   defp verdict_label(verdict), do: PublishDialog.verdict_label(verdict)
+
+  # A Comment the page still shows may be gone (discarded in another view): the id comes from
+  # the browser, so a missing one is an answer and not a crash.
+  defp with_comment(id, action) do
+    case Reviewing.get_comment(id) do
+      {:ok, comment} -> action.(comment)
+      {:error, _not_found} -> {:error, "that Comment is no longer there"}
+    end
+  end
+
+  defp message(binary) when is_binary(binary), do: binary
 
   defp message(%{errors: errors}),
     do: Enum.map_join(errors, "; ", &(Map.get(&1, :message) || Exception.message(&1)))

@@ -40,6 +40,24 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     end
   end
 
+  describe "an id the page no longer has" do
+    test "says so instead of crashing, for a Comment and for a Thread", %{view: view} do
+      gone = Ash.UUID.generate()
+
+      for {event, params} <- [
+            {"discard_comment", %{"id" => gone}},
+            {"keep_comment", %{"id" => gone}},
+            {"save_comment", %{"_id" => gone, "body" => "x"}},
+            {"resolve", %{"id" => gone}},
+            {"reopen", %{"id" => gone}},
+            {"reply", %{"thread" => gone, "body" => "x"}}
+          ] do
+        assert render_hook(view, event, params) =~ "is no longer there"
+        assert Process.alive?(view.pid)
+      end
+    end
+  end
+
   describe "the human in a Thread" do
     test "replies, and the reply is a Draft that goes with the next Round", %{
       view: view,

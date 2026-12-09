@@ -12,16 +12,15 @@ defmodule AkshuallyWeb.SessionLive.Conversing do
 
   @doc "The human replies in the Thread `id`, a Draft that goes with the next Round."
   @spec reply(Phoenix.LiveView.Socket.t(), String.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def reply(socket, id, body),
-    do: act(socket, fn -> id |> thread() |> Reviewing.reply_in_thread(body) end)
+  def reply(socket, id, body), do: act(socket, id, &Reviewing.reply_in_thread(&1, body))
 
   @doc "The human marks the Thread `id` Resolved."
   @spec resolve(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def resolve(socket, id), do: act(socket, fn -> id |> thread() |> Reviewing.resolve_thread() end)
+  def resolve(socket, id), do: act(socket, id, &Reviewing.resolve_thread/1)
 
   @doc "The human reopens the Thread `id`."
   @spec reopen(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def reopen(socket, id), do: act(socket, fn -> id |> thread() |> Reviewing.reopen_thread() end)
+  def reopen(socket, id), do: act(socket, id, &Reviewing.reopen_thread/1)
 
   @doc "The human takes the Turn back from the agent."
   @spec take_turn_back(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -32,12 +31,17 @@ defmodule AkshuallyWeb.SessionLive.Conversing do
     end
   end
 
-  defp thread(id), do: Reviewing.get_thread!(id)
+  # A Thread the page still shows may be gone: the id comes from the browser.
+  defp act(socket, id, action) do
+    with {:ok, thread} <- Reviewing.get_thread(id),
+         {:ok, _changed} <- action.(thread) do
+      socket
+    else
+      {:error, %Ash.Error.Invalid{errors: [%Ash.Error.Query.NotFound{}]}} ->
+        put_flash(socket, :error, "that Thread is no longer there")
 
-  defp act(socket, action) do
-    case action.() do
-      {:ok, _changed} -> socket
-      {:error, error} -> put_flash(socket, :error, message(error))
+      {:error, error} ->
+        put_flash(socket, :error, message(error))
     end
   end
 
