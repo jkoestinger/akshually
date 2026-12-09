@@ -89,7 +89,8 @@ enum Command {
     /// Run the app (launched by the first CLI call).
     #[command(hide = true)]
     App {
-        /// Serve the CLI without a window: the page is for a browser, and WebKitGTK is not needed.
+        /// Serve the CLI without a window, and WebKitGTK is not needed. The pages answer only the Window, so
+        /// there is nothing to open in a browser.
         #[arg(long)]
         headless: bool,
     },

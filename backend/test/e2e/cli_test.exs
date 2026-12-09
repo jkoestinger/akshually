@@ -484,7 +484,8 @@ defmodule Akshually.E2E.CliTest do
     end
 
     test "a request with another protocol version gets the version error", %{dir: dir} do
-      assert %{"err" => %{"code" => "version"}} = call(dir, %{v: 2, op: "review", cwd: "/"})
+      assert %{"err" => %{"code" => "version"}} =
+               call(dir, %{v: Akshually.Socket.version() + 1, op: "review", cwd: "/"})
     end
   end
 

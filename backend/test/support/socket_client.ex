@@ -53,11 +53,17 @@ defmodule Akshually.SocketClient do
     socket
   end
 
-  @doc "Waits for the first Session a `review` call opens, and returns it."
-  @spec await_session() :: Reviewing.Session.t()
-  def await_session do
-    Poll.until("the review call to open a Session", fn ->
-      List.first(Reviewing.list_sessions!())
-    end)
+  @doc "Waits for the first Session a `review` call opens, and returns it (for `repo`, when given)."
+  @spec await_session(Path.t() | nil) :: Reviewing.Session.t()
+  def await_session(repo \\ nil) do
+    session =
+      Poll.until("the review call to open a Session", fn ->
+        List.first(Reviewing.list_sessions!())
+      end)
+
+    if repo && session.repo != repo,
+      do: ExUnit.Assertions.flunk("the Session is on #{session.repo}, not #{repo}")
+
+    session
   end
 end

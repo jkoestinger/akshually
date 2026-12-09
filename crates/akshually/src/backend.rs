@@ -34,7 +34,7 @@ pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
     }
     let release = find_release(paths)?;
     let port = port()?;
-    println!("akshually: serving the CLI; the pages need the Window, so this app serves none (127.0.0.1:{port})");
+    println!("akshually: serving on 127.0.0.1:{port}; its pages answer only the Window, which holds the token");
     // `exec` replaces this process, so a signal sent to the app reaches the backend itself.
     let error = Command::new(release.join(RELEASE_BINARY))
         .arg("start")

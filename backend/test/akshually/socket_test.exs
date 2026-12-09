@@ -19,14 +19,8 @@ defmodule Akshually.SocketTest do
     {:ok, repo: TestRepo.init!(), runtime_dir: runtime_dir}
   end
 
-  defp wait_for_session(repo) do
-    session = await_session()
-    assert session.repo == repo
-    session
-  end
-
   test "a request with another protocol version gets the version error", %{runtime_dir: dir} do
-    reply = call(dir, %{v: 2, op: "show"})
+    reply = call(dir, %{v: @version + 1, op: "show"})
 
     assert %{"v" => @version, "err" => %{"code" => "version"}} = reply
   end
@@ -47,7 +41,7 @@ defmodule Akshually.SocketTest do
     repo: repo
   } do
     sock = review(dir, repo)
-    session = wait_for_session(repo)
+    session = await_session(repo)
     assert {:error, :timeout} = :gen_tcp.recv(sock, 0, @silence)
 
     {:ok, _} = Reviewing.approve(session)
@@ -60,7 +54,7 @@ defmodule Akshually.SocketTest do
     repo: repo
   } do
     sock = review(dir, repo)
-    session = wait_for_session(repo)
+    session = await_session(repo)
     {:ok, _} = Reviewing.approve(session)
     read(sock)
 
@@ -76,7 +70,7 @@ defmodule Akshually.SocketTest do
     repo: repo
   } do
     sock = review(dir, repo)
-    session = wait_for_session(repo)
+    session = await_session(repo)
     {:ok, _} = Reviewing.approve(session)
     read(sock)
     :gen_tcp.close(sock)
@@ -91,7 +85,7 @@ defmodule Akshually.SocketTest do
     repo: repo
   } do
     _first = review(dir, repo)
-    wait_for_session(repo)
+    await_session(repo)
 
     second = review(dir, repo)
 
@@ -104,7 +98,7 @@ defmodule Akshually.SocketTest do
   } do
     TestRepo.write!(repo, "untracked.txt", "u\n")
     _first = review(dir, repo)
-    session = wait_for_session(repo)
+    session = await_session(repo)
 
     refused = call(dir, %{v: @version, op: "review", cwd: repo, untracked: false})
 
@@ -118,7 +112,7 @@ defmodule Akshually.SocketTest do
     repo: repo
   } do
     first = review(dir, repo)
-    session = wait_for_session(repo)
+    session = await_session(repo)
     :gen_tcp.close(first)
 
     # The disconnect is noticed asynchronously: ask until a call is no longer refused.
@@ -154,7 +148,7 @@ defmodule Akshually.SocketTest do
     test "handed over while the review call waits is its answer, and makes it the agent's Turn",
          %{runtime_dir: dir, repo: repo} do
       sock = review(dir, repo)
-      session = wait_for_session(repo)
+      session = await_session(repo)
       draft_on_review(session, "Add a changelog entry.")
 
       {:ok, _round} = Reviewing.hand_over_round(session)
@@ -171,7 +165,7 @@ defmodule Akshually.SocketTest do
     test "never acknowledged is given to the next review call, which then hands the Turn back",
          %{runtime_dir: dir, repo: repo} do
       first = review(dir, repo)
-      session = wait_for_session(repo)
+      session = await_session(repo)
       draft_on_review(session, "One.")
       {:ok, _} = Reviewing.hand_over_round(session)
       assert %{"ok" => %{"outcome" => "round"}} = read(first)
@@ -198,7 +192,7 @@ defmodule Akshually.SocketTest do
 
     test "a busy review call doesn't change the Turn", %{runtime_dir: dir, repo: repo} do
       first = review(dir, repo)
-      session = wait_for_session(repo)
+      session = await_session(repo)
       draft_on_review(session, "One.")
       {:ok, _} = Reviewing.hand_over_round(session)
       read(first)
@@ -230,7 +224,7 @@ defmodule Akshually.SocketTest do
 
     test "the human can approve a Session over the socket", %{runtime_dir: dir, repo: repo} do
       sock = review(dir, repo)
-      session = wait_for_session(repo)
+      session = await_session(repo)
 
       assert %{"ok" => %{"pid" => _, "sessions" => [%{"id" => id}]}} =
                call(dir, %{v: @version, op: "test.state"})
@@ -247,7 +241,7 @@ defmodule Akshually.SocketTest do
       repo: repo
     } do
       sock = review(dir, repo)
-      session = wait_for_session(repo)
+      session = await_session(repo)
 
       human = %{v: @version, op: "test.human", cmd: %{abandon: %{session: session.id}}}
       assert %{"ok" => %{}} = call(dir, human)
