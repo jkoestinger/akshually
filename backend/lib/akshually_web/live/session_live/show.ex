@@ -21,6 +21,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.SuggestionMarkdown
   alias AkshuallyWeb.SessionLive.Conversing
+  alias AkshuallyWeb.SessionLive.Ending
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.ReadingAids
@@ -491,8 +492,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp confirm_label(:close, %{source: :pull_request}), do: "Close Session"
   defp confirm_label(:close, _local), do: "Abandon"
 
-  defp verdict_label(verdict), do: PublishDialog.verdict_label(verdict)
-
   # A Comment the page still shows may be gone (discarded in another view): the id comes from
   # the browser, so a missing one is an answer and not a crash.
   defp with_comment(id, action) do
@@ -656,22 +655,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             Approve
           </button>
         </div>
-        <span :if={Reviewing.outcome(@session) == :approved} class="badge badge-success badge-lg">
-          Approved
-        </span>
-        <span :if={Reviewing.outcome(@session) == :abandoned} class="badge badge-warning badge-lg">
-          Abandoned
-        </span>
-        <span :if={Reviewing.outcome(@session) == :closed} class="badge badge-neutral badge-lg">
-          Closed
-        </span>
-        <span
-          :if={Reviewing.outcome(@session) == :published}
-          data-published
-          class="badge badge-success badge-lg"
-        >
-          Published · {verdict_label(Reviewing.publication(@session).verdict)}
-        </span>
+        <Ending.badge session={@session} />
       </div>
 
       <.confirm
