@@ -162,6 +162,17 @@ defmodule Akshually.ReviewingTest do
                ["README.md", "committed.txt", "untracked.txt"]
     end
 
+    test "is still shown when a tag has the name of the default branch", %{repo: repo} do
+      TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+      TestRepo.git!(repo, ["tag", "main"])
+      TestRepo.write!(repo, "README.md", "hello\nworld\n")
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert {:ok, changeset} = Reviewing.changeset(session)
+
+      assert Enum.map(changeset.files, & &1.path) == ["README.md"]
+    end
+
     test "shows each file's added and removed lines", %{repo: repo} do
       TestRepo.write!(repo, "README.md", "goodbye\n")
       {:ok, session} = Reviewing.request_review(repo)

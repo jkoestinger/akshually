@@ -15,8 +15,10 @@ defmodule Akshually.Git do
   """
   @spec run(Path.t(), [String.t()], keyword()) :: result()
   def run(dir, args, opts \\ []) do
-    # Quoting of unusual file names would make the paths of a Changeset unreadable.
-    full = ["-c", "core.quotepath=off", "--no-pager" | args]
+    # Quoting of unusual file names would make the paths of a Changeset unreadable. Standard
+    # error is merged into the output (for the message of a failure), so a warning git prints
+    # while it succeeds would be read as an answer: the ambiguous-ref one is turned off.
+    full = ["-c", "core.quotepath=off", "-c", "core.warnAmbiguousRefs=false", "--no-pager" | args]
 
     case System.cmd("git", full,
            cd: dir,
