@@ -153,12 +153,11 @@ impl Desktop for AppDesktop {
         // The D-Bus call blocks.
         std::thread::spawn(move || {
             // Icon by name and the desktop entry's name, so the shell shows the installed icon.
-            let _ = notify_rust::Notification::new()
-                .appname("Akshually")
-                .icon("akshually")
-                .summary(&title)
-                .body(&body)
-                .show();
+            let mut notification = notify_rust::Notification::new();
+            notification.appname("Akshually").icon("akshually").summary(&title).body(&body);
+            #[cfg(target_os = "linux")]
+            notification.hint(notify_rust::Hint::DesktopEntry("akshually".into()));
+            let _ = notification.show();
         });
     }
 
