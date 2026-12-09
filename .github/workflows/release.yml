@@ -28,9 +28,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The Tauri shell builds against WebKitGTK on Linux; macOS has WebKit.
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -39,8 +42,39 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
+      # The backend is a plain `mix release` built on this target's own runner, so its native
+      # libraries (SQLite, the highlighter) are this target's (ADR 0005).
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: backend/.tool-versions
+          version-type: strict
+
+      - name: Build the backend release
+        working-directory: backend
+        env:
+          MIX_ENV: prod
+        run: |
+          mix deps.get --only prod
+          mix assets.setup
+          mix compile
+          mix assets.deploy
+          mix release --overwrite
+
+      - name: Build the shell
+        run: cargo build --release --locked -p akshually-shell
+
+      # Linux: the backend and the shell are embedded in the one binary, which unpacks them on
+      # first run under a hash of what is embedded. macOS: they go inside the bundle, below.
       - name: Build
-        run: cargo build --release --locked -p akshually
+        env:
+          RELEASE: backend/_build/prod/rel/akshually
+        run: |
+          if [[ ${{ matrix.platform }} == linux ]]; then
+            payload=$(packaging/payload.sh "$RELEASE" target/release/akshually-shell target/payload.tar.gz)
+            AKSHUALLY_PAYLOAD="$payload" cargo build --release --locked -p akshually --features embedded
+          else
+            cargo build --release --locked -p akshually
+          fi
 
       - name: Smoke test
         run: ./target/release/akshually --version
@@ -49,7 +83,19 @@ jobs:
         id: package
         env:
           STEM: akshually-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}-${{ matrix.target }}
-        run: echo "asset=$(packaging/package.sh ${{ matrix.platform }} target/release/akshually "$STEM" dist)" >> "$GITHUB_OUTPUT"
+          RELEASE: backend/_build/prod/rel/akshually
+        run: |
+          if [[ ${{ matrix.platform }} == linux ]]; then
+            asset=$(packaging/package.sh linux target/release/akshually "$STEM" dist)
+          else
+            asset=$(packaging/package.sh macos target/release/akshually "$STEM" dist "$RELEASE" target/release/akshually-shell)
+          fi
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      # Starts the packaged app as a user gets it: it migrates its database and answers a
+      # `review` call headless, which proves the SQLite native library in a packaged build.
+      - name: Smoke test the asset
+        run: packaging/smoke_test.sh ${{ matrix.platform }} "${{ steps.package.outputs.asset }}"
 
       - uses: actions/upload-artifact@v4
         with:

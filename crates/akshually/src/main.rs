@@ -3,6 +3,7 @@
 #![warn(clippy::unwrap_used)] // Tests may unwrap; production code may not (CODING_STANDARDS.md).
 
 mod backend;
+mod embedded;
 mod launch;
 mod render;
 mod window;
