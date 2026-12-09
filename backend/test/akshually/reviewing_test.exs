@@ -1,6 +1,7 @@
 defmodule Akshually.ReviewingTest do
   use Akshually.DataCase
 
+  alias Akshually.Changeset
   alias Akshually.Reviewing
   alias Akshually.TestRepo
 
@@ -162,6 +163,33 @@ defmodule Akshually.ReviewingTest do
       {:ok, session} = Reviewing.request_review(repo)
 
       assert {:ok, %{files: []}} = Reviewing.changeset(session)
+    end
+
+    test "colours a line by the whole text of its side, even when the diff starts inside a string",
+         %{repo: repo} do
+      TestRepo.write!(repo, "lib.rs", "let s = \"\n1\n2\n3\n4\n5\n6\n7\n8\n9\n\";\n")
+      TestRepo.commit!(repo, "a long string")
+      TestRepo.write!(repo, "lib.rs", "let s = \"\n1\n2\n3\n4\n5\n6\n7\n8\nnine\n\";\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, changeset} = Reviewing.changeset(session)
+
+      {:ok, file} = Changeset.colour(changeset, "lib.rs")
+
+      assert Enum.find(file.lines, &(&1.kind == :added)).html ==
+               ~s(<span class="l-string">nine</span>)
+
+      assert Enum.find(file.lines, &(&1.kind == :removed)).html ==
+               ~s(<span class="l-string">9</span>)
+    end
+
+    test "colours the lines of a new file, which has no old side", %{repo: repo} do
+      TestRepo.write!(repo, "new.rs", "fn main() {}\n")
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, changeset} = Reviewing.changeset(session)
+
+      {:ok, file} = Changeset.colour(changeset, "new.rs")
+
+      assert Enum.find(file.lines, &(&1.kind == :added)).html =~ "l-keyword-function"
     end
 
     test "reflects the work as it is now, since it isn't stored", %{repo: repo} do

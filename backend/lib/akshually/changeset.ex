@@ -8,6 +8,7 @@ defmodule Akshually.Changeset do
   """
 
   alias Akshually.Git
+  alias Akshually.Highlight
 
   defmodule FileDiff do
     @moduledoc "One file of a Changeset, with its diff as lines."
@@ -29,8 +30,14 @@ defmodule Akshually.Changeset do
     defstruct path: nil, status: :modified, binary?: false, lines: []
   end
 
-  @type t :: %__MODULE__{files: [FileDiff.t()]}
-  defstruct files: []
+  # `repo`, `base` and `tree` say where each side of a file's text can be read from.
+  @type t :: %__MODULE__{
+          files: [FileDiff.t()],
+          repo: Path.t() | nil,
+          base: String.t() | nil,
+          tree: String.t() | nil
+        }
+  defstruct files: [], repo: nil, base: nil, tree: nil
 
   @typedoc """
   Which local work makes up a Changeset.
@@ -93,6 +100,49 @@ defmodule Akshually.Changeset do
     end
   end
 
+  @doc """
+  The file of `path` with each of its lines carrying `:html`, safe markup coloured by the
+  whole text of the side the line belongs to (the old text for a removed line, the new text
+  for the rest), so a string or comment that starts above the lines shown is still coloured.
+
+  Blocks on `git` and on the highlighter, so call it from a task.
+  """
+  @spec colour(t(), String.t()) :: {:ok, FileDiff.t()} | {:error, String.t()}
+  def colour(%__MODULE__{} = changeset, path) do
+    case Enum.find(changeset.files, &(&1.path == path)) do
+      nil ->
+        {:error, "there is no #{path} in the Changeset"}
+
+      %FileDiff{binary?: true} = file ->
+        {:ok, file}
+
+      file ->
+        old = path |> Highlight.lines(side(changeset, changeset.base, path)) |> List.to_tuple()
+        new = path |> Highlight.lines(side(changeset, changeset.tree, path)) |> List.to_tuple()
+        {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+    end
+  end
+
+  defp colour_line(%{kind: :removed, old: n} = line, old, _new), do: put_html(line, old, n)
+  defp colour_line(%{new: n} = line, _old, new) when is_integer(n), do: put_html(line, new, n)
+  defp colour_line(line, _old, _new), do: Map.put(line, :html, escape(line.text))
+
+  # A side shorter than the diff says (a textconv or a changed file) shows the line plain.
+  defp put_html(line, side, n) when n >= 1 and n <= tuple_size(side),
+    do: Map.put(line, :html, elem(side, n - 1))
+
+  defp put_html(line, _side, _n), do: Map.put(line, :html, escape(line.text))
+
+  # A file missing from a side (added, deleted) has no text there.
+  defp side(%{repo: repo}, rev, path) do
+    case Git.run(repo, ["show", "#{rev}:#{path}"]) do
+      {:ok, text} -> text
+      {:error, _missing} -> ""
+    end
+  end
+
+  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+
   # With no default branch to fork from, the work is whatever differs from HEAD.
   defp branch_source(repo, base) do
     case base || Git.default_branch(repo) do
@@ -138,7 +188,9 @@ defmodule Akshually.Changeset do
     with {:ok, diff} <-
            Git.run(repo, ["diff", "--no-color", "--no-ext-diff", "--no-renames", from, to]) do
       changeset = parse(diff)
-      {:ok, %{changeset | files: Enum.reject(changeset.files, &(&1.path in excluded))}}
+      files = Enum.reject(changeset.files, &(&1.path in excluded))
+      # `from` and `to` are where each side of a file's text is read from, to colour it.
+      {:ok, %{changeset | files: files, repo: repo, base: from, tree: to}}
     end
   end
 
