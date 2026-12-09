@@ -23,22 +23,26 @@ defmodule AkshuallyWeb.SessionLive.Viewing do
   @spec toggle(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def toggle(socket, path) do
     case socket.assigns do
-      %{changeset: %{ok?: true, result: changeset}, viewed: %{ok?: true, result: paths} = viewed} ->
-        if Enum.any?(changeset.files, &(&1.path == path)) do
-          now = not MapSet.member?(paths, path)
-
-          paths =
-            if now, do: mark(socket, changeset, path, paths), else: unmark(socket, path, paths)
-
-          send_update(path, now)
-          assign(socket, :viewed, AsyncResult.ok(viewed, paths))
-        else
-          socket
-        end
+      %{changeset: %{ok?: true, result: changeset}, viewed: %{ok?: true} = viewed} ->
+        if Enum.any?(changeset.files, &(&1.path == path)),
+          do: toggle(socket, changeset, viewed, path),
+          else: socket
 
       _not_loaded ->
         socket
     end
+  end
+
+  defp toggle(socket, changeset, viewed, path) do
+    now = not MapSet.member?(viewed.result, path)
+
+    paths =
+      if now,
+        do: mark(socket, changeset, path, viewed.result),
+        else: unmark(socket, path, viewed.result)
+
+    send_update(path, now)
+    assign(socket, :viewed, AsyncResult.ok(viewed, paths))
   end
 
   defp mark(socket, changeset, path, paths) do
