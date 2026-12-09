@@ -27,6 +27,24 @@ defmodule Akshually.ReviewingTest do
       assert from_subdirectory.id == from_root.id
     end
 
+    test "calls made at the same time open one Session for the branch", %{repo: repo} do
+      session_ids =
+        1..8
+        |> Task.async_stream(fn
+          n when rem(n, 2) == 0 ->
+            {:ok, session} = Reviewing.request_review(repo)
+            session.id
+
+          _odd ->
+            {:ok, thread} = Reviewing.agent_draft_local(repo, %{kind: :review}, "Fine.")
+            thread.session_id
+        end)
+        |> Enum.map(fn {:ok, id} -> id end)
+
+      assert length(Reviewing.list_sessions!()) == 1
+      assert length(Enum.uniq(session_ids)) == 1
+    end
+
     test "outside a repository is an error that says so" do
       outside = TestRepo.dir!()
 

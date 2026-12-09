@@ -109,20 +109,28 @@ defmodule Akshually.Reviewing do
          {:ok, branch} <- Git.branch(repo),
          :ok <- Changeset.validate(repo, Keyword.take(opts, [:base, :range])),
          {:ok, _settings} <- settings() do
-      case current_session(repo, branch) do
-        {:ok, nil} ->
-          open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
+      with_branch_lock(repo, branch, fn ->
+        case current_session(repo, branch) do
+          {:ok, nil} ->
+            open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
 
-        {:ok, %Session{ending: nil} = session} ->
-          attach(session, options, opts[:claim])
+          {:ok, %Session{ending: nil} = session} ->
+            attach(session, options, opts[:claim])
 
-        {:ok, session} ->
-          {:ok, session}
+          {:ok, session} ->
+            {:ok, session}
 
-        {:error, error} ->
-          {:error, error}
-      end
+          {:error, error} ->
+            {:error, error}
+        end
+      end)
     end
+  end
+
+  # One find-or-open at a time per branch: two at once would both find no Session and open two.
+  defp with_branch_lock(repo, branch, fun) do
+    lock = {{__MODULE__, :branch, repo, branch}, self()}
+    :global.trans(lock, fun, [node()], :infinity)
   end
 
   defp attach(session, options, nil), do: request_again(session, options)
@@ -588,13 +596,15 @@ defmodule Akshually.Reviewing do
   end
 
   defp open_local_co_review(repo, branch) do
-    case current_session(repo, branch) do
-      {:ok, nil} -> open_session(%{repo: repo, branch: branch, agent: :co_reviewer})
-      {:ok, %Session{ending: nil} = session} -> join(session, :co_reviewer)
-      # An ended one is kept for the agent to be told how: it joins nothing.
-      {:ok, session} -> {:ok, session}
-      {:error, error} -> {:error, error}
-    end
+    with_branch_lock(repo, branch, fn ->
+      case current_session(repo, branch) do
+        {:ok, nil} -> open_session(%{repo: repo, branch: branch, agent: :co_reviewer})
+        {:ok, %Session{ending: nil} = session} -> join(session, :co_reviewer)
+        # An ended one is kept for the agent to be told how: it joins nothing.
+        {:ok, session} -> {:ok, session}
+        {:error, error} -> {:error, error}
+      end
+    end)
   end
 
   @doc """
