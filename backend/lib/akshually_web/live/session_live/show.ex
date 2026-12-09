@@ -548,7 +548,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
         data-waiting
         class="alert alert-info alert-soft text-sm"
       >
-        Waiting for the agent. You can go on writing Comments: they go with the next Round.
+        Waiting for the agent. You can go on writing Comments: {if @session.source == :local,
+          do: "they go with the next Round.",
+          else: "your questions go with the next Round, the rest waits for Publish."}
       </p>
 
       <SearchBar.bar search={@search} />

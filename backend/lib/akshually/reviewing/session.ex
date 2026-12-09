@@ -1,12 +1,15 @@
 defmodule Akshually.Reviewing.Session do
   @moduledoc """
   A Session: one continuous sitting between the human and at most one agent, here the
-  Review of the local work on one branch of a repository.
+  Review of the local work on one branch of a repository, or of a Pull Request.
+
+  The agent in it (`agent`) is the Author of local work, or a co-Reviewer of a Pull Request who
+  raises Drafts for the human to keep, and whose questions-and-answers go in Rounds.
 
   Its Turn is whose move it waits on, and changes only through `hand_over_round`,
   `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve`, `abandon` and `publish` (a Pull Request's) set it.
-  Every Session so far is the review of an agent that is its Author, so closing one is
-  abandoning it; a co-Reviewer's Session will end as Closed instead. An ended Session stays the
+  Closing a Session is abandoning it (a co-review of local work, which ends as Closed, comes
+  with its own slice). An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
   printing it is told the outcome by the next `review` call.
   """

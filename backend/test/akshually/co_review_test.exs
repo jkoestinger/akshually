@@ -130,7 +130,8 @@ defmodule Akshually.CoReviewTest do
     test "handing over with no question is refused", %{session: session} do
       {:ok, _mine} = Reviewing.start_thread(session, %{kind: :file, path: "README.md"}, "Docs?")
 
-      assert {:error, _} = Reviewing.hand_over_round(session)
+      assert {:error, error} = Reviewing.hand_over_round(session)
+      assert Exception.message(error) =~ "there are no Drafts to hand over"
     end
 
     test "are answered by the co-Reviewer in their Threads only, and only the Draft is Published",

@@ -4,7 +4,9 @@ defmodule Akshually.Reviewing.Comment do
   suggestion.
 
   Until a Round carries it, it is a Draft, and the human can edit or discard their own. The
-  agent's Comments are no Drafts: the human sees them at once and no Round carries them.
+  agent's replies are no Drafts: the human sees them at once and no Round carries them. A
+  co-Reviewer's opening Comment is `proposed`, a Draft of the agent's the human keeps, edits
+  or discards.
   """
 
   use Ash.Resource,

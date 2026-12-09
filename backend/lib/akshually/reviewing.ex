@@ -797,7 +797,9 @@ defmodule Akshually.Reviewing do
   end
 
   @doc """
-  The human hands every Draft over as the next Round, and the Turn passes to the agent.
+  The human hands every Draft over as the next Round, and the Turn passes to the agent. On a
+  Pull Request only the questions on the co-Reviewer's Drafts go: the human's own Drafts wait
+  for Publish.
   Errors when there is no Draft, it isn't the human's Turn or the Session has ended.
   """
   @spec hand_over_round(Session.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
@@ -822,7 +824,7 @@ defmodule Akshually.Reviewing do
   end
 
   @doc """
-  How many things handing over now would carry: the human's Drafts, and the Threads they
+  How many things handing over now would carry (see `hand_over_round/2`): the human's Drafts, and the Threads they
   reopened. `threads` come from `threads/1`.
   """
   @spec to_hand_over([Thread.t()]) :: non_neg_integer()
