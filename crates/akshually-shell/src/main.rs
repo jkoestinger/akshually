@@ -53,7 +53,7 @@ fn run() -> Result<()> {
     let _ = notify_rust::set_application(BUNDLE_IDENTIFIER);
     // One app serves a state directory: the backend refuses a socket that answers, and asking
     // first keeps a second launch quiet.
-    if ipc::connect(&Paths::from_env()).is_ok() {
+    if ipc::raise_running(&Paths::from_env()) {
         return Ok(());
     }
     // No backend runs, so none runs from a bundle an Update replaced.
@@ -171,6 +171,20 @@ impl Desktop for AppDesktop {
             notification.hint(notify_rust::Hint::DesktopEntry("akshually".into()));
             let _ = notification.show();
         });
+    }
+
+    fn show(&self, activation_token: Option<&str>) {
+        let Some(window) = self.handle.get_webview_window("main") else { return };
+        // A launch's token lets the compositor allow the focus; the window is a GTK one.
+        #[cfg(target_os = "linux")]
+        if let (Some(token), Ok(gtk_window)) = (activation_token, window.gtk_window()) {
+            gtk::prelude::GtkWindowExt::set_startup_id(&gtk_window, token);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = activation_token;
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
 
     fn restart(&self) {

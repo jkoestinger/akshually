@@ -28,7 +28,7 @@ const PORT_ENV: &str = "AKSHUALLY_PORT";
 /// are open to on loopback, and WebKitGTK is not needed.
 pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
     // The backend refuses a socket that answers too; asking first keeps the second launch quiet.
-    if ipc::connect(paths).is_ok() {
+    if ipc::raise_running(paths) {
         return Ok(ExitCode::SUCCESS);
     }
     if !headless {

@@ -26,6 +26,7 @@ struct FakeDesktop {
     focused: AtomicBool,
     notifications: Mutex<Vec<(String, String)>>,
     restarts: AtomicUsize,
+    raised: Mutex<Vec<Option<String>>>,
 }
 
 impl Desktop for FakeDesktop {
@@ -37,6 +38,9 @@ impl Desktop for FakeDesktop {
     }
     fn restart(&self) {
         self.restarts.fetch_add(1, Ordering::SeqCst);
+    }
+    fn show(&self, activation_token: Option<&str>) {
+        self.raised.lock().unwrap().push(activation_token.map(str::to_owned));
     }
 }
 
@@ -110,6 +114,19 @@ fn no_notification_is_shown_while_the_window_is_focused() {
     });
 
     assert!(notified(&world).is_empty());
+}
+
+#[test]
+fn a_show_request_raises_the_window_with_the_launchs_activation_token() {
+    let world = world();
+
+    world.backend.ask(&json!({"v": 3, "event": "show", "activation_token": "token-1"}));
+    world.backend.ask(&json!({"v": 3, "event": "show", "activation_token": null}));
+
+    wait_until(Duration::from_secs(10), "the Window to be raised twice", || {
+        (world.desktop.raised.lock().unwrap().len() == 2).then_some(())
+    });
+    assert_eq!(*world.desktop.raised.lock().unwrap(), [Some("token-1".to_owned()), None]);
 }
 
 #[test]

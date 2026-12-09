@@ -5,6 +5,6 @@ mod client;
 pub mod proto;
 mod server;
 
-pub use client::{ClientError, Connection, connect};
+pub use client::{ClientError, Connection, connect, raise_running};
 pub use proto::{AppState, ErrorCode, ErrorReply, HumanCommand};
 pub use server::{BindError, Server};

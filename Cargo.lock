@@ -147,6 +147,7 @@ dependencies = [
  "akshually-core",
  "akshually-testkit",
  "anyhow",
+ "gtk",
  "notify-rust",
  "serde_json",
  "tauri",

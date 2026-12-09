@@ -25,7 +25,7 @@ defmodule Akshually.Shell do
   def attached?, do: GenServer.call(__MODULE__, :attached?)
 
   @doc """
-  Asks the attached shell for something: a map with an `:event` (`"notify"`, `"install"` or
+  Asks the attached shell for something: a map with an `:event` (`"notify"`, `"install"`, `"show"` or
   `"restart"`) and its fields.
   """
   @spec request(map()) :: :ok | {:error, :no_shell}

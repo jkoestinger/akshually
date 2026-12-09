@@ -42,6 +42,19 @@ pub fn connect(paths: &Paths) -> io::Result<Connection> {
     Ok(Connection { stream: UnixStream::connect(paths.socket())? })
 }
 
+/// The environment variable a launcher from the desktop sets to let the app it starts take the
+/// focus (XDG activation).
+const ACTIVATION_TOKEN_ENV: &str = "XDG_ACTIVATION_TOKEN";
+
+/// Launching the app while it runs: asks the running app to raise its Window, with this launch's
+/// activation token. Returns whether an app is running, which has nothing more to do.
+pub fn raise_running(paths: &Paths) -> bool {
+    let Ok(connection) = connect(paths) else { return false };
+    // The app is there even when it can't raise anything (a headless one has no Window).
+    let _ = connection.show(std::env::var(ACTIVATION_TOKEN_ENV).ok());
+    true
+}
+
 /// One connection to the running app, used for exactly one request.
 pub struct Connection {
     stream: UnixStream,

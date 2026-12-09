@@ -43,6 +43,27 @@ defmodule Akshually.ShellLinkTest do
              read(sock)
   end
 
+
+  test "show asks the attached shell to raise its Window, with the launch's activation token", %{
+    runtime_dir: dir
+  } do
+    sock = attach(dir)
+    assert %{"ok" => %{}} = read(sock)
+
+    assert %{"ok" => %{}} = call(dir, %{v: @version, op: "show", activation_token: "token-1"})
+
+    assert %{"v" => @version, "event" => "show", "activation_token" => "token-1"} = read(sock)
+  end
+
+  test "show without an activation token still asks the shell", %{runtime_dir: dir} do
+    sock = attach(dir)
+    assert %{"ok" => %{}} = read(sock)
+
+    assert %{"ok" => %{}} = call(dir, %{v: @version, op: "show"})
+
+    assert %{"event" => "show", "activation_token" => nil} = read(sock)
+  end
+
   test "a request with no shell attached is refused" do
     assert {:error, :no_shell} = Shell.request(%{event: "restart"})
   end

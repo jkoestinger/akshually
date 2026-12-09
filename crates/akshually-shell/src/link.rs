@@ -26,6 +26,9 @@ pub(crate) enum Request {
     Install,
     /// Restart the app into the installed Update.
     Restart,
+    /// Raise the Window: akshually was launched again while it runs. The launch's XDG activation
+    /// token lets the compositor allow it.
+    Show { activation_token: Option<String> },
 }
 
 /// What the shell tells the backend about the Update.
@@ -67,6 +70,10 @@ impl Link {
                 Some("notify") => return Ok(Some(Request::Notify { title: text("title"), body: text("body") })),
                 Some("install") => return Ok(Some(Request::Install)),
                 Some("restart") => return Ok(Some(Request::Restart)),
+                Some("show") => {
+                    let activation_token = message["activation_token"].as_str().map(str::to_owned);
+                    return Ok(Some(Request::Show { activation_token }));
+                }
                 // A newer backend may ask for more than this shell knows; it can't be answered.
                 _ => {}
             }

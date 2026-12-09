@@ -10,6 +10,7 @@ defmodule Akshually.Socket.Connection do
   """
 
   alias Akshually.Reviewing
+  alias Akshually.Shell
   alias Akshually.Socket
   alias Akshually.Socket.ShellLink
 
@@ -65,7 +66,12 @@ defmodule Akshually.Socket.Connection do
   defp answer(%{"op" => "ack"}),
     do: {:error, :bad_request, "`review` and `ack` need a connection of their own"}
 
-  defp answer(%{"op" => "show"}), do: {:ok, %{}}
+  # Raising the Window is the shell's. A backend without one (headless) has none to raise, which
+  # the launch has no use to hear.
+  defp answer(%{"op" => "show"} = request) do
+    _ = Shell.request(%{event: "show", activation_token: request["activation_token"]})
+    {:ok, %{}}
+  end
 
   defp answer(%{"op" => op} = request)
        when op in ["update_available", "update_installed", "update_failed"],

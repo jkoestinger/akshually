@@ -122,3 +122,25 @@ fn a_headless_app_needs_no_shell_and_so_no_webkit() {
     let said = stderr(&out);
     assert!(said.contains("AKSHUALLY_BACKEND") && !said.contains("webkit"), "stderr: {said}");
 }
+
+#[test]
+fn launching_the_app_that_is_running_raises_its_window_with_the_launchs_activation_token() {
+    let app = HostedApp::start();
+    let (shown, tokens) = std::sync::mpsc::channel();
+    app.service.on_show_window(move |token| {
+        let _ = shown.send(token);
+    });
+    let (shell, _record) = shell_that_records(app.dirs.path());
+
+    let out = finish(
+        app.akshually(app.dirs.path(), &["app"])
+            .env("AKSHUALLY_SHELL", &shell)
+            .env("XDG_ACTIVATION_TOKEN", "token-1")
+            .spawn()
+            .unwrap(),
+    );
+
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let token = tokens.recv_timeout(std::time::Duration::from_secs(10)).expect("the window was not raised");
+    assert_eq!(token.as_deref(), Some("token-1"));
+}

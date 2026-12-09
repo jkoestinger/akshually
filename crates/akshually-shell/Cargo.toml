@@ -26,6 +26,10 @@ notify-rust.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The Window's GTK window, to raise it with the launch's activation token; the version Tauri uses.
+gtk = "0.19"
+
 [dev-dependencies]
 akshually-testkit.workspace = true
 tempfile.workspace = true

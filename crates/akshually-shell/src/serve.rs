@@ -1,5 +1,5 @@
-//! Doing what the backend asks of the shell: desktop notifications, installing an Update, and
-//! restarting into it.
+//! Doing what the backend asks of the shell: desktop notifications, raising the Window,
+//! installing an Update, and restarting into it.
 
 use std::sync::Arc;
 
@@ -17,6 +17,9 @@ pub trait Desktop: Send + Sync + 'static {
     fn notify(&self, title: &str, body: &str);
     /// Restarts the app as the installed binary.
     fn restart(&self);
+    /// Brings the Window up, focused; `activation_token` is the XDG activation token of the launch
+    /// that asked, which lets a Wayland compositor allow the focus.
+    fn show(&self, activation_token: Option<&str>);
 }
 
 /// Attaches to the backend of `paths` and does what it asks until it hangs up: a notification
@@ -36,6 +39,7 @@ pub fn serve(paths: &Paths, token: &str, updates: Arc<Updates>, desktop: Arc<dyn
                 std::thread::spawn(move || install(&paths, &updates));
             }
             Request::Restart => desktop.restart(),
+            Request::Show { activation_token } => desktop.show(activation_token.as_deref()),
         }
     }
     Ok(())

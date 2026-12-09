@@ -2,7 +2,7 @@ defmodule Akshually.Socket.ShellLink do
   @moduledoc """
   The shell's connection to the backend (ADR 0005): the `shell` op attaches it, and the
   connection then stays open for the backend to write one line per request of the shell
-  (`Akshually.Shell`), each `{"v":3,"event":"notify" | "install" | "restart", ...}`.
+  (`Akshually.Shell`), each `{"v":3,"event":"notify" | "install" | "restart" | "show", ...}`.
 
   When `AKSHUALLY_TOKEN` is set (the shell sets it for its backend), the `shell` request must
   carry it as `"token"`: only the shell that launched this backend may drive it.
