@@ -848,6 +848,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
       </script>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".NearViewport">
+        // A file is rendered once it is this near the viewport, so it is drawn before it is scrolled to.
+        const NEAR_MARGIN = "1500px 0px"
+
         export default {
           mounted() {
             this.observer = new IntersectionObserver((entries) => {
@@ -855,7 +858,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
                 this.observer.disconnect()
                 this.pushEvent("near", {path: this.el.dataset.path})
               }
-            }, {rootMargin: "1500px 0px"})
+            }, {rootMargin: NEAR_MARGIN})
             this.observer.observe(this.el)
           },
           destroyed() {

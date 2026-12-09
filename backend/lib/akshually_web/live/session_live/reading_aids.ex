@@ -160,6 +160,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
         // do is the server's (Threads) or the page's (scrolling); they are ignored while a
         // field has the keys, and with Ctrl, Cmd or Alt held.
         const TOP = 64 // where a jump puts the thing it went to: under the sticky search bar
+        const SETTLE_MS = 250 // how long after a jump to check that what drew above didn't move it
 
         export default {
           mounted() {
@@ -258,7 +259,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             el.focus({preventScroll: true})
             setTimeout(() => {
               if (Math.abs(el.getBoundingClientRect().top - TOP) > 4) el.scrollIntoView({block: "start"})
-            }, 250)
+            }, SETTLE_MS)
           },
           // The next (or previous) element of `selector` that starts below (above) the top of
           // the view, scrolled to.

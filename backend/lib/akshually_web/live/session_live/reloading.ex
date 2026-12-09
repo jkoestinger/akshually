@@ -24,6 +24,11 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   alias AkshuallyWeb.SessionLive.Searching
   alias Phoenix.LiveView.AsyncResult
 
+  # How often the disk is looked at while it is the human's Turn, and the Forge while a Pull
+  # Request is open. The Forge is slow and rate limited, so it is asked less.
+  @disk_check_ms 3_000
+  @forge_poll_ms 60_000
+
   @doc "The page starts out showing the full Changeset, with nothing on offer, and starts checking."
   @spec init(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def init(socket) do
@@ -323,12 +328,16 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     Process.send_after(
       self(),
       :tick_forge,
-      Application.get_env(:akshually, :forge_poll_ms, 60_000)
+      Application.get_env(:akshually, :forge_poll_ms, @forge_poll_ms)
     )
   end
 
   defp schedule do
-    Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))
+    Process.send_after(
+      self(),
+      :tick_disk,
+      Application.get_env(:akshually, :disk_check_ms, @disk_check_ms)
+    )
   end
 
   attr :offered, :boolean, required: true
