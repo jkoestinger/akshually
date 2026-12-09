@@ -34,14 +34,19 @@ defmodule Akshually.Reviewing.Publishing do
     defstruct [:host, :reference, :own?, :verdicts, kept: [], discarded: []]
   end
 
-  @doc "Sorts the Drafts of `threads` (with their Comments, by number) into kept and discarded."
-  @spec sort([Thread.t()]) :: %{kept: [Plan.entry()], discarded: [Plan.entry()]}
-  def sort(threads) do
+  @doc """
+  Sorts the Drafts of `threads` (with their Comments, by number) into kept and discarded.
+  `on_forge` is the set of ids of the Forge's Threads that are still there, or `:all`: replies
+  in a Thread that has gone from the Forge stay out of the review.
+  """
+  @spec sort([Thread.t()], MapSet.t(String.t()) | :all) ::
+          %{kept: [Plan.entry()], discarded: [Plan.entry()]}
+  def sort(threads, on_forge \\ :all) do
     sorted =
       for thread <- threads,
           drafts = Enum.filter(thread.comments, &(Drafts.draft?(&1) or Drafts.agent_draft?(&1))),
           drafts != [] do
-        sort_thread(thread, drafts)
+        sort_thread(thread, drafts, on_forge)
       end
 
     %{
@@ -51,14 +56,14 @@ defmodule Akshually.Reviewing.Publishing do
   end
 
   # A reply: the Thread is there on the Forge whatever became of its code.
-  defp sort_thread(%Thread{forge_id: id} = thread, drafts) when is_binary(id) do
-    if Enum.all?(drafts, &(&1.author == :human)),
+  defp sort_thread(%Thread{forge_id: id} = thread, drafts, on_forge) when is_binary(id) do
+    if Enum.all?(drafts, &(&1.author == :human)) and (on_forge == :all or id in on_forge),
       do: {:kept, {thread, drafts}},
       else: {:discarded, {thread, drafts}}
   end
 
   # A new Thread sends its opening Draft; what follows it stays here.
-  defp sort_thread(thread, drafts) do
+  defp sort_thread(thread, drafts, _on_forge) do
     [opening | _] = thread.comments
 
     if Drafts.draft?(opening) and opening.author == :human and not thread.outdated,

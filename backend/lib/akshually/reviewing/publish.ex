@@ -26,21 +26,37 @@ defmodule Akshually.Reviewing.Publish do
     with :ok <- publishable(session),
          {:ok, host, pr, own?} <- context(session),
          {:ok, verdicts} <- forge_call(Forge.verdicts(host, pr, own?)) do
-      {:ok, plan(session, host, own?, verdicts)}
+      plan(session, host, pr, own?, verdicts)
     end
   end
 
-  defp plan(session, host, own?, verdicts) do
-    %{kept: kept, discarded: discarded} = Publishing.sort(Reviewing.threads(session))
+  defp plan(session, host, pr, own?, verdicts) do
+    threads = Reviewing.threads(session)
 
-    %Publishing.Plan{
-      host: host.host,
-      reference: Reviewing.name(session),
-      own?: own?,
-      verdicts: verdicts,
-      kept: kept,
-      discarded: discarded
-    }
+    with {:ok, on_forge} <- forge_thread_ids(threads, host, pr) do
+      %{kept: kept, discarded: discarded} = Publishing.sort(threads, on_forge)
+
+      {:ok,
+       %Publishing.Plan{
+         host: host.host,
+         reference: Reviewing.name(session),
+         own?: own?,
+         verdicts: verdicts,
+         kept: kept,
+         discarded: discarded
+       }}
+    end
+  end
+
+  # The Forge's Threads the human replied in may be gone since (deleted, or a force-push):
+  # asked only when there are replies, so a review of new Threads asks nothing more.
+  defp forge_thread_ids(threads, host, pr) do
+    if Enum.any?(threads, &is_binary(&1.forge_id)) do
+      with {:ok, remote} <- forge_call(Forge.threads(host, pr)),
+           do: {:ok, MapSet.new(remote, & &1.id)}
+    else
+      {:ok, :all}
+    end
   end
 
   @doc """
@@ -76,7 +92,7 @@ defmodule Akshually.Reviewing.Publish do
          {:ok, host, pr, own?} <- context(session),
          {:ok, offered} <- forge_call(Forge.verdicts(host, pr, own?)),
          :ok <- offered?(offered, verdict),
-         %{kept: kept} = plan = plan(session, host, own?, offered),
+         {:ok, %{kept: kept} = plan} <- plan(session, host, pr, own?, offered),
          review = Publishing.review(verdict, summary, plan.kept),
          :ok <- not_empty(review),
          {:ok, url} <- forge_call(Forge.publish(host, pr, review)) do

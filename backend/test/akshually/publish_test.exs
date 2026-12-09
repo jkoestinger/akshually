@@ -206,6 +206,21 @@ defmodule Akshually.PublishTest do
       assert length(Fake.published()) == 1
     end
 
+    test "keeps the replies in a Thread that vanished from the Forge out of the review, not failing it",
+         %{session: session, remote: remote, pr: pr} do
+      draft!(session, %{kind: :review}, "Fine.")
+      {:ok, _} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      Fake.push(pr, threads: [])
+
+      assert {:ok, plan} = Reviewing.publish_plan(session)
+      assert {:ok, _published} = Reviewing.publish(session, :approve, "")
+
+      assert [%{forge_id: "PRRT_1"}] = for({thread, _} <- plan.discarded, do: thread)
+      assert [{_pr, review}] = Fake.published()
+      assert review.replies == []
+      assert review.body == "Fine."
+    end
+
     test "still ends the Session when a sent Draft was discarded during the Forge's answer", %{
       session: session
     } do
