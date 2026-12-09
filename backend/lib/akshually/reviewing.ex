@@ -17,6 +17,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.Reanchor
   alias Akshually.Reviewing.Review
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Session
@@ -142,8 +143,13 @@ defmodule Akshually.Reviewing do
   of untracked files as the human's `untracked` setting says when the call didn't. Blocks
   on `git`.
   """
-  @spec changeset(Session.t()) :: {:ok, Changeset.t()} | {:error, String.t()}
-  def changeset(%Session{source: :pull_request} = session) do
+  @spec changeset(Session.t(), :full | :since_last_round) ::
+          {:ok, Changeset.t()} | {:error, String.t()}
+  def changeset(session, view \\ :full)
+
+  # A Pull Request's is the Forge's, at the head its Review was pinned to, and blocks on the
+  # network. There are no Rounds on it to show the changes since.
+  def changeset(%Session{source: :pull_request} = session, _view) do
     with {:ok, host, pr} <- forge_pull_request(session),
          {:ok, changeset} <- Forge.changeset(host, pr) do
       {:ok, changeset}
@@ -152,7 +158,7 @@ defmodule Akshually.Reviewing do
     end
   end
 
-  def changeset(%Session{repo: repo} = session) do
+  def changeset(%Session{repo: repo} = session, view) do
     with {:ok, settings} <- settings(),
          {:ok, base} <- get_session_base(repo, session.branch),
          [review | _] <- reviews(session) do
@@ -160,7 +166,7 @@ defmodule Akshually.Reviewing do
         base: review.base_ref,
         range: review.range,
         untracked: if(is_nil(review.untracked), do: settings.untracked, else: review.untracked),
-        since: base && base.tree
+        since: since(view, session, base)
       )
     end
   end
@@ -254,6 +260,86 @@ defmodule Akshually.Reviewing do
   defp forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
   defp forge_message(error), do: message(error)
 
+  # What the Changeset shows the changes since: the Changeset the last Round was handed over
+  # with in that view, else the Session base, if there is one.
+  defp since(:since_last_round, session, base) do
+    case last_round_tree(session) do
+      nil -> base && base.tree
+      tree -> tree
+    end
+  end
+
+  defp since(:full, _session, base), do: base && base.tree
+
+  @doc """
+  The tree of the Changeset the human had in front of them when they handed over the latest
+  Round of `session`, or `nil` when there is no Round (or none that kept it). The changes
+  since the last Round are the Changeset against it.
+  """
+  @spec last_round_tree(Session.t()) :: String.t() | nil
+  def last_round_tree(%Session{id: id}) do
+    Round
+    |> Ash.Query.filter(session_id == ^id)
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!()
+    |> case do
+      nil -> nil
+      round -> round.tree
+    end
+  end
+
+  @doc """
+  The Threads of `session` follow their code to where it is in the Changeset now, or become
+  Outdated when it is gone (and are placed again if it comes back), as the Rust core's
+  `reanchor` does. They are anchored in the full Changeset, whatever view the Window shows.
+  Once done, the Window is told to show the new Changeset: `by` says who asked, the `:human`
+  (a reload) or the `:agent` (a `review` call).
+  """
+  @spec reanchor(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
+  def reanchor(%Session{} = session, by) do
+    with {:ok, changeset} <- changeset(session) do
+      for thread <- threads(session), do: follow(thread, changeset)
+
+      AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: by})
+      :ok
+    end
+  end
+
+  defp follow(thread, changeset) do
+    {start, last, outdated} =
+      case locate(thread, changeset) do
+        {start, last} -> {start, last, false}
+        :kept -> {thread.start_line, thread.end_line, false}
+        nil -> {thread.start_line, thread.end_line, true}
+      end
+
+    if {start, last, outdated} != {thread.start_line, thread.end_line, thread.outdated} do
+      thread
+      |> Ash.Changeset.for_update(:reanchor, %{
+        start_line: start,
+        end_line: last,
+        outdated: outdated
+      })
+      |> Ash.update!()
+    end
+  end
+
+  # A File Thread goes Outdated only when its file leaves the Changeset, a Review Thread never.
+  defp locate(%Thread{kind: :review}, _changeset), do: :kept
+
+  defp locate(%Thread{kind: :file, path: path}, changeset),
+    do: if(Enum.any?(changeset.files, &(&1.path == path)), do: :kept)
+
+  defp locate(%Thread{kind: :lines} = thread, changeset) do
+    with %{} = file <- Enum.find(changeset.files, &(&1.path == thread.path)),
+         {:ok, text} <- Anchor.side_text(changeset, file, thread.side) do
+      Reanchor.locate(thread.excerpt, text, thread.start_line)
+    else
+      _gone -> nil
+    end
+  end
+
   defp settings do
     case Akshually.Config.load_settings() do
       {:ok, settings} -> {:ok, settings}
@@ -339,9 +425,12 @@ defmodule Akshually.Reviewing do
   Errors when there is no Draft, it isn't the human's Turn or the Session has ended.
   """
   @spec hand_over_round(Session.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
-  def hand_over_round(%Session{id: id}) do
+  def hand_over_round(%Session{id: id}, tree \\ nil) do
     with {:ok, session} <-
-           Session |> Ash.get!(id) |> Ash.Changeset.for_update(:hand_over_round) |> Ash.update() do
+           Session
+           |> Ash.get!(id)
+           |> Ash.Changeset.for_update(:hand_over_round, %{tree: tree})
+           |> Ash.update() do
       {:ok, session.__metadata__.round}
     end
   end
@@ -362,6 +451,10 @@ defmodule Akshually.Reviewing do
   @spec agent_asks_for_review(Session.t()) :: :ok
   def agent_asks_for_review(%Session{id: id}) do
     session = Ash.get!(Session, id)
+
+    # The agent has worked since the last Round: Threads follow their code, and the Window
+    # shows the new Changeset, before the Turn is the human's.
+    if session.ending == nil, do: _ = reanchor(session, :agent)
 
     if session.ending == nil and pending_round(session) == nil,
       do: {:ok, _} = give_turn_to_human(session)
@@ -404,12 +497,15 @@ defmodule Akshually.Reviewing do
   def wire(%Round{number: number} = round) do
     threads =
       for {thread, comments} <- round_threads(round) do
-        %{
+        base = %{
           id: thread_id(thread),
           anchor: anchor(thread),
           excerpt: thread.excerpt,
           comments: Enum.map(comments, &wire_comment(&1, number))
         }
+
+        # The CLI reads a missing `outdated` as false.
+        if thread.outdated, do: Map.put(base, :outdated, true), else: base
       end
 
     %{outcome: :round, number: number, threads: threads}

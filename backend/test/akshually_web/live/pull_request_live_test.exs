@@ -45,7 +45,7 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
         id: "PRT_3",
         end_line: 40,
         start_line: 40,
-        outdated?: true,
+        outdated: true,
         diff_hunk: "@@ -38 +38 @@\n fn long_gone() {}",
         comments: [%RemoteThread.Comment{author: "dave", body: "Gone now"}]
       }),
@@ -163,6 +163,20 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       refute has_element?(view, "button", "Comment on the Review")
       refute has_element?(view, "[data-turn]")
       assert has_element?(view, "button", "Close")
+    end
+
+    test "is not checked against the disk: the Forge is not asked again for it", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      asked = Enum.count(Fake.calls(), &match?({:changeset, _}, &1))
+
+      send(view.pid, :check_disk)
+      render_async(view)
+
+      assert Enum.count(Fake.calls(), &match?({:changeset, _}, &1)) == asked
     end
 
     test "can be closed, which ends the Session as Abandoned", %{conn: conn, session: session} do

@@ -237,7 +237,7 @@ defmodule Akshually.Forge.GitHub do
     base = %RemoteThread{
       id: node["id"],
       path: node["path"],
-      outdated?: node["isOutdated"],
+      outdated: node["isOutdated"],
       resolved_by: if(node["isResolved"], do: login(node["resolvedBy"])),
       diff_hunk: comments |> List.first(%{}) |> Map.get("diffHunk", ""),
       comments:

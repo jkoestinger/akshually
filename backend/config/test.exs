@@ -41,3 +41,6 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# The Window's disk check runs when a test asks for it (`send(view.pid, :check_disk)`).
+config :akshually, disk_check_ms: 600_000

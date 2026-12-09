@@ -297,7 +297,7 @@ defmodule Akshually.Forge.GitHubTest do
                start_line: 2,
                end_line: 3,
                resolved_by: nil,
-               outdated?: false
+               outdated: false
              } = lines
 
       assert [%RemoteThread.Comment{author: "bob", body: "Why?"}] = lines.comments
@@ -306,7 +306,7 @@ defmodule Akshually.Forge.GitHubTest do
       assert %RemoteThread{side: :old, start_line: 9, end_line: 9, resolved_by: "carol"} =
                resolved
 
-      assert %RemoteThread{outdated?: true, start_line: 5, end_line: 7} = outdated
+      assert %RemoteThread{outdated: true, start_line: 5, end_line: 7} = outdated
 
       assert %RemoteThread{
                kind: :file,

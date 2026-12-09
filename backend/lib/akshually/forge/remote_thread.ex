@@ -4,7 +4,7 @@ defmodule Akshually.Forge.RemoteThread do
 
   It carries the placement fields the Window's diff already uses for Threads (`kind`,
   `path`, `side`, `end_line`), so it is drawn where a Thread of the Session would be. For an
-  `outdated?` Thread the lines are those it was written on, which the Changeset may no
+  `outdated` Thread the lines are those it was written on, which the Changeset may no
   longer have, and `diff_hunk` is the code it was written against.
   """
 
@@ -22,7 +22,7 @@ defmodule Akshually.Forge.RemoteThread do
           side: :old | :new | nil,
           start_line: pos_integer() | nil,
           end_line: pos_integer() | nil,
-          outdated?: boolean(),
+          outdated: boolean(),
           resolved_by: String.t() | nil,
           diff_hunk: String.t(),
           comments: [Comment.t()]
@@ -36,7 +36,7 @@ defmodule Akshually.Forge.RemoteThread do
     :start_line,
     :end_line,
     :resolved_by,
-    outdated?: false,
+    outdated: false,
     diff_hunk: "",
     comments: []
   ]

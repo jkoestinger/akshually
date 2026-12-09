@@ -37,7 +37,13 @@ defmodule AkshuallyWeb.ThreadComponents do
       <header class="mb-1 flex gap-2 text-xs opacity-70">
         <span class="font-semibold">{Reviewing.thread_id(@thread)}</span>
         <span>{describe(Reviewing.anchor(@thread))}</span>
+        <span :if={@thread.outdated} data-outdated class="badge badge-sm badge-warning">Outdated</span>
       </header>
+      <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
+      <pre
+        :if={@thread.outdated and @thread.excerpt != ""}
+        class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
+      >{@thread.excerpt}</pre>
       <div :for={comment <- @thread.comments} id={"comment-#{comment.id}"} class="mt-1">
         <form
           :if={@editing == comment.id}

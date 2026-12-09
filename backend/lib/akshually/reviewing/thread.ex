@@ -21,6 +21,7 @@ defmodule Akshually.Reviewing.Thread do
   sqlite do
     table "threads"
     repo Akshually.Repo
+    migration_defaults outdated: "false"
   end
 
   actions do
@@ -28,6 +29,11 @@ defmodule Akshually.Reviewing.Thread do
 
     destroy :discard do
       description "Takes the Thread away with its opening Draft. Only `Comment.discard` calls it."
+    end
+
+    update :reanchor do
+      description "The Thread follows its code in a new Changeset, or becomes Outdated."
+      accept [:start_line, :end_line, :outdated]
     end
 
     create :start do
@@ -68,6 +74,10 @@ defmodule Akshually.Reviewing.Thread do
       default: "",
       public?: true,
       constraints: [allow_empty?: true, trim?: false]
+
+    # Whether its Anchor no longer exists in the Changeset: it keeps its last Anchor and its
+    # excerpt. Set by `reanchor`.
+    attribute :outdated, :boolean, allow_nil?: false, default: false, public?: true
 
     create_timestamp :inserted_at
   end

@@ -26,11 +26,11 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
         <span :if={@thread.resolved_by} class="badge badge-success badge-sm">
           Resolved by {@thread.resolved_by}
         </span>
-        <span :if={@thread.outdated?} class="badge badge-warning badge-sm">Outdated</span>
+        <span :if={@thread.outdated} class="badge badge-warning badge-sm">Outdated</span>
       </header>
       <%!-- The code an Outdated Thread was written against may be gone from the Changeset. --%>
       <pre
-        :if={@thread.outdated? and @thread.diff_hunk != ""}
+        :if={@thread.outdated and @thread.diff_hunk != ""}
         class="my-1 overflow-x-auto bg-base-200 p-2 text-xs"
       >{@thread.diff_hunk}</pre>
       <div :for={comment <- @thread.comments} class="mt-1">
@@ -41,7 +41,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
     """
   end
 
-  defp state(%{outdated?: true}), do: "outdated"
+  defp state(%{outdated: true}), do: "outdated"
   defp state(%{resolved_by: resolved_by}) when is_binary(resolved_by), do: "resolved"
   defp state(_open), do: "open"
 
