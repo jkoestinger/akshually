@@ -22,19 +22,215 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
 
   def totals(_loading_or_failed), do: nil
 
+  @doc """
+  The Thread to go to from `from`, in `direction`, among `threads` (the ones the diff shows,
+  in the order of the diff): `from` is the DOM id (`thread-<id>`) of the first unresolved Thread the human can see,
+  at or below the top of the view, or `nil`. Going forward goes to it, unless it is where the
+  last visit went (`visiting`), and then to the one after; going backward goes to the one
+  before it. Both wrap round. `nil` when there is no Thread to go to.
+  """
+  @spec thread_to_visit([map()], :next | :previous, String.t() | nil, String.t() | nil) ::
+          map() | nil
+  def thread_to_visit([], _direction, _from, _visiting), do: nil
+
+  def thread_to_visit(threads, direction, from, visiting) do
+    at = if from, do: Enum.find_index(threads, &("thread-" <> &1.id == from))
+    last = length(threads) - 1
+
+    index =
+      case {direction, at} do
+        {:next, nil} -> 0
+        {:next, at} -> if from == visiting, do: rem(at + 1, last + 1), else: at
+        {:previous, nil} -> last
+        {:previous, 0} -> last
+        {:previous, at} -> at - 1
+      end
+
+    Enum.at(threads, index)
+  end
+
+  @doc """
+  The unresolved Threads on lines of `changeset`, in the order of the diff: by file, then line.
+  An Outdated Thread has no place in it, nor does a General one.
+  """
+  @spec visitable([map()], Akshually.Changeset.t()) :: [map()]
+  def visitable(threads, changeset) do
+    order = changeset.files |> Enum.with_index() |> Map.new(fn {file, at} -> {file.path, at} end)
+
+    threads
+    |> Enum.filter(
+      &(&1.kind == :lines and not &1.outdated and is_nil(&1.resolved_by) and
+          Map.has_key?(order, &1.path))
+    )
+    |> Enum.sort_by(&{order[&1.path], &1.start_line, &1.number})
+  end
+
   attr :changeset, :any, required: true, doc: "the page's Changeset, an async result"
+
+  # The keys of the Window, as the dialog lists them. Search's own live in `SearchBar`.
+  @shortcuts [
+    {"Threads", [{"n", "Next unresolved Thread"}, {"p", "Previous unresolved Thread"}]},
+    {"The diff",
+     [
+       {"j", "Next hunk"},
+       {"k", "Previous hunk"},
+       {"]", "Next file"},
+       {"[", "Previous file"}
+     ]},
+    {"Search",
+     [
+       {"Ctrl+F or Cmd+F", "Open Search"},
+       {"Enter", "Next match"},
+       {"Shift+Enter", "Previous match"},
+       {"Escape", "Close Search"}
+     ]},
+    {"Writing a Comment", [{"Escape", "Discard an empty Comment, or the selected lines"}]},
+    {"Help", [{"?", "Show these shortcuts"}]}
+  ]
 
   @doc "The header's row of aids."
   def bar(assigns) do
-    assigns = assign(assigns, :totals, totals(assigns.changeset))
+    assigns = assign(assigns, totals: totals(assigns.changeset), shortcuts: @shortcuts)
 
     ~H"""
-    <div class="flex flex-wrap items-center gap-3 text-sm">
+    <div id="reading-aids" phx-hook=".ReadingKeys" class="flex flex-wrap items-center gap-3 text-sm">
       <span :if={@totals} data-totals class="font-mono">
         {@totals.files} {if @totals.files == 1, do: "file", else: "files"}
         <span class="ml-1 text-success">+{@totals.added}</span>
         <span class="ml-1 text-error">-{@totals.removed}</span>
       </span>
+      <div class="join">
+        <button
+          type="button"
+          class="btn btn-sm join-item"
+          data-visit="previous"
+          title="Previous unresolved Thread (p)"
+        >
+          <.icon name="hero-chevron-up" class="size-4" /> Previous Thread
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm join-item"
+          data-visit="next"
+          title="Next unresolved Thread (n)"
+        >
+          <.icon name="hero-chevron-down" class="size-4" /> Next Thread
+        </button>
+      </div>
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        data-shortcuts-open
+        onclick="document.getElementById('shortcuts').showModal()"
+      >
+        Shortcuts
+      </button>
+      <%!-- Its open state belongs to the browser. --%>
+      <dialog id="shortcuts" phx-update="ignore" class="modal">
+        <div class="modal-box">
+          <h2 class="text-lg font-semibold">Keyboard shortcuts</h2>
+          <section :for={{group, keys} <- @shortcuts} class="mt-3">
+            <h3 class="text-sm font-semibold opacity-70">{group}</h3>
+            <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <%= for {key, what} <- keys do %>
+                <dt><kbd class="kbd kbd-sm">{key}</kbd></dt>
+                <dd>{what}</dd>
+              <% end %>
+            </dl>
+          </section>
+          <form method="dialog" class="modal-action">
+            <button class="btn">Done</button>
+          </form>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>close</button></form>
+      </dialog>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ReadingKeys">
+        // The keys of the diff, Thread to Thread and hunk to hunk and file to file. What they
+        // do is the server's (Threads) or the page's (scrolling); they are ignored while a
+        // field has the keys, and with Ctrl, Cmd or Alt held.
+        const TOP = 64 // where a jump puts the thing it went to: under the sticky search bar
+
+        export default {
+          mounted() {
+            this.onKey = (event) => this.key(event)
+            window.addEventListener("keydown", this.onKey)
+            this.el.addEventListener("click", (event) => {
+              const button = event.target.closest("[data-visit]")
+              if (button) this.visit(button.dataset.visit)
+            })
+            this.handleEvent("visit_thread", ({id}) => this.land(id))
+          },
+          destroyed() {
+            window.removeEventListener("keydown", this.onKey)
+          },
+          key(event) {
+            if (event.ctrlKey || event.metaKey || event.altKey) return
+            const target = event.target
+            const field = target.closest && target.closest("input, textarea, select, [contenteditable]")
+            if (event.key === "Escape") return this.escape(target, field)
+            if (field) return
+            const jump = {
+              n: () => this.visit("next"),
+              p: () => this.visit("previous"),
+              j: () => this.hop("[data-kind=hunk]", 1),
+              k: () => this.hop("[data-kind=hunk]", -1),
+              "]": () => this.hop("[data-file]", 1),
+              "[": () => this.hop("[data-file]", -1),
+              "?": () => document.getElementById("shortcuts").showModal(),
+            }[event.key]
+            if (jump) { event.preventDefault(); jump() }
+          },
+          // Escape discards an empty Comment, or the lines selected for one.
+          escape(target, field) {
+            const composer = document.getElementById("composer")
+            if (!composer) return
+            if (field && !(target.tagName === "TEXTAREA" && composer.contains(target) && target.value.trim() === "")) return
+            this.pushEvent("cancel_composer", {})
+          },
+          // The first Thread of the diff that is not above the top of the view, for the server
+          // to go on from.
+          firstInView() {
+            const threads = this.unresolved()
+            const found = threads.find((el) => el.getBoundingClientRect().top >= TOP - 4)
+            return found ? found.id : null
+          },
+          unresolved() {
+            return [...document.querySelectorAll('#diffs article[id^="thread-"]')]
+              .filter((el) => !el.querySelector(":scope > details") && !el.querySelector("[data-outdated]"))
+          },
+          visit(direction) {
+            this.pushEvent("visit_thread", {direction, from: this.firstInView()})
+          },
+          // Goes to the Thread once its file is drawn, and again if what drew above it moved it.
+          land(id, tries = 0) {
+            const el = document.getElementById(id)
+            const section = el && el.closest("[data-file]")
+            if (!el || (section && section.dataset.state === "waiting")) {
+              if (tries < 40) setTimeout(() => this.land(id, tries + 1), 75)
+              return
+            }
+            el.tabIndex = -1
+            el.style.scrollMarginTop = TOP + "px"
+            el.scrollIntoView({block: "start"})
+            el.focus({preventScroll: true})
+            setTimeout(() => {
+              if (Math.abs(el.getBoundingClientRect().top - TOP) > 4) el.scrollIntoView({block: "start"})
+            }, 250)
+          },
+          // The next (or previous) element of `selector` that starts below (above) the top of
+          // the view, scrolled to.
+          hop(selector, direction) {
+            const all = [...document.querySelectorAll(selector)]
+            const top = (el) => el.getBoundingClientRect().top
+            const found = direction > 0
+              ? all.find((el) => top(el) > TOP + 4)
+              : all.reverse().find((el) => top(el) < TOP - 4)
+            if (!found) return
+            found.style.scrollMarginTop = TOP + "px"
+            found.scrollIntoView({block: "start"})
+          },
+        }
+      </script>
     </div>
     """
   end

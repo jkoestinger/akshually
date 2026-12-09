@@ -41,6 +41,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(:diff_layout, Preferences.diff_layout())
          |> assign(:requested, MapSet.new())
          |> assign(:search, nil)
+         |> assign(:visiting, nil)
          |> assign(:rendered, %{})
          |> assign(composer: nil, editing: nil)
          |> Reloading.init()
@@ -200,6 +201,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_event("reload", _params, socket), do: {:noreply, Reloading.reload(socket)}
 
+  def handle_event("visit_thread", %{"direction" => direction} = params, socket) do
+    direction = if direction == "previous", do: :previous, else: :next
+    {:noreply, visit_thread(socket, direction, params["from"])}
+  end
+
   def handle_event("toggle_viewed", %{"path" => path}, socket),
     do: {:noreply, Viewing.toggle(socket, path)}
 
@@ -253,12 +259,36 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
-  # The human moved to a match: a file not rendered yet is rendered now, not when it is near.
-  # (A folded file would be unfolded here too; there is no folding yet.)
+  # The human moved to a match: a folded file is unfolded, and a file not rendered yet is
+  # rendered now, not when it is near.
   defp reveal_match(socket) do
     case Searching.current_path(socket) do
       nil -> socket
-      path -> if socket.assigns.rendered[path], do: socket, else: colour_file(socket, path)
+      path -> reveal(socket, path)
+    end
+  end
+
+  defp reveal(socket, path) do
+    send_update(FileDiff, id: "file-" <> path, folded: false)
+    if socket.assigns.rendered[path], do: socket, else: colour_file(socket, path)
+  end
+
+  # The human asked for the next or previous unresolved Thread: its file is unfolded and
+  # coloured, and the browser scrolls to the Thread and focuses it.
+  defp visit_thread(socket, direction, from) do
+    %{changeset: changeset, threads: threads, view: view, visiting: visiting} = socket.assigns
+
+    with true <- changeset.ok?,
+         visitable = ReadingAids.visitable(Reloading.placed(threads, view), changeset.result),
+         %{} = thread <- ReadingAids.thread_to_visit(visitable, direction, from, visiting) do
+      id = "thread-" <> thread.id
+
+      socket
+      |> assign(:visiting, id)
+      |> reveal(thread.path)
+      |> push_event("visit_thread", %{id: id})
+    else
+      _nothing_to_visit -> socket
     end
   end
 

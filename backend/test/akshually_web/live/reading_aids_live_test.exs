@@ -136,6 +136,184 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
     end
   end
 
+  describe "Search" do
+    test "moving to a match in a folded file unfolds it", %{conn: conn, session: session} do
+      view = open(conn, session)
+      assert folded?(view, "Cargo.lock")
+
+      render_click(view, "search_open", %{})
+      render_change(view, "search", %{"query" => "# lock"})
+      render_async(view)
+
+      refute folded?(view, "Cargo.lock")
+      assert has_element?(view, file("Cargo.lock") <> ~s([data-state="shown"]))
+    end
+
+    test "keeps the viewed tick of the file it unfolds", %{conn: conn, session: session} do
+      view = open(conn, session)
+      tick(view, "notes.txt")
+
+      render_click(view, "search_open", %{})
+      render_change(view, "search", %{"query" => "another"})
+      render_async(view)
+
+      refute folded?(view, "notes.txt")
+      assert has_element?(view, ~s([data-viewed-toggle="notes.txt"][checked]))
+    end
+  end
+
+  describe "going from Thread to Thread" do
+    setup %{session: session} do
+      on = fn path, body ->
+        anchor = %{kind: :lines, path: path, side: :new, start: 1, end: 1}
+        {:ok, thread} = Reviewing.start_thread(session, anchor, body)
+        thread
+      end
+
+      threads = [
+        on.("notes.txt", "in notes"),
+        on.("Cargo.lock", "in lock"),
+        on.("README.md", "in readme")
+      ]
+
+      {:ok, round} = Reviewing.hand_over_round(session)
+      {:ok, _} = Reviewing.acknowledge_round(round)
+      {:ok, _} = Reviewing.give_turn_to_human(Reviewing.get_session!(session.id))
+      [notes, lock, readme] = threads
+      {:ok, threads: %{notes: notes, lock: lock, readme: readme}}
+    end
+
+    defp dom_id(thread), do: "thread-" <> thread.id
+
+    defp visit(view, direction, from \\ nil),
+      do: render_hook(view, "visit_thread", %{"direction" => direction, "from" => from})
+
+    test "next goes through the unresolved Threads in the order of the diff, and wraps",
+         %{conn: conn, session: session, threads: t} do
+      view = open(conn, session)
+
+      # the diff's order: Cargo.lock, README.md, notes.txt
+      # each visit lands the Thread at the top of the view, where the next one starts from
+      Enum.reduce([t.lock, t.readme, t.notes, t.lock], nil, fn thread, from ->
+        visit(view, "next", from)
+        id = dom_id(thread)
+        assert_push_event(view, "visit_thread", %{id: ^id})
+        id
+      end)
+    end
+
+    test "previous goes backwards, from the end first", %{
+      conn: conn,
+      session: session,
+      threads: t
+    } do
+      view = open(conn, session)
+
+      Enum.reduce([t.notes, t.readme, t.lock, t.notes], nil, fn thread, from ->
+        visit(view, "previous", from)
+        id = dom_id(thread)
+        assert_push_event(view, "visit_thread", %{id: ^id})
+        id
+      end)
+    end
+
+    test "starts from the first Thread in view when the human scrolled",
+         %{conn: conn, session: session, threads: t} do
+      view = open(conn, session)
+
+      visit(view, "next", dom_id(t.readme))
+      id = dom_id(t.readme)
+      assert_push_event(view, "visit_thread", %{id: ^id})
+
+      visit(view, "previous", dom_id(t.notes))
+      id = dom_id(t.readme)
+      assert_push_event(view, "visit_thread", %{id: ^id})
+    end
+
+    test "skips a Resolved Thread", %{conn: conn, session: session, threads: t} do
+      {:ok, _} = Reviewing.resolve_thread(t.lock)
+      view = open(conn, session)
+
+      visit(view, "next")
+      id = dom_id(t.readme)
+      assert_push_event(view, "visit_thread", %{id: ^id})
+    end
+
+    test "unfolds the file the Thread is in, and leaves its viewed tick",
+         %{conn: conn, session: session, threads: t} do
+      view = open(conn, session)
+      tick(view, "Cargo.lock")
+      assert folded?(view, "Cargo.lock")
+
+      visit(view, "next")
+
+      id = dom_id(t.lock)
+      assert_push_event(view, "visit_thread", %{id: ^id})
+      refute folded?(view, "Cargo.lock")
+      assert has_element?(view, ~s([data-viewed-toggle="Cargo.lock"][checked]))
+    end
+
+    test "does nothing when no Thread is unresolved", %{conn: conn, session: session, threads: t} do
+      for thread <- Map.values(t), do: {:ok, _} = Reviewing.resolve_thread(thread)
+      view = open(conn, session)
+
+      visit(view, "next")
+
+      refute_push_event(view, "visit_thread", %{})
+    end
+
+    test "has buttons for it in the header", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, ~s([data-visit="next"]))
+      assert has_element?(view, ~s([data-visit="previous"]))
+    end
+  end
+
+  describe "the keyboard shortcuts" do
+    test "are listed in the Window, every one of the Rust app's", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "[data-shortcuts-open]")
+
+      for key <- ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++ ["Ctrl+F or Cmd+F"] do
+        assert has_element?(view, "#shortcuts kbd", key), "#{key} is not listed"
+      end
+    end
+
+    test "Escape discards a Comment being written, by cancelling its composer",
+         %{conn: conn, session: session} do
+      view = open(conn, session)
+      render_hook(view, "select_line", %{"path" => "notes.txt", "side" => "new", "line" => "1"})
+      render_hook(view, "near", %{"path" => "notes.txt"})
+      render_async(view)
+      assert has_element?(view, "#composer")
+
+      render_hook(view, "cancel_composer", %{})
+
+      refute has_element?(view, "#composer")
+    end
+  end
+
+  describe "a Comment on the Review as a whole" do
+    test "is shown in full, however long and unbroken (#119)", %{conn: conn, session: session} do
+      long =
+        String.duplicate("A very long line without any break ", 40) <> String.duplicate("x", 300)
+
+      {:ok, thread} = Reviewing.start_thread(session, %{kind: :review}, long)
+      {:ok, round} = Reviewing.hand_over_round(session)
+      {:ok, _} = Reviewing.acknowledge_round(round)
+      {:ok, _} = Reviewing.give_turn_to_human(Reviewing.get_session!(session.id))
+      {:ok, _} = Reviewing.resolve_thread(thread)
+
+      view = open(conn, session)
+
+      assert view |> element("#general details p") |> render() |> text() == long
+      assert has_element?(view, "#general details p.break-words")
+      assert has_element?(view, "#general article.break-words")
+    end
+  end
+
   describe "the header" do
     test "shows the totals of the Changeset", %{conn: conn, session: session} do
       view = open(conn, session)
