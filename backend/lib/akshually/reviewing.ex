@@ -30,6 +30,7 @@ defmodule Akshually.Reviewing do
       define :get_session, action: :get, args: [:id], get?: true
       define :list_sessions, action: :listed
       define :approve, action: :approve
+      define :abandon, action: :abandon
       define :acknowledge, action: :acknowledge
     end
 
@@ -49,7 +50,7 @@ defmodule Akshually.Reviewing do
   end
 
   @typedoc "How a Session ended, as the agent's `review` call receives it."
-  @type outcome :: :approved
+  @type outcome :: :approved | :abandoned
 
   @doc """
   The Session for the agent's `review` call in `cwd`: the current one for the repository's

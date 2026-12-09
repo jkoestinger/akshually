@@ -3,7 +3,9 @@ defmodule Akshually.Reviewing.Session do
   A Session: one continuous sitting between the human and at most one agent, here the
   Review of the local work on one branch of a repository.
 
-  Its Ending is how it ended, and only `approve` sets it. An ended Session stays the
+  Its Ending is how it ended, and only `approve` and `abandon` set it. Every Session so far
+  is the review of an agent that is its Author, so closing one is abandoning it; a
+  co-Reviewer's Session will end as Closed instead. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
   printing it is told the outcome by the next `review` call.
   """
@@ -74,6 +76,13 @@ defmodule Akshually.Reviewing.Session do
       change Changes.GiveVerdict
     end
 
+    update :abandon do
+      description "The human closes the Session without a Verdict while the agent is its Author: it ends as Abandoned, and the agent is told to stop."
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+      change set_attribute(:ending, :abandoned)
+    end
+
     update :acknowledge do
       description "The agent got the outcome: the next `review` call opens a new Session."
       require_atomic? false
@@ -103,8 +112,8 @@ defmodule Akshually.Reviewing.Session do
     attribute :repo, :string, allow_nil?: false, public?: true
     attribute :branch, :string, allow_nil?: false, public?: true
 
-    # Set by `approve` and by nothing else.
-    attribute :ending, :atom, constraints: [one_of: [:approved]], public?: true
+    # Set by `approve` and `abandon`, and by nothing else.
+    attribute :ending, :atom, constraints: [one_of: [:approved, :abandoned]], public?: true
     attribute :acknowledged_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at

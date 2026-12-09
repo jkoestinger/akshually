@@ -45,6 +45,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # Closing a Session whose agent is its Author abandons it; the agent is told to stop.
+  def handle_event("close", _params, socket) do
+    case Reviewing.abandon(socket.assigns.session) do
+      {:ok, session} ->
+        {:noreply, assign(socket, :session, session)}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "can't close: this Session has ended")}
+    end
+  end
+
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, assign(socket, :session, Reviewing.get_session!(socket.assigns.session.id))}
@@ -60,11 +71,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <h1 class="truncate text-xl font-semibold">{@session.branch}</h1>
           <p class="truncate text-sm opacity-70">{@session.repo}</p>
         </div>
-        <div :if={Reviewing.outcome(@session) == nil}>
+        <div :if={Reviewing.outcome(@session) == nil} class="flex gap-2">
+          <button class="btn" phx-click="close">Close</button>
           <button class="btn btn-primary" phx-click="approve">Approve</button>
         </div>
         <span :if={Reviewing.outcome(@session) == :approved} class="badge badge-success badge-lg">
           Approved
+        </span>
+        <span :if={Reviewing.outcome(@session) == :abandoned} class="badge badge-warning badge-lg">
+          Abandoned
         </span>
       </div>
 

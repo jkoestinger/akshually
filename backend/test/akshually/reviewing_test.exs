@@ -62,6 +62,42 @@ defmodule Akshually.ReviewingTest do
     end
   end
 
+  describe "abandoning" do
+    test "ends the Session as Abandoned, without a Verdict", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo)
+
+      {:ok, abandoned} = Reviewing.abandon(session)
+
+      assert Reviewing.outcome(abandoned) == :abandoned
+      assert [%{verdict: nil}] = Reviewing.reviews(abandoned)
+    end
+
+    test "is given to the agent's next request until it acknowledges it", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, _} = Reviewing.abandon(session)
+
+      {:ok, again} = Reviewing.request_review(repo)
+      assert again.id == session.id
+      assert Reviewing.outcome(again) == :abandoned
+
+      {:ok, _} = Reviewing.acknowledge(again)
+      {:ok, next} = Reviewing.request_review(repo)
+      assert next.id != session.id
+    end
+
+    test "a Session that has ended can neither be abandoned nor approved", %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, abandoned} = Reviewing.abandon(session)
+
+      assert {:error, _} = Reviewing.abandon(abandoned)
+      assert {:error, _} = Reviewing.approve(abandoned)
+
+      {:ok, other} = Reviewing.request_review(TestRepo.init!())
+      {:ok, approved} = Reviewing.approve(other)
+      assert {:error, _} = Reviewing.abandon(approved)
+    end
+  end
+
   describe "an outcome the agent didn't acknowledge" do
     test "is given to the next request instead of opening a new Session", %{repo: repo} do
       {:ok, session} = Reviewing.request_review(repo)

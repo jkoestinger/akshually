@@ -62,7 +62,16 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => op}) when op in ["show", "update_installed"], do: {:ok, %{}}
 
-  defp answer(%{"op" => op}) when op in ["start", "reply", "resolve", "draft"],
+  defp answer(%{"op" => "start", "cwd" => cwd}) when is_binary(cwd) do
+    case Reviewing.start(cwd) do
+      :ok -> {:ok, %{}}
+      {:error, error} -> {:error, :failed, message(error)}
+    end
+  end
+
+  defp answer(%{"op" => "start"}), do: {:error, :bad_request, "`start` needs a `cwd`"}
+
+  defp answer(%{"op" => op}) when op in ["reply", "resolve", "draft"],
     do: {:error, :failed, "`#{op}` isn't available yet in this version of akshually"}
 
   defp answer(%{"op" => "test.state"}), do: test_control(&test_state/0)
@@ -99,6 +108,15 @@ defmodule Akshually.Socket.Connection do
     end
   end
 
+  defp test_human(%{"abandon" => %{"session" => id}}) do
+    with {:ok, session} <- Reviewing.get_session(id),
+         {:ok, _abandoned} <- Reviewing.abandon(session) do
+      {:ok, %{}}
+    else
+      {:error, error} -> {:error, :failed, message(error)}
+    end
+  end
+
   defp test_human(_other),
     do: {:error, :failed, "that human action isn't available yet in this version of akshually"}
 
@@ -112,10 +130,8 @@ defmodule Akshually.Socket.Connection do
     )
   end
 
-  defp review(%{"cwd" => cwd}, socket) when is_binary(cwd) do
-    # The options (`base`, `range`, `untracked`) are accepted and left out: a later slice
-    # gives them to the Changeset.
-    with {:ok, session} <- Reviewing.request_review(cwd),
+  defp review(%{"cwd" => cwd} = request, socket) when is_binary(cwd) do
+    with {:ok, session} <- Reviewing.request_review(cwd, review_options(request)),
          :ok <- wait_on(session.id) do
       AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
       await_outcome(session.id, socket)
@@ -133,6 +149,12 @@ defmodule Akshually.Socket.Connection do
 
   defp review(_request, socket),
     do: send_reply(socket, {:error, :bad_request, "`review` needs a `cwd`"})
+
+  # The options the CLI sends when the agent gave them, as `Reviewing.request_review/2` takes them.
+  defp review_options(request) do
+    [base: request["base"], range: request["range"], untracked: request["untracked"]]
+    |> Enum.reject(fn {_option, value} -> is_nil(value) end)
+  end
 
   # One `review` call per Session. The registry drops the entry when this process ends,
   # which is how a call that went away stops being waited on.
