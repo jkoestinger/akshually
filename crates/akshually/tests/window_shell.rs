@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use akshually_testkit::{TestDirs, TestRepo, fake_cli};
+use akshually_testkit::{TestDirs, TestRepo, fake_cli, wait_for_file};
 use support::{HostedApp, finish};
 
 /// What the dynamic loader says when the shell can't be started for lack of WebKitGTK.
@@ -37,6 +37,8 @@ fn akshually(dirs: &TestDirs, cwd: &Path, args: &[&str], shell: &Path) -> Comman
         .env("AKSHUALLY_RUNTIME_DIR", dirs.runtime())
         .env("AKSHUALLY_CONFIG", dirs.config())
         .env("AKSHUALLY_SHELL", shell)
+        // No dialog or notification program to find, so no test shows one to whoever runs it.
+        .env("PATH", dirs.path().join("no-tools"))
         .env_remove("AKSHUALLY_BACKEND")
         .env_remove("AKSHUALLY_HEADLESS")
         .stdin(Stdio::null())
@@ -96,6 +98,27 @@ fn without_webkit_the_app_says_what_to_install_for_the_common_distributions() {
         assert!(said.contains(wanted), "{wanted:?} missing from: {said}");
     }
     assert_eq!(said.trim().lines().count(), 1, "one line, so a launching call can quote it: {said}");
+}
+
+#[test]
+fn without_webkit_and_no_terminal_the_human_is_shown_what_to_install() {
+    let dirs = TestDirs::new();
+    let shell = fake_cli(&dirs.path().join("akshually-shell"), NO_WEBKIT);
+    // The only dialog program on `PATH` is this one, which records what it was asked to show.
+    let tools = dirs.path().join("tools");
+    fs::create_dir_all(&tools).unwrap();
+    let shown = dirs.path().join("shown");
+    fake_cli(&tools.join("zenity"), &format!("echo \"$@\" > \"{}\"", shown.display()));
+    let mut app = akshually(&dirs, dirs.path(), &["app"], &shell);
+
+    // The test's stderr is a pipe: no terminal for the message to be read in.
+    let out = finish(app.env("PATH", &tools).spawn().unwrap());
+
+    assert_eq!(out.status.code(), Some(1));
+    let said = wait_for_file(&shown);
+    for wanted in ["webkit2gtk-4.1", "apt install", "--headless"] {
+        assert!(said.contains(wanted), "{wanted:?} missing from the dialog: {said}");
+    }
 }
 
 #[test]
