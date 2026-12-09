@@ -208,6 +208,7 @@ defmodule Akshually.Reviewing do
 
   defp find_or_open(host, place, agent) do
     hostname = String.downcase(host.host)
+
     found =
       hostname
       |> pull_request_sessions!(place.number)
