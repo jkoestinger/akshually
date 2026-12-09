@@ -55,6 +55,23 @@ defmodule Akshually.E2E.CliTest do
       assert out =~ ~r/\AAbandoned: .*Stop working on this change\.\n\z/
     end
 
+    test "draft prints the Thread ID, review hands the Drafts over, and closing prints Closed and exits 0",
+         %{dir: dir, repo: repo} do
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\n")
+
+      assert E2E.cli(repo, ["draft", "--lines", "lib.rs:2", "Name it."], env(dir)) == {"T1\n", 0}
+      assert E2E.cli(repo, ["draft", "--review", "Small."], env(dir)) == {"T2\n", 0}
+      session = wait_for_session()
+      assert session.agent == :co_reviewer
+
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+      Poll.until("the human's Turn", fn -> Reviewing.get_session!(session.id).turn == :human end)
+      {:ok, _} = Reviewing.abandon(session)
+
+      assert {out, 0} = Task.await(cli, 10_000)
+      assert out =~ ~r/\AClosed: /
+    end
+
     test "start records the Session base, and the next review shows only what changed since",
          %{dir: dir, repo: repo} do
       TestRepo.write!(repo, "before.txt", "the human's work\n")

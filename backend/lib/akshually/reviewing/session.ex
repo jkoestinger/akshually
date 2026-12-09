@@ -8,8 +8,8 @@ defmodule Akshually.Reviewing.Session do
 
   Its Turn is whose move it waits on, and changes only through `hand_over_round`,
   `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve`, `abandon` and `publish` (a Pull Request's) set it.
-  Closing a Session is abandoning it (a co-review of local work, which ends as Closed, comes
-  with its own slice). An ended Session stays the
+  Closing a Session is abandoning it: it ends as Abandoned, or as Closed for a co-review of
+  local work. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
   printing it is told the outcome by the next `review` call.
   """
@@ -81,6 +81,10 @@ defmodule Akshually.Reviewing.Session do
       argument :base_ref, :string
       argument :range, :string
       argument :untracked, :boolean
+      # The agent that opens it: the Author of the work under Review (its `review` call), or a
+      # co-Reviewer (its `draft`), who starts in its own Turn, out of the human's way.
+      argument :agent, :atom, constraints: [one_of: [:author, :co_reviewer]]
+      change Changes.StartForAgent
       change Changes.OpenReview
     end
 
@@ -99,7 +103,7 @@ defmodule Akshually.Reviewing.Session do
     update :join do
       description "An agent takes part in the Session in a role. A Session has at most one agent, in one role."
       require_atomic? false
-      argument :role, :atom, allow_nil?: false, constraints: [one_of: [:co_reviewer]]
+      argument :role, :atom, allow_nil?: false, constraints: [one_of: [:author, :co_reviewer]]
       validate attribute_equals(:ending, nil), message: "this Session has ended"
       change Changes.JoinAgent
     end
@@ -121,6 +125,9 @@ defmodule Akshually.Reviewing.Session do
 
       validate attribute_equals(:source, :local),
         message: "a Pull Request's Verdict is given by Publishing, not by approving"
+
+      validate attribute_does_not_equal(:agent, :co_reviewer),
+        message: "a co-review has no Verdict: close it"
 
       change set_attribute(:ending, :approved)
       change Changes.GiveVerdict
@@ -166,10 +173,10 @@ defmodule Akshually.Reviewing.Session do
     end
 
     update :abandon do
-      description "The human closes the Session without a Verdict while the agent is its Author: it ends as Abandoned, and the agent is told to stop."
+      description "The human closes the Session without a Verdict. It ends as Abandoned and the agent is told to stop; except a co-review of local work, which ends as Closed, a normal end."
       require_atomic? false
       validate attribute_equals(:ending, nil), message: "this Session has ended"
-      change set_attribute(:ending, :abandoned)
+      change Changes.EndWithoutVerdict
     end
 
     update :publish do
@@ -244,7 +251,7 @@ defmodule Akshually.Reviewing.Session do
 
     # Set by `approve`, `abandon` and `publish`, and by nothing else.
     attribute :ending, :atom,
-      constraints: [one_of: [:approved, :abandoned, :published]],
+      constraints: [one_of: [:approved, :abandoned, :closed, :published]],
       public?: true
 
     # Whose move the Session waits on. Set by `hand_over_round` and `give_turn_to_human`.
