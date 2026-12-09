@@ -172,6 +172,20 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The agent's `review` call is waiting on `session`. It is the human's Turn again, unless
+  there is something to give the agent first: an Ending or a Round it hasn't got.
+  """
+  @spec agent_asks_for_review(Session.t()) :: :ok
+  def agent_asks_for_review(%Session{id: id}) do
+    session = Ash.get!(Session, id)
+
+    if session.ending == nil and pending_round(session) == nil,
+      do: {:ok, _} = give_turn_to_human(session)
+
+    :ok
+  end
+
   @doc "The oldest Round of `session` the agent hasn't acknowledged, or `nil`."
   @spec pending_round(Session.t()) :: Round.t() | nil
   def pending_round(%Session{id: id}) do

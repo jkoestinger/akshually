@@ -118,6 +118,7 @@ defmodule Akshually.Socket.Connection do
     with {:ok, session} <- Reviewing.request_review(cwd),
          :ok <- wait_on(session.id) do
       AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+      Reviewing.agent_asks_for_review(session)
       await_outcome(session.id, socket)
     else
       {:error, :busy} ->
@@ -146,9 +147,13 @@ defmodule Akshually.Socket.Connection do
   defp await_outcome(session_id, socket) do
     session = Reviewing.get_session!(session_id)
 
-    case Reviewing.outcome(session) do
+    # An Ending replaces any Round the agent hasn't got yet.
+    with nil <- Reviewing.outcome(session),
+         round when not is_nil(round) <- Reviewing.pending_round(session) do
+      deliver(Reviewing.wire(round), fn -> Reviewing.acknowledge_round(round) end, socket)
+    else
       nil -> wait_for_change(session_id, socket)
-      outcome -> deliver(session, outcome, socket)
+      outcome -> deliver(%{outcome: outcome}, fn -> Reviewing.acknowledge(session) end, socket)
     end
   end
 
@@ -163,12 +168,13 @@ defmodule Akshually.Socket.Connection do
     end
   end
 
-  # Without the acknowledgement, the Session keeps its outcome for the next `review` call.
-  defp deliver(session, outcome, socket) do
-    with :ok <- send_reply(socket, {:ok, %{outcome: outcome}}),
+  # Without the acknowledgement, the Session keeps its outcome or Round for the next
+  # `review` call. `acknowledge` records that it was got.
+  defp deliver(outcome, acknowledge, socket) do
+    with :ok <- send_reply(socket, {:ok, outcome}),
          {:ok, line} <- await_ack(socket),
          {:ok, %{"op" => "ack"}} <- Jason.decode(line) do
-      case Reviewing.acknowledge(session) do
+      case acknowledge.() do
         {:ok, _acknowledged} -> send_reply(socket, {:ok, %{}})
         {:error, error} -> send_reply(socket, {:error, :failed, message(error)})
       end
