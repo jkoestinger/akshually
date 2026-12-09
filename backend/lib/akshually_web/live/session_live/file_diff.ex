@@ -126,9 +126,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         <p :if={@file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
         <.thread
-          :for={
-            thread <- if(@coloured && !@rendered, do: unplaced(@threads, @coloured), else: @threads)
-          }
+          :for={thread <- shown_above(@threads, @coloured, @rendered)}
           thread={thread}
           editing={@editing}
         />
@@ -399,6 +397,11 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp after_numbers(threads, old, new) do
     Enum.filter(threads, &(&1.end_line == number_on(%{old: old, new: new}, &1.side)))
   end
+
+  # A Rendered view has no lines to put a Thread after, and is not drawn with Threads.
+  defp shown_above(_threads, _coloured, rendered) when rendered != nil, do: []
+  defp shown_above(threads, nil, _rendered), do: threads
+  defp shown_above(threads, coloured, _rendered), do: unplaced(threads, coloured)
 
   # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
   defp unplaced(threads, coloured) do

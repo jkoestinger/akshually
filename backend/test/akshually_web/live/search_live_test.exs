@@ -145,16 +145,34 @@ defmodule AkshuallyWeb.SearchLiveTest do
       assert has_element?(view, ~s([data-file="doc.md"] [phx-click="toggle_rendered"]))
     end
 
-    test "is searched in its text, and only there", %{conn: conn, session: session} do
+    test "is searched in its text, and the files still drawn as diffs in theirs", %{
+      conn: conn,
+      session: session
+    } do
       view = open(conn, session)
       render_md(view)
       search(view, "needle")
 
-      assert count(view) == "1 of 2"
+      assert count(view) == "1 of 3"
       assert has_element?(view, ~s([data-block][data-search="current"]), "Kept needle")
 
       render_click(view, "search_step", %{"direction" => "next"})
       assert has_element?(view, ~s([data-block][data-search="current"]), "New text needle")
+
+      render_click(view, "search_step", %{"direction" => "next"})
+      render_async(view)
+      assert has_element?(view, ~s([data-file="src/a.rs"] [data-search="current"]))
+    end
+
+    test "has no Threads drawn in it", %{conn: conn, session: session} do
+      anchor = %{kind: :lines, path: "doc.md", side: :new, start: 3, end: 3}
+      {:ok, _thread} = Reviewing.start_thread(session, anchor, "Is it kept?")
+      view = open(conn, session)
+      assert has_element?(view, ~s([data-file="doc.md"] [data-thread="T1"]))
+
+      render_md(view)
+
+      refute has_element?(view, ~s([data-file="doc.md"] [data-thread]))
     end
   end
 end

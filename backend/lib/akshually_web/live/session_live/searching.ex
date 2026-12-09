@@ -5,9 +5,8 @@ defmodule AkshuallyWeb.SessionLive.Searching do
 
   The matches are found on the server, in the Changeset's lines, so a file that is not
   rendered yet, or is folded, still counts. Each file component is told only the marks of its
-  own lines (`:match` or `:current`), and only when they changed. While a file is shown as
-  Rendered, Search looks in the source lines of those files and nowhere else, as the diff is
-  covered.
+  own lines (`:match` or `:current`), and only when they changed. A file shown as Rendered is
+  searched in its source lines, as its diff is covered; the others in their diff.
   """
 
   import Phoenix.Component, only: [assign: 3]
@@ -102,13 +101,19 @@ defmodule AkshuallyWeb.SessionLive.Searching do
     socket
   end
 
-  # The files whose lines are searched, as `%{path, lines}`.
-  defp searched(%{assigns: %{rendered: rendered}}) when map_size(rendered) > 0 do
-    for {path, %{lines: lines}} <- Enum.sort(rendered) do
-      %{path: path, lines: Enum.map(lines, &%{kind: :context, text: &1})}
+  # The files whose lines are searched, as `%{path, lines}`: each in the order of the
+  # Changeset, a Rendered one by its source lines, the others by their diff.
+  defp searched(%{assigns: %{rendered: rendered, changeset: %{ok?: true, result: changeset}}}) do
+    for file <- changeset.files do
+      case Map.fetch(rendered, file.path) do
+        {:ok, %{lines: lines}} ->
+          %{path: file.path, lines: Enum.map(lines, &%{kind: :context, text: &1})}
+
+        :error ->
+          file
+      end
     end
   end
 
-  defp searched(%{assigns: %{changeset: %{ok?: true, result: changeset}}}), do: changeset.files
   defp searched(_socket), do: []
 end
