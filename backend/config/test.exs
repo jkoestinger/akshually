@@ -9,7 +9,9 @@ config :akshually,
   config_file: Path.join(test_state_dir, "no-config.toml"),
   serve_socket: false,
   # Never a real Forge: the fake, which tests program (test/support/fake_forge.ex).
-  forges: %{github: Akshually.Forge.Fake, gitlab: Akshually.Forge.Fake}
+  forges: %{github: Akshually.Forge.Fake, gitlab: Akshually.Forge.Fake},
+  # No test reads the human's own `gh`, environment or config for a token.
+  credential_sources: %{gh: "/nonexistent/gh", env: %{}, config: "/nonexistent/config.toml"}
 
 config :ash,
   policies: [show_policy_breakdowns?: true],

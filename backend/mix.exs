@@ -23,7 +23,8 @@ defmodule Akshually.MixProject do
   def application do
     [
       mod: {Akshually.Application, []},
-      extra_applications: [:logger, :runtime_tools]
+      # `:inets` and `:ssl` are the Forge adapters' HTTP client (`Akshually.Forge.Http`).
+      extra_applications: [:logger, :runtime_tools, :inets, :ssl]
     ]
   end
 
