@@ -145,8 +145,10 @@ defmodule Akshually.ConversationTest do
       {:ok, round} = Reviewing.hand_over_round(session)
 
       assert [{"T1", ["But why?"]}] =
-               for {t, cs} <- Reviewing.round_threads(round),
-                   do: {Reviewing.thread_id(t), Enum.map(cs, & &1.body)}
+               for(
+                 {t, cs} <- Reviewing.round_threads(round),
+                 do: {Reviewing.thread_id(t), Enum.map(cs, & &1.body)}
+               )
     end
 
     test "can't reply while the Thread is still all Drafts", %{session: session} do

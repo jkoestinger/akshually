@@ -1,0 +1,43 @@
+defmodule AkshuallyWeb.SessionLive.Conversing do
+  @moduledoc """
+  What the human does in a Thread of the Session's page, beside starting one: reply, mark
+  it Resolved, reopen it, and take the Turn back from the agent. Each takes the page's
+  socket and returns it; the Window follows the change through the Session's broadcast.
+  """
+
+  import Phoenix.LiveView, only: [put_flash: 3]
+
+  alias Akshually.Reviewing
+
+  @doc "The human replies in the Thread `id`, a Draft that goes with the next Round."
+  @spec reply(Phoenix.LiveView.Socket.t(), String.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def reply(socket, id, body),
+    do: act(socket, fn -> id |> thread() |> Reviewing.reply_in_thread(body) end)
+
+  @doc "The human marks the Thread `id` Resolved."
+  @spec resolve(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def resolve(socket, id), do: act(socket, fn -> id |> thread() |> Reviewing.resolve_thread() end)
+
+  @doc "The human reopens the Thread `id`."
+  @spec reopen(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def reopen(socket, id), do: act(socket, fn -> id |> thread() |> Reviewing.reopen_thread() end)
+
+  @doc "The human takes the Turn back from the agent."
+  @spec take_turn_back(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def take_turn_back(socket),
+    do: act(socket, fn -> Reviewing.take_turn_back(socket.assigns.session) end)
+
+  defp thread(id), do: Reviewing.get_thread!(id)
+
+  defp act(socket, action) do
+    case action.() do
+      {:ok, _changed} -> socket
+      {:error, error} -> put_flash(socket, :error, message(error))
+    end
+  end
+
+  defp message(%{errors: errors}),
+    do: Enum.map_join(errors, "; ", &(Map.get(&1, :message) || Exception.message(&1)))
+
+  defp message(error), do: Exception.message(error)
+end

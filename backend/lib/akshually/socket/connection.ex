@@ -84,7 +84,9 @@ defmodule Akshually.Socket.Connection do
        do: answer_thread(Reviewing.agent_resolve(cwd, thread))
 
   defp answer(%{"op" => op}) when op in ["reply", "resolve"],
-    do: {:error, :bad_request, "`#{op}` needs a `cwd` and a `thread`#{if op == "reply", do: " and a `body`"}"}
+    do:
+      {:error, :bad_request,
+       "`#{op}` needs a `cwd` and a `thread`#{if op == "reply", do: " and a `body`"}"}
 
   defp answer(%{"op" => "draft"}),
     do: {:error, :failed, "`draft` isn't available yet in this version of akshually"}

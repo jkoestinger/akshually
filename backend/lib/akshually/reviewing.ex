@@ -43,7 +43,10 @@ defmodule Akshually.Reviewing do
     end
 
     resource Review
-    resource Thread
+
+    resource Thread do
+      define :get_thread, action: :read, get_by: [:id]
+    end
 
     resource Comment do
       define :get_comment, action: :read, get_by: [:id]
@@ -190,13 +193,13 @@ defmodule Akshually.Reviewing do
     |> Ash.create()
   end
 
-  @doc "Every Thread of `session`, by number, with its Comments."
+  @doc "Every Thread of `session`, by number, with its Comments and whether its Session is open (`open?`)."
   @spec threads(Session.t()) :: [Thread.t()]
   def threads(%Session{} = session) do
     Thread
     |> Ash.Query.filter(session_id == ^session.id)
     |> Ash.Query.sort(number: :asc)
-    |> Ash.Query.load(:comments)
+    |> Ash.Query.load([:comments, :open?])
     |> Ash.read!()
   end
 

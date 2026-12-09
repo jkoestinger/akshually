@@ -34,23 +34,27 @@ defmodule Akshually.Reviewing.ThreadRules do
   @spec check(Thread.t(), :human | :agent, action()) :: :ok | {:error, String.t()}
   def check(%Thread{id: id}, party, action) do
     thread = Ash.get!(Thread, id, load: :comments)
-    name = "T#{thread.number}"
 
+    if Ash.get!(Session, thread.session_id).ending != nil,
+      do: {:error, "this Session has ended"},
+      else: check_open(thread, party, action)
+  end
+
+  defp check_open(thread, :agent, _action) do
+    if carried?(thread), do: :ok, else: {:error, "no Thread T#{thread.number} in this Session"}
+  end
+
+  defp check_open(thread, :human, :reopen) do
+    if thread.resolved_by, do: :ok, else: {:error, "T#{thread.number} isn't Resolved"}
+  end
+
+  defp check_open(thread, :human, action) do
     cond do
-      Ash.get!(Session, thread.session_id).ending != nil ->
-        {:error, "this Session has ended"}
+      not sent?(thread) ->
+        {:error, "T#{thread.number} wasn't handed over yet"}
 
-      party == :agent and not carried?(thread) ->
-        {:error, "no Thread #{name} in this Session"}
-
-      party == :human and action != :reopen and not sent?(thread) ->
-        {:error, "#{name} wasn't handed over yet"}
-
-      action == :resolve and thread.resolved_by != nil and party == :human ->
-        {:error, "#{name} is Resolved already"}
-
-      action == :reopen and thread.resolved_by == nil ->
-        {:error, "#{name} isn't Resolved"}
+      action == :resolve and thread.resolved_by ->
+        {:error, "T#{thread.number} is Resolved already"}
 
       true ->
         :ok

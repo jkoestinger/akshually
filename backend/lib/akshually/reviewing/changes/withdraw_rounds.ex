@@ -17,7 +17,10 @@ defmodule Akshually.Reviewing.Changes.WithdrawRounds do
   @impl true
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn _changeset, session ->
-      rounds = Round |> Ash.Query.filter(session_id == ^session.id and is_nil(acknowledged_at)) |> Ash.read!()
+      rounds =
+        Round
+        |> Ash.Query.filter(session_id == ^session.id and is_nil(acknowledged_at))
+        |> Ash.read!()
 
       case Enum.flat_map(rounds, &withdraw/1) do
         [] -> {:ok, session}

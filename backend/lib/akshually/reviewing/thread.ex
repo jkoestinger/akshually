@@ -129,4 +129,11 @@ defmodule Akshually.Reviewing.Thread do
     belongs_to :session, Session, allow_nil?: false, public?: true
     has_many :comments, Comment, sort: [inserted_at: :asc, id: :asc]
   end
+
+  calculations do
+    calculate :open?, :boolean, expr(is_nil(session.ending)) do
+      description "Whether its Session is still open: an ended one takes no more from either party."
+      public? true
+    end
+  end
 end
