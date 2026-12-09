@@ -27,6 +27,10 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// How often to look whether the backend died under the open Window.
 const WATCH: Duration = Duration::from_millis(250);
 
+/// The identifier of the macOS bundle, which notifications are sent as.
+#[cfg(target_os = "macos")]
+const BUNDLE_IDENTIFIER: &str = "io.github.jkoestinger.akshually";
+
 fn main() -> ExitCode {
     // `akshually app` runs this to see that the system can load the shell at all.
     if std::env::args().nth(1).as_deref() == Some("--version") {
@@ -43,6 +47,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
+    // Without this macOS shows a notification as Finder's. The name is the bundle's identifier
+    // (`packaging/macos/Info.plist`). Only the first call counts, so a failure is no news.
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application(BUNDLE_IDENTIFIER);
     // One app serves a state directory: the backend refuses a socket that answers, and asking
     // first keeps a second launch quiet.
     if ipc::connect(&Paths::from_env()).is_ok() {
