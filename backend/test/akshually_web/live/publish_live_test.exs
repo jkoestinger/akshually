@@ -84,6 +84,19 @@ defmodule AkshuallyWeb.PublishLiveTest do
       refute has_element?(view, "[data-thread=T1]")
     end
 
+    test "are still there when the Window is opened again", %{
+      view: view,
+      conn: conn,
+      session: session
+    } do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      {:ok, reopened, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      assert has_element?(reopened, "[data-thread=T1] .badge", "Draft")
+    end
+
     test "answer a Thread already on the Forge, as Drafts under it", %{view: view} do
       view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
       view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})

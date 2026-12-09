@@ -193,7 +193,13 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  # One call at a time per Pull Request: two at once would both find no Session and open two.
   defp open_on(host, place) do
+    lock = {{__MODULE__, :open, String.downcase(host.host), place.number}, self()}
+    :global.trans(lock, fn -> find_or_open(host, place) end, [node()], :infinity)
+  end
+
+  defp find_or_open(host, place) do
     hostname = String.downcase(host.host)
     found = pull_request_sessions!(hostname, place.number)
 
@@ -307,6 +313,9 @@ defmodule Akshually.Reviewing do
       :ok
     end
   end
+
+  # The replies in a Thread of the Forge go where the Forge's Thread is, which is not ours to move.
+  defp follow(%Thread{forge_id: id}, _changeset) when is_binary(id), do: :ok
 
   defp follow(thread, changeset) do
     {start, last, outdated} =
