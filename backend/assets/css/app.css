@@ -187,7 +187,6 @@
   /* heroicons' arrow-turn-down-right, micro: the vendored plugin only declares its --hero-* variable on an element that also takes the icon's own size and mask, so the shipped SVG is inlined here once. */
   --wrap-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M2.75 2a.75.75 0 0 1 .75.75v6.5h7.94l-.97-.97a.75.75 0 0 1 1.06-1.06l2.25 2.25a.75.75 0 0 1 0 1.06l-2.25 2.25a.75.75 0 1 1-1.06-1.06l.97-.97H2.75A.75.75 0 0 1 2 10V2.75A.75.75 0 0 1 2.75 2Z' clip-rule='evenodd'/%3E%3C/svg%3E");
 }
-.viewer-sbs .viewer-row > .viewer-line { min-height: var(--viewer-line-h); }
 .viewer-sbs .viewer-row > .viewer-line:is([data-kind=added], [data-kind=removed], [data-kind=context]) {
   /* the ::before's padding, text and margin */
   --gutter-w: calc(0.5rem + var(--gutter-ch) * 1ch + 0.75rem);
