@@ -41,6 +41,47 @@ defmodule Akshually.Forge.GitHubTest do
     end
   end
 
+  describe "polling the Pull Request for pushes" do
+    test "asks conditionally: unchanged costs a 304, a push comes with its new state", ctx do
+      Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482", fn request ->
+        case request.headers["if-none-match"] do
+          ~s("v1") -> {304, [], ""}
+          _first -> {200, [{"etag", ~s("v1")}], Map.put(@pull, "state", "open")}
+        end
+      end)
+
+      assert {:ok, %PullRequest{head_sha: "headsha", state: :open}, ~s("v1")} =
+               GitHub.update(ctx.host, ctx.pr, nil)
+
+      assert GitHub.update(ctx.host, ctx.pr, ~s("v1")) == {:ok, :unchanged}
+
+      assert [%{headers: first}, %{headers: second}] = Mock.requests(ctx.server)
+      refute Map.has_key?(first, "if-none-match")
+      assert second["if-none-match"] == ~s("v1")
+    end
+
+    test "says a Pull Request merged or closed on the Forge is", ctx do
+      merged = Map.merge(@pull, %{"state" => "closed", "merged" => true})
+      Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482", {200, [], merged})
+      assert {:ok, %PullRequest{state: :merged}, nil} = GitHub.update(ctx.host, ctx.pr, nil)
+
+      closed = Map.merge(@pull, %{"state" => "closed", "merged" => false})
+      Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482", {200, [], closed})
+      assert {:ok, %PullRequest{state: :closed}, nil} = GitHub.update(ctx.host, ctx.pr, nil)
+    end
+
+    test "that fails, offline or rate limited, is an error and nothing else", ctx do
+      Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482", {
+        403,
+        [],
+        %{"message" => "API rate limit exceeded"}
+      })
+
+      assert {:error, {:api, _host, 403, "API rate limit exceeded"}} =
+               GitHub.update(ctx.host, ctx.pr, nil)
+    end
+  end
+
   describe "the Pull Request" do
     test "is mapped to Forge-neutral terms, asked for with the token", ctx do
       Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482", {200, [], @pull})
