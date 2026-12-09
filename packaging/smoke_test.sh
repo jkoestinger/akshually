@@ -17,8 +17,8 @@ if [[ $# -ne 2 ]] || [[ $1 != linux && $1 != macos ]]; then
 fi
 platform=$1 asset=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 
-# A short path: a unix socket's path is limited to about 104 bytes.
-work=$(mktemp -d "${TMPDIR:-/tmp}/akshually-smoke.XXXXXX")
+# Under /tmp, not TMPDIR (long on macOS): a unix socket's path is limited to about 104 bytes.
+work=$(mktemp -d /tmp/akshually-smoke.XXXXXX)
 app_pid=""
 review_pid=""
 cleanup() {
