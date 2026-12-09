@@ -30,6 +30,14 @@ defmodule AkshuallyWeb.WholeBranchLiveTest do
     assert has_element?(view, "button", "Whole branch")
   end
 
+  test "a line only the whole branch has takes no Thread, and says so", %{view: view} do
+    view |> element("button", "Whole branch") |> render_click()
+    show(view)
+
+    render_hook(view, "select_line", %{"path" => "human.rs", "side" => "new", "line" => "1"})
+    refute has_element?(view, "#composer")
+  end
+
   test "the whole branch shows the work from before start as well, and back", %{view: view} do
     view |> element("button", "Whole branch") |> render_click()
     show(view)

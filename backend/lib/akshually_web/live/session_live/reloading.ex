@@ -129,10 +129,11 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   @doc "Looks at the disk off the page's process, when there is a change to offer."
   @spec check(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def check(socket) do
-    %{session: session, changeset: changeset} = socket.assigns
+    %{session: session, changeset: changeset, view: view} = socket.assigns
 
+    # In the view shown, to compare like with like.
     if checking?(session) and changeset.ok? do
-      start_async(socket, :check_disk, fn -> Reviewing.changeset(session) end)
+      start_async(socket, :check_disk, fn -> Reviewing.changeset(session, view) end)
     else
       socket
     end

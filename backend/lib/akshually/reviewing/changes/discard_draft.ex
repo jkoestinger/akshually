@@ -28,7 +28,8 @@ defmodule Akshually.Reviewing.Changes.DiscardDraft do
     thread = Ash.get!(Thread, comment.thread_id, load: :comments)
     opened? = Enum.all?(thread.comments, &(&1.inserted_at >= comment.inserted_at))
 
-    if opened? do
+    # A Forge Thread asked to be Resolved or reopened stays for Publish to do that.
+    if opened? and thread.forge_resolution == nil do
       with :ok <- destroy_all(thread.comments), do: Ash.destroy(thread, action: :discard)
     else
       :ok

@@ -106,6 +106,19 @@ defmodule Akshually.ForgeResolutionTest do
              Reviewing.publish(session, :request_changes, "")
   end
 
+  test "discarding the only reply in a Thread keeps what was asked of it", %{
+    session: session,
+    open: open
+  } do
+    {:ok, _} = Reviewing.set_forge_resolution(session, open, true)
+    {:ok, _} = Reviewing.reply_in_forge_thread(session, open, "Agreed.")
+    [%{comments: [reply]}] = Reviewing.threads(session)
+
+    :ok = Reviewing.discard_draft(reply)
+
+    assert {:ok, %{resolve: [%{forge_id: "PRRT_open"}]}} = Reviewing.publish_plan(session)
+  end
+
   test "once Published it is not asked again", %{session: session, open: open} do
     {:ok, _} = Reviewing.set_forge_resolution(session, open, true)
     {:ok, _} = Reviewing.publish(session, :approve, "")

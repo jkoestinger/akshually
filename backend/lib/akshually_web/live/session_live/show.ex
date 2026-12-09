@@ -111,6 +111,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
       when view in [:since_last_round, :whole_branch],
       do: {:noreply, socket}
 
+  # The whole branch is for reading: it has code the Threads' Changeset hasn't.
+  def handle_event("select_line", _params, %{assigns: %{view: :whole_branch}} = socket) do
+    {:noreply,
+     put_flash(socket, :info, "Show the changes since the Session base to comment on a line")}
+  end
+
   def handle_event("select_line", params, socket) do
     %{"path" => path, "side" => side, "line" => line} = params
     side = String.to_existing_atom(side)
