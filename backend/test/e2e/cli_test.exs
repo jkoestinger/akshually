@@ -6,6 +6,7 @@ defmodule Akshually.E2E.CliTest do
   import Akshually.SocketClient
 
   alias Akshually.E2E
+  alias Akshually.Forge.Fake
   alias Akshually.Poll
   alias Akshually.Reviewing
   alias Akshually.TestRepo
@@ -197,6 +198,21 @@ defmodule Akshually.E2E.CliTest do
       {:ok, _round} = Reviewing.hand_over_round(session)
     end
 
+    # Runs a `review` that gets Round 1 with T1 and prints it, so the Thread is the agent's.
+    defp handed_over_thread(dir, repo) do
+      cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
+
+      hand_over(repo, [
+        {%{kind: :lines, side: :new, path: "lib.rs", start: 2, end: 3}, "Why two?"}
+      ])
+
+      assert {_round, 0} = Task.await(cli, 10_000)
+
+      Poll.until("the Round to be acknowledged", fn ->
+        Reviewing.pending_round(wait_for_session()) == nil
+      end)
+    end
+
     test "review prints the handed over Round as markdown and exits 0", %{dir: dir, repo: repo} do
       repo_with_work(repo)
       cli = Task.async(fn -> E2E.cli(repo, ["review"], env(dir)) end)
@@ -272,6 +288,71 @@ defmodule Akshually.E2E.CliTest do
       assert out =~ "## T1 · whole Review\n\nAdd a changelog entry.\n"
     end
 
+    test "reply and resolve answer at once and change the Thread", %{dir: dir, repo: repo} do
+      repo_with_work(repo)
+      handed_over_thread(dir, repo)
+      session = wait_for_session()
+
+      assert E2E.cli(repo, ["reply", "T1", "Done."], env(dir)) == {"", 0}
+
+      assert E2E.cli(repo, ["reply", "T1", "-"], env(dir), "Second line\nwith `code`\n") ==
+               {"", 0}
+
+      assert E2E.cli(repo, ["resolve", "T1"], env(dir)) == {"", 0}
+
+      assert [thread] = Reviewing.threads(session)
+      assert thread.resolved_by == :agent
+
+      assert Enum.map(thread.comments, &{&1.author, &1.body}) == [
+               human: "Why two?",
+               agent: "Done.",
+               agent: "Second line\nwith `code`\n"
+             ]
+    end
+
+    test "a Thread the human reopened comes back in the next Round, marked Reopened", %{
+      dir: dir,
+      repo: repo
+    } do
+      repo_with_work(repo)
+      handed_over_thread(dir, repo)
+      session = wait_for_session()
+      {:ok, _} = Reviewing.give_turn_to_human(session)
+      {:ok, _} = Reviewing.resolve_thread(hd(Reviewing.threads(session)))
+      {:ok, _} = Reviewing.reopen_thread(hd(Reviewing.threads(session)))
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      {out, 0} = E2E.cli(repo, ["review"], env(dir))
+
+      assert out =~ "# Round 2\n"
+      assert out =~ "## T1 · lib.rs, new lines 2-3 · Reopened\n"
+      assert out =~ "The human reopened this Thread"
+    end
+
+    test "reply or resolve for an unknown Thread exits 1 and says what to run", %{
+      dir: dir,
+      repo: repo
+    } do
+      repo_with_work(repo)
+      handed_over_thread(dir, repo)
+
+      for args <- [["reply", "T9", "Hi"], ["resolve", "T9"]] do
+        assert {out, 1} = E2E.cli(repo, args, env(dir))
+        assert out =~ "no Thread T9"
+        assert out =~ "run `akshually review`"
+      end
+    end
+
+    test "reply or resolve with no Session exits 1 and says what to run", %{dir: dir} do
+      other = TestRepo.init!()
+
+      for args <- [["reply", "T1", "Hi"], ["resolve", "T1"]] do
+        assert {out, 1} = E2E.cli(other, args, env(dir))
+        assert out =~ "no Session for"
+        assert out =~ "run `akshually review` first"
+      end
+    end
+
     test "review outside a repository exits 1 and says why", %{dir: dir} do
       outside = TestRepo.dir!()
 
@@ -279,6 +360,47 @@ defmodule Akshually.E2E.CliTest do
 
       assert status == 1
       assert out =~ "not a git repository"
+    end
+
+    test "review --pr of a URL that is no Pull Request exits 1 and says what to check", %{
+      dir: dir,
+      repo: repo
+    } do
+      {out, status} = E2E.cli(repo, ["review", "--pr", "https://example.org/a/b"], env(dir))
+
+      assert status == 1
+      assert out =~ "isn't a Pull Request on a Forge akshually knows"
+    end
+
+    test "review --pr of a Pull Request the Forge can't find exits 1 and says so", %{
+      dir: dir,
+      repo: repo
+    } do
+      Fake.reset()
+      url = "https://github.com/acme/web/pull/7"
+
+      {out, status} = E2E.cli(repo, ["review", "--pr", url], env(dir))
+
+      assert status == 1
+      assert out =~ "acme/web#7 doesn't exist, or the token can't see it"
+    end
+
+    test "review --pr opens the Pull Request's Session and prints how it ended", %{
+      dir: dir,
+      repo: repo
+    } do
+      Fake.reset()
+      Fake.put(repo: "acme/web", number: 7, title: "Add retries")
+      url = "https://github.com/acme/web/pull/7"
+
+      cli = Task.async(fn -> E2E.cli(repo, ["review", "--pr", url], env(dir)) end)
+      session = wait_for_session()
+      assert Reviewing.name(session) == "acme/web #7"
+
+      {:ok, _} = Reviewing.abandon(session)
+
+      assert {out, 0} = Task.await(cli, 10_000)
+      assert out =~ "Abandoned"
     end
 
     test "a call fails with a clear error when no app runs and launching is off" do

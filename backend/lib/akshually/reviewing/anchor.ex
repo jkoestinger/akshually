@@ -77,6 +77,10 @@ defmodule Akshually.Reviewing.Anchor do
   def side_text(_changeset, %{status: :deleted, path: path}, :new),
     do: {:error, "#{path} has no new side"}
 
+  # A Forge's Changeset is not in a repository: it reads the text itself.
+  def side_text(%{read: read}, %{path: path}, side) when is_function(read, 2),
+    do: {:ok, read.(side, path)}
+
   def side_text(changeset, %{path: path}, side) do
     rev = if side == :old, do: changeset.base, else: changeset.tree
     Git.run(changeset.repo, ["show", "#{rev}:#{path}"])

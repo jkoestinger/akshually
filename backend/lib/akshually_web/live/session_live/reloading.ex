@@ -125,6 +125,20 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     |> redraw()
   end
 
+  @doc """
+  Rounds the agent never got were withdrawn (the human took the Turn back): the changes
+  since the last Round are now those since the one before it, or, with none left, no longer
+  on offer and the page goes back to the full Changeset.
+  """
+  @spec rewound(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def rewound(%{assigns: %{view: :since_last_round}} = socket) do
+    if Reviewing.last_round_tree(socket.assigns.session) == nil,
+      do: socket |> assign(:view, :full) |> redraw(),
+      else: redraw(socket)
+  end
+
+  def rewound(socket), do: socket
+
   @doc "The human chose which changes to see."
   @spec show(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def show(socket, "since_last_round") when socket.assigns.since_available,
@@ -156,7 +170,9 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   # Only a Session waiting on the human is looked at: during the agent's Turn nothing is
   # offered, because its next `review` brings the new Changeset.
-  defp checking?(session), do: session.ending == nil and session.turn == :human
+  # A Pull Request has no disk to look at (its pushes are looked for from the Forge).
+  defp checking?(session),
+    do: session.source == :local and session.ending == nil and session.turn == :human
 
   defp schedule do
     Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))

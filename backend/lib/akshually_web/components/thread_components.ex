@@ -2,11 +2,17 @@ defmodule AkshuallyWeb.ThreadComponents do
   @moduledoc """
   What the Window shows of Threads: a Thread with its Comments, and the composer a human
   writes a new Thread's first Comment in.
+
+  A Resolved Thread is collapsed to one line that opens to its Comments. The browser keeps
+  it open or shut (`JS.ignore_attributes("open")`), so a change that reaches the page, an
+  agent's reply say, doesn't fold what the human opened.
   """
 
   use Phoenix.Component
 
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.ThreadRules
+  alias Phoenix.LiveView.JS
 
   @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`."
   @spec describe(Reviewing.Anchor.t()) :: String.t()
@@ -19,10 +25,20 @@ defmodule AkshuallyWeb.ThreadComponents do
   def describe(%{kind: :lines, path: path, side: side, start: first, end: last}),
     do: "#{path}, #{side} lines #{first}-#{last}"
 
-  attr :thread, :map, required: true
+  attr :thread, :map,
+    required: true,
+    doc: "from `Reviewing.threads/1`: Comments and `open?` loaded"
+
   attr :editing, :string, default: nil, doc: "the id of the Comment being edited, if any"
 
-  @doc "A Thread: its name, Anchor and Comments, with Edit and Discard on the human's own Drafts."
+  @doc """
+  A Thread: its name, Anchor and Comments, with Edit and Discard on the human's own Drafts,
+  and Reply, Resolve and Reopen where the Session takes them.
+  """
+  # One already on the Forge is drawn by `RemoteThreadComponents`.
+  def thread(%{thread: %Akshually.Forge.RemoteThread{}} = assigns),
+    do: AkshuallyWeb.RemoteThreadComponents.remote_thread(assigns)
+
   def thread(assigns) do
     ~H"""
     <article
@@ -34,52 +50,112 @@ defmodule AkshuallyWeb.ThreadComponents do
         <span class="font-semibold">{Reviewing.thread_id(@thread)}</span>
         <span>{describe(Reviewing.anchor(@thread))}</span>
         <span :if={@thread.outdated} data-outdated class="badge badge-sm badge-warning">Outdated</span>
+        <span :if={@thread.reopened} class="badge badge-sm badge-outline">Reopened</span>
       </header>
-      <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
-      <pre
-        :if={@thread.outdated and @thread.excerpt != ""}
-        class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
-      >{@thread.excerpt}</pre>
-      <div :for={comment <- @thread.comments} id={"comment-#{comment.id}"} class="mt-1">
-        <form
-          :if={@editing == comment.id}
-          phx-submit="save_comment"
-          class="flex flex-col gap-2"
-          id={"edit-#{comment.id}"}
-        >
-          <input type="hidden" name="_id" value={comment.id} />
-          <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{comment.body}</textarea>
-          <div class="flex gap-2">
-            <button type="submit" class="btn btn-primary btn-sm">Save</button>
-            <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
-          </div>
-        </form>
-        <div :if={@editing != comment.id}>
-          <p class="whitespace-pre-wrap">{comment.body}</p>
-          <p :if={comment.suggestion} class="mt-1 text-xs opacity-70">Suggested change:</p>
-          <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
-          <div class="mt-1 flex items-center gap-2 text-xs">
-            <span :if={comment.round_id == nil} class="badge badge-sm badge-outline">Draft</span>
-            <button
-              :if={comment.round_id == nil and comment.author == :human}
-              class="link"
-              phx-click="edit_comment"
-              phx-value-id={comment.id}
-            >
-              Edit
-            </button>
-            <button
-              :if={comment.round_id == nil and comment.author == :human}
-              class="link"
-              phx-click="discard_comment"
-              phx-value-id={comment.id}
-            >
-              Discard
-            </button>
-          </div>
+      <details
+        :if={@thread.resolved_by}
+        id={"resolved-#{Reviewing.thread_id(@thread)}"}
+        phx-mounted={JS.ignore_attributes("open")}
+      >
+        <summary class="cursor-pointer text-xs">
+          Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
+        </summary>
+        <.conversation thread={@thread} editing={@editing} />
+      </details>
+      <.conversation :if={!@thread.resolved_by} thread={@thread} editing={@editing} />
+    </article>
+    """
+  end
+
+  attr :thread, :map, required: true
+  attr :editing, :string, default: nil
+
+  defp conversation(assigns) do
+    assigns = assign(assigns, :name, Reviewing.thread_id(assigns.thread))
+
+    ~H"""
+    <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
+    <pre
+      :if={@thread.outdated and @thread.excerpt != ""}
+      class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
+    >{@thread.excerpt}</pre>
+    <div
+      :for={comment <- @thread.comments}
+      id={"comment-#{comment.id}"}
+      data-author={comment.author}
+      class="mt-1"
+    >
+      <form
+        :if={@editing == comment.id}
+        phx-submit="save_comment"
+        class="flex flex-col gap-2"
+        id={"edit-#{comment.id}"}
+      >
+        <input type="hidden" name="_id" value={comment.id} />
+        <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{comment.body}</textarea>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm">Save</button>
+          <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
+        </div>
+      </form>
+      <div :if={@editing != comment.id}>
+        <p :if={comment.author == :agent} class="text-xs font-semibold opacity-70">Agent</p>
+        <p class="whitespace-pre-wrap">{comment.body}</p>
+        <p :if={comment.suggestion} class="mt-1 text-xs opacity-70">Suggested change:</p>
+        <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
+        <div class="mt-1 flex items-center gap-2 text-xs">
+          <span :if={ThreadRules.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
+          <button
+            :if={ThreadRules.draft?(comment)}
+            class="link"
+            phx-click="edit_comment"
+            phx-value-id={comment.id}
+          >
+            Edit
+          </button>
+          <button
+            :if={ThreadRules.draft?(comment)}
+            class="link"
+            phx-click="discard_comment"
+            phx-value-id={comment.id}
+          >
+            Discard
+          </button>
         </div>
       </div>
-    </article>
+    </div>
+    <div :if={@thread.open? and ThreadRules.sent?(@thread)} class="mt-2 flex flex-col gap-2">
+      <form id={"reply-#{@name}"} phx-submit="reply" class="flex flex-col gap-2">
+        <input type="hidden" name="thread" value={@thread.id} />
+        <textarea
+          name="body"
+          class="textarea textarea-bordered w-full"
+          rows="2"
+          placeholder="Reply (markdown)"
+        ></textarea>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-sm">Reply</button>
+          <button
+            :if={!@thread.resolved_by}
+            type="button"
+            class="btn btn-ghost btn-sm"
+            phx-click="resolve"
+            phx-value-id={@thread.id}
+          >
+            Resolve
+          </button>
+          <button
+            :if={@thread.resolved_by}
+            type="button"
+            class="btn btn-ghost btn-sm"
+            phx-click="reopen"
+            phx-value-id={@thread.id}
+          >
+            Reopen
+          </button>
+        </div>
+      </form>
+    </div>
     """
   end
 

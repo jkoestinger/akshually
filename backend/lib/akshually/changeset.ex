@@ -31,14 +31,17 @@ defmodule Akshually.Changeset do
     defstruct path: nil, status: :modified, binary?: false, lines: []
   end
 
-  # `repo`, `base` and `tree` say where each side of a file's text can be read from.
+  # `repo`, `base` and `tree` say where each side of a file's text can be read from in a
+  # repository. A Forge's Changeset has no repository: its `read` function gives the whole
+  # text of a file's side, fetching it from the Forge when asked.
   @type t :: %__MODULE__{
           files: [FileDiff.t()],
           repo: Path.t() | nil,
           base: String.t() | nil,
-          tree: String.t() | nil
+          tree: String.t() | nil,
+          read: (:old | :new, String.t() -> String.t()) | nil
         }
-  defstruct files: [], repo: nil, base: nil, tree: nil
+  defstruct files: [], repo: nil, base: nil, tree: nil, read: nil
 
   @typedoc """
   Which local work makes up a Changeset.
@@ -118,8 +121,8 @@ defmodule Akshually.Changeset do
         {:ok, file}
 
       file ->
-        old = path |> Highlight.lines(side(changeset, changeset.base, path)) |> List.to_tuple()
-        new = path |> Highlight.lines(side(changeset, changeset.tree, path)) |> List.to_tuple()
+        old = path |> Highlight.lines(text(changeset, :old, path)) |> List.to_tuple()
+        new = path |> Highlight.lines(text(changeset, :new, path)) |> List.to_tuple()
         {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
     end
   end
@@ -140,8 +143,7 @@ defmodule Akshually.Changeset do
         {:error, "there is no #{path} in the Changeset"}
 
       file ->
-        rev = if file.status == :deleted, do: changeset.base, else: changeset.tree
-        text = side(changeset, rev, path)
+        text = text(changeset, if(file.status == :deleted, do: :old, else: :new), path)
         added = for %{kind: :added, new: n} <- file.lines, into: MapSet.new(), do: n
         tint? = file.status == :modified
 
@@ -169,6 +171,13 @@ defmodule Akshually.Changeset do
     do: Map.put(line, :html, elem(side, n - 1))
 
   defp put_html(line, _side, _n), do: Map.put(line, :html, escape(line.text))
+
+  # The whole text of `path` on a side: from the Forge for a Forge's Changeset, else from git
+  # at the revision the side was made from.
+  defp text(%{read: read}, side, path) when is_function(read, 2), do: read.(side, path)
+
+  defp text(changeset, side, path),
+    do: side(changeset, if(side == :old, do: changeset.base, else: changeset.tree), path)
 
   # A file missing from a side (added, deleted) has no text there.
   defp side(%{repo: repo}, rev, path) do
@@ -308,6 +317,13 @@ defmodule Akshually.Changeset do
       lines: if(binary?, do: [], else: hunks(body))
     }
   end
+
+  @doc """
+  The lines of a unified diff of one file that has no header, as a Forge gives it: hunks
+  from their `@@` lines on.
+  """
+  @spec parse_patch(String.t()) :: [FileDiff.line()]
+  def parse_patch(patch), do: patch |> String.split("\n") |> hunks()
 
   defp hunks(lines) do
     {parsed, _position} = Enum.flat_map_reduce(lines, {nil, nil}, &hunk_line/2)
