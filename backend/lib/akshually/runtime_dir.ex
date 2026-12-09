@@ -11,12 +11,13 @@ defmodule Akshually.RuntimeDir do
   @socket_file "akshually.sock"
 
   @doc """
-  The runtime directory for this run. The `:runtime_dir` application setting wins, so that
-  tests never reach the user's own.
+  The runtime directory for this run. The `:runtime_dir` application setting wins, then the
+  `:state_dir` one (as a state override moves the socket too), so that dev and test runs
+  never listen where the user's installed app does.
   """
   @spec path() :: Path.t()
   def path do
-    Application.get_env(:akshually, :runtime_dir) ||
+    Application.get_env(:akshually, :runtime_dir) || Application.get_env(:akshually, :state_dir) ||
       resolve(System.get_env(), :os.type(), StateDir.path())
   end
 

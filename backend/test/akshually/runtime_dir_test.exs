@@ -39,6 +39,10 @@ defmodule Akshually.RuntimeDirTest do
     assert RuntimeDir.resolve(%{"XDG_RUNTIME_DIR" => "/run/user/1"}, @macos, "/state") == "/state"
   end
 
+  test "a run with its own state directory (dev, test) keeps its socket there, not in the user's runtime directory" do
+    assert RuntimeDir.path() == Akshually.StateDir.path()
+  end
+
   test "the socket is akshually.sock inside it" do
     assert RuntimeDir.socket_path("/run/mine") == "/run/mine/akshually.sock"
   end
