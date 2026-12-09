@@ -108,6 +108,21 @@ defmodule Akshually.SocketTest do
     assert %{"err" => %{"code" => "busy"}} = read(second)
   end
 
+  test "a refused review call leaves the options of the waiting one alone", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    TestRepo.write!(repo, "untracked.txt", "u\n")
+    _first = review(dir, repo)
+    session = wait_for_session(repo)
+
+    refused = call(dir, %{v: @version, op: "review", cwd: repo, untracked: false})
+
+    assert %{"err" => %{"code" => "busy"}} = refused
+    {:ok, changeset} = Akshually.Reviewing.changeset(session)
+    assert Enum.map(changeset.files, & &1.path) == ["untracked.txt"]
+  end
+
   test "a review call that goes away stops waiting, so the next one is not busy", %{
     runtime_dir: dir,
     repo: repo
@@ -171,6 +186,40 @@ defmodule Akshually.SocketTest do
       assert %{"ok" => %{}} = call(dir, human)
       assert %{"ok" => %{"outcome" => "approved"}} = read(sock)
     end
+
+    test "the human can close a Session, and the waiting review is told it is Abandoned", %{
+      runtime_dir: dir,
+      repo: repo
+    } do
+      sock = review(dir, repo)
+      session = wait_for_session(repo)
+
+      human = %{v: @version, op: "test.human", cmd: %{abandon: %{session: session.id}}}
+      assert %{"ok" => %{}} = call(dir, human)
+
+      assert %{"ok" => %{"outcome" => "abandoned"}} = read(sock)
+    end
+  end
+
+  test "start records the Session base and answers at once", %{runtime_dir: dir, repo: repo} do
+    assert %{"ok" => %{}} = call(dir, %{v: @version, op: "start", cwd: repo})
+  end
+
+  test "start outside a repository fails and says why", %{runtime_dir: dir} do
+    reply = call(dir, %{v: @version, op: "start", cwd: TestRepo.dir!()})
+
+    assert %{"err" => %{"code" => "failed", "message" => message}} = reply
+    assert message =~ "not a git repository"
+  end
+
+  test "review options that can't be used fail the call", %{runtime_dir: dir, repo: repo} do
+    for options <- [%{base: "no-such-ref"}, %{base: "main", range: "HEAD~1..HEAD"}] do
+      request = Map.merge(%{v: @version, op: "review", cwd: repo}, options)
+
+      assert %{"err" => %{"code" => "failed"}} = call(dir, request)
+    end
+
+    assert Akshually.Reviewing.list_sessions!() == []
   end
 
   test "a second listener on a socket that answers refuses to start", %{runtime_dir: dir} do

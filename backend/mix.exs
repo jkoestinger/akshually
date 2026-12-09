@@ -53,6 +53,7 @@ defmodule Akshually.MixProject do
       {:ash_phoenix, "~> 2.0"},
       {:ash_sqlite, "~> 0.3"},
       {:ash, "~> 3.0"},
+      {:toml_elixir, "~> 3.3"},
       {:igniter, "~> 0.6", only: [:dev, :test]},
       {:phoenix, "~> 1.8.16"},
       {:phoenix_ecto, "~> 4.5"},
@@ -82,6 +83,7 @@ defmodule Akshually.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
+      {:mdex, "~> 0.12"},
       {:lumis, "~> 0.10"},
       # One dependency per language the Window colours; a language without one is shown plain.
       {:lumis_wasm_rust, "~> 0.26"},

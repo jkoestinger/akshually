@@ -23,7 +23,12 @@ defmodule Akshually.Reviewing.Review do
     defaults [:read]
 
     create :open do
-      accept [:session_id]
+      accept [:session_id, :base_ref, :range, :untracked]
+    end
+
+    update :set_options do
+      description "Takes the options of the agent's latest `review` call."
+      accept [:base_ref, :range, :untracked]
     end
 
     update :give_verdict do
@@ -42,6 +47,13 @@ defmodule Akshually.Reviewing.Review do
 
     # Set by `give_verdict` and by nothing else.
     attribute :verdict, :atom, constraints: [one_of: [:approve]], public?: true
+
+    # Which local work the Changeset is made of, as the agent's `review` call asked for it
+    # (`--base`, a commit range, `--untracked` / `--no-untracked`). `nil` is the default, and
+    # for `untracked` the human's setting.
+    attribute :base_ref, :string, public?: true
+    attribute :range, :string, public?: true
+    attribute :untracked, :boolean, public?: true
 
     create_timestamp :inserted_at
   end

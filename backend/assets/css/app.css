@@ -154,6 +154,17 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* Side by side: a row is two cells, so a long line wraps and the row grows for both. */
+.viewer-sbs .viewer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.viewer-sbs .viewer-row > .viewer-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.25rem; }
+.viewer-sbs .viewer-row > .viewer-line:first-child:not(:last-child) { border-right: 1px solid var(--diff-gutter); }
+.viewer-sbs .viewer-line::before { min-width: 6ch; }
+.viewer-sbs .viewer-row > .viewer-line[data-kind=hunk],
+.viewer-sbs .viewer-row > .viewer-line[data-kind=note] { grid-column: 1 / -1; }
+.viewer-sbs .viewer-line[data-kind=empty] { background: var(--diff-gutter); opacity: 0.08; }
+/* A press on one side selects only that side, so a copy has one side's lines. */
+[data-selecting=old] .viewer-sbs [data-side=new],
+[data-selecting=new] .viewer-sbs [data-side=old] { user-select: none; -webkit-user-select: none; }
 .viewer .viewer-line[data-kind=added] { background: var(--diff-added); }
 .viewer .viewer-line[data-kind=removed] { background: var(--diff-removed); }
 .viewer .viewer-line[data-kind=hunk] { background: var(--diff-hunk); color: var(--diff-gutter); }
@@ -170,3 +181,24 @@
 .viewer [class^="l-constant"], .viewer [class^="l-number"], .viewer [class^="l-boolean"],
 .viewer [class^="l-escape"] { color: var(--syn-constant); }
 .viewer [class^="l-punctuation"], .viewer [class^="l-operator"] { color: var(--syn-punctuation); }
+
+/* Search: every match is outlined, the current one stands out. */
+:root, [data-theme=light] { --search-match: oklch(0.7 0.15 80); --search-current: oklch(0.85 0.15 85 / 0.5); }
+[data-theme=dark] { --search-match: oklch(0.75 0.14 80); --search-current: oklch(0.6 0.14 80 / 0.5); }
+[data-search=match] { outline: 1px solid var(--search-match); outline-offset: -1px; }
+[data-search=current] { background: var(--search-current) !important; outline: 2px solid var(--search-match); outline-offset: -2px; }
+
+/* The Rendered view: the blocks that hold changed lines are tinted like added lines. */
+.rendered-block[data-changed] { background: var(--diff-added); border-radius: 0.25rem; padding: 0 0.5rem; }
+.rendered h1, .rendered h2, .rendered h3 { font-weight: 600; margin: 0.5rem 0; }
+.rendered h1 { font-size: 1.5rem; }
+.rendered h2 { font-size: 1.25rem; }
+.rendered h3 { font-size: 1.1rem; }
+.rendered ul { list-style: disc; padding-left: 1.5rem; }
+.rendered ol { list-style: decimal; padding-left: 1.5rem; }
+.rendered a { text-decoration: underline; cursor: default; }
+.rendered pre { overflow-x: auto; padding: 0.5rem; background: var(--color-base-200); border-radius: 0.25rem; }
+.rendered code { font-family: ui-monospace, monospace; font-size: 0.9em; }
+.rendered table { border-collapse: collapse; }
+.rendered th, .rendered td { border: 1px solid var(--color-base-300); padding: 0.25rem 0.5rem; }
+.rendered blockquote { border-left: 3px solid var(--color-base-300); padding-left: 0.75rem; opacity: 0.8; }

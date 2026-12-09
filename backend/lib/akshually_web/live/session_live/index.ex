@@ -35,6 +35,9 @@ defmodule AkshuallyWeb.SessionLive.Index do
             <span :if={Reviewing.outcome(session) == :approved} class="badge badge-success">
               Approved
             </span>
+            <span :if={Reviewing.outcome(session) == :abandoned} class="badge badge-warning">
+              Abandoned
+            </span>
           </.link>
         </li>
       </ul>
