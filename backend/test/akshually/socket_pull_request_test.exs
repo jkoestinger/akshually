@@ -36,6 +36,9 @@ defmodule Akshually.SocketPullRequestTest do
       Poll.until("the call to open a Session", fn -> List.first(Reviewing.list_sessions!()) end)
 
     assert Reviewing.name(session) == "acme/web #482"
+    Poll.until("the call to wait", fn -> Registry.count(Socket.waiters()) > 0 end)
+    # Nothing of the work is read again for the agent's call: there is no work of the agent's.
+    refute Enum.any?(Fake.calls(), &match?({:changeset, _}, &1))
 
     human = %{v: @version, op: "test.human", cmd: %{abandon: %{session: session.id}}}
     # The test control op is only on for tests that ask.

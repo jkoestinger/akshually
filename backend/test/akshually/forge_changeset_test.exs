@@ -5,6 +5,7 @@ defmodule Akshually.ForgeChangesetTest do
 
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
+  alias Akshually.Reviewing.Anchor
 
   @patch "@@ -1,2 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn b() { 1 }\n+fn c() {}\n"
 
@@ -39,6 +40,19 @@ defmodule Akshually.ForgeChangesetTest do
     assert length(htmls) == 4
     assert Enum.any?(htmls, &(&1 =~ "<span" and &1 =~ "fn"))
     assert Enum.all?(htmls, &(not String.contains?(&1, "\n")))
+  end
+
+  test "the whole text of a side is what the Forge gives, for anchoring code to" do
+    file = %FileDiff{path: "lib.rs", lines: Changeset.parse_patch(@patch)}
+
+    assert Anchor.side_text(changeset([file]), file, :old) ==
+             {:ok, "fn a() {}\nfn b() {}\n"}
+
+    assert {:ok, "fn b() { 1 }\nfn c() {}\n"} =
+             Anchor.excerpt_in(
+               changeset([file]),
+               %{kind: :lines, path: "lib.rs", side: :new, start: 2, end: 3}
+             )
   end
 
   test "a markdown file has a Rendered view from its new text" do

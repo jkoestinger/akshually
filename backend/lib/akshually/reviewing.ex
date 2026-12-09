@@ -454,7 +454,8 @@ defmodule Akshually.Reviewing do
 
     # The agent has worked since the last Round: Threads follow their code, and the Window
     # shows the new Changeset, before the Turn is the human's.
-    if session.ending == nil, do: _ = reanchor(session, :agent)
+    # A Pull Request has no work of the agent's to read again.
+    if session.ending == nil and session.source == :local, do: _ = reanchor(session, :agent)
 
     if session.ending == nil and pending_round(session) == nil,
       do: {:ok, _} = give_turn_to_human(session)

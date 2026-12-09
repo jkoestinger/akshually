@@ -73,6 +73,45 @@ defmodule Akshually.PullRequestTest do
     end
   end
 
+  describe "the Forge hosts of config.toml" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: dir} do
+      file = Path.join(dir, "config.toml")
+      previous = Application.fetch_env!(:akshually, :config_file)
+      Application.put_env(:akshually, :config_file, file)
+      on_exit(fn -> Application.put_env(:akshually, :config_file, previous) end)
+      {:ok, config: file}
+    end
+
+    test "serve a Pull Request on a self-hosted GitHub", %{config: config} do
+      File.write!(config, ~s([[hosts]]\nkind = "github"\nhost = "github.example.com"\n))
+      Fake.put(host: "github.example.com", repo: "acme/web", number: 1, title: "On premises")
+
+      assert {:ok, session} =
+               Reviewing.open_pull_request("https://github.example.com/acme/web/pull/1")
+
+      assert {session.forge_host, session.title} == {"github.example.com", "On premises"}
+      assert {:ok, _} = Reviewing.open_pull_request(@url)
+    end
+
+    test "can turn github.com off", %{config: config} do
+      File.write!(config, ~s([[hosts]]\nkind = "github"\nhost = "github.com"\nenabled = false\n))
+
+      assert {:error, message} = Reviewing.open_pull_request(@url)
+
+      assert message =~ "isn't a Pull Request on a Forge akshually knows"
+    end
+
+    test "that can't be read fail with the config file named", %{config: config} do
+      File.write!(config, "untracked = 3\n")
+
+      assert {:error, message} = Reviewing.open_pull_request(@url)
+
+      assert message =~ config
+    end
+  end
+
   describe "a Pull Request Session" do
     setup do
       {:ok, session} = Reviewing.open_pull_request(@url)
