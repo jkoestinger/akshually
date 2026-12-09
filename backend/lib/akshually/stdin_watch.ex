@@ -21,6 +21,10 @@ defmodule Akshually.StdinWatch do
   # How often to ask again whether the VM has finished booting.
   @boot_poll 10
 
+  @doc """
+  Starts the watcher. Options (for tests): `:stop`, what to call when stdin closes, and
+  `:booted?`, whether the VM has finished booting.
+  """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
 

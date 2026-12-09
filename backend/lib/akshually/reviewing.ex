@@ -31,6 +31,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Wire
 
   require Ash.Query
+  require Logger
 
   resources do
     resource Session do
@@ -794,7 +795,8 @@ defmodule Akshually.Reviewing do
   @typedoc "Why the agent's `reply` or `resolve` was refused, beside an exception."
   @type agent_error ::
           :ended
-          | {:no_session, Path.t(), String.t()}
+          | {:no_session, repo :: Path.t(), branch :: String.t()}
+          | {:no_session, pull_request_url :: String.t()}
           | {:unknown_thread, String.t()}
 
   @doc """
@@ -924,8 +926,13 @@ defmodule Akshually.Reviewing do
 
     # The agent has worked since the last Round: Threads follow their code, and the Window
     # shows the new Changeset, before the Turn is the human's.
-    # A Pull Request has no work of the agent's to read again.
-    if session.ending == nil and session.source == :local, do: _ = reanchor(session, :agent)
+    # A Pull Request has no work of the agent's to read again. A Changeset that can't be
+    # computed (git failing, a config file in the way) must not stop the agent's call from
+    # reaching the human, so it is logged and the Turn passes all the same.
+    if session.ending == nil and session.source == :local do
+      with {:error, reason} <- reanchor(session, :agent),
+           do: Logger.warning("can't follow the Threads of #{session.id}: #{inspect(reason)}")
+    end
 
     if session.ending == nil and pending_round(session) == nil,
       do: {:ok, _} = give_turn_to_human(session)

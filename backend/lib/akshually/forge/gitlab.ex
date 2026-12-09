@@ -8,6 +8,8 @@ defmodule Akshually.Forge.GitLab do
 
   @behaviour Akshually.Forge
 
+  require Logger
+
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.Credentials
@@ -658,12 +660,25 @@ defmodule Akshually.Forge.GitLab do
 
   # Best effort: the error that stopped Publish is the one to report.
   defp undo(ctx, pr, done) do
-    for id <- done.notes,
-        do: write(ctx, :delete, mr_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
+    for id <- done.notes do
+      ctx
+      |> write(:delete, mr_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
+      |> warn_unless_done("delete the draft note #{id}")
+    end
 
-    if done.approved, do: write(ctx, :post, mr_url(ctx, pr, ["unapprove"]), %{}, pr)
+    if done.approved do
+      ctx
+      |> write(:post, mr_url(ctx, pr, ["unapprove"]), %{}, pr)
+      |> warn_unless_done("take back the approval")
+    end
+
     :ok
   end
+
+  defp warn_unless_done({:ok, _response}, _what), do: :ok
+
+  defp warn_unless_done({:error, reason}, what),
+    do: Logger.warning("can't #{what}: #{Akshually.Forge.error_message(reason)}")
 
   defp post_json(ctx, url, body, pr) do
     with {:ok, response} <- write(ctx, :post, url, body, pr),

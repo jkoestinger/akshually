@@ -8,6 +8,8 @@ defmodule Akshually.Forge.GitHub do
 
   @behaviour Akshually.Forge
 
+  require Logger
+
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.Credentials
@@ -355,7 +357,13 @@ defmodule Akshually.Forge.GitHub do
         {:ok, url}
 
       _failed ->
-        _ = graphql(ctx, @delete_review, %{"input" => %{"pullRequestReviewId" => review_id}})
+        with {:error, failed} <-
+               graphql(ctx, @delete_review, %{"input" => %{"pullRequestReviewId" => review_id}}) do
+          Logger.warning(
+            "can't delete the pending review #{review_id}: #{Akshually.Forge.error_message(failed)}"
+          )
+        end
+
         {:error, reason}
     end
   end
