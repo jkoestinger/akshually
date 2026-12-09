@@ -94,15 +94,22 @@ defmodule AkshuallyWeb.PublishLiveTest do
       assert has_element?(view, "[data-thread=T2] .badge", "Draft")
     end
 
-    test "are edited and discarded by the human who wrote them", %{view: view} do
+    test "are edited by the human who wrote them", %{view: view} do
       line(view, "new", 2) |> render_click()
       view |> element("#composer") |> render_submit(%{body: "Name this."})
 
       view |> element("[data-thread=T1] button", "Edit") |> render_click()
       view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "Name that."})
+
       assert has_element?(view, "[data-thread=T1]", "Name that.")
+    end
+
+    test "are discarded by the human who wrote them", %{view: view} do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
 
       view |> element("[data-thread=T1] button", "Discard") |> render_click()
+
       refute has_element?(view, "[data-thread=T1]")
     end
 
@@ -131,8 +138,14 @@ defmodule AkshuallyWeb.PublishLiveTest do
                ~s([data-remote-thread="PRT_1"] [data-reply-draft] .badge),
                "Draft"
              )
+    end
+
+    test "has the human's reply Draft discarded", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
 
       view |> element(~s([data-remote-thread="PRT_1"] button), "Discard") |> render_click()
+
       refute has_element?(view, "[data-reply-draft]")
     end
   end
