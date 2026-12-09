@@ -383,10 +383,38 @@ defmodule Akshually.Changeset do
     %__MODULE__{files: files}
   end
 
-  defp parse_file(["a/" <> rest | lines]) do
-    # There are no renames, so both sides name the same path: the header is
-    # `a/<path> b/<path>`, and the path is half of what is left less the ` b/`.
-    path = binary_part(rest, 0, div(byte_size(rest) - 3, 2))
+  # There are no renames, so both sides name the same path: the header is `a/<path> b/<path>`,
+  # and the path is half of what is left less the ` b/`.
+  defp header_path("a/" <> rest), do: binary_part(rest, 0, div(byte_size(rest) - 3, 2))
+
+  # Git quotes a name that holds a quote, a tab, a newline or a backslash, C style:
+  # `"a/<path>" "b/<path>"`.
+  defp header_path("\"a/" <> rest) do
+    [quoted | _second_name] = :binary.split(rest, "\" \"b/")
+    unquote_c(quoted, <<>>)
+  end
+
+  defp unquote_c(<<"\\", digits::binary-size(3), rest::binary>>, acc)
+       when digits >= "000" and digits <= "377",
+       do: unquote_c(rest, acc <> <<String.to_integer(digits, 8)>>)
+
+  defp unquote_c(<<"\\", escaped, rest::binary>>, acc),
+    do: unquote_c(rest, acc <> <<escape_char(escaped)>>)
+
+  defp unquote_c(<<char, rest::binary>>, acc), do: unquote_c(rest, acc <> <<char>>)
+  defp unquote_c(<<>>, acc), do: acc
+
+  defp escape_char(?t), do: ?\t
+  defp escape_char(?n), do: ?\n
+  defp escape_char(?r), do: ?\r
+  defp escape_char(?a), do: 7
+  defp escape_char(?b), do: 8
+  defp escape_char(?f), do: 12
+  defp escape_char(?v), do: 11
+  defp escape_char(other), do: other
+
+  defp parse_file([header_line | lines]) do
+    path = header_path(header_line)
 
     {header, body} =
       Enum.split_while(lines, &(not String.starts_with?(&1, ["@@", "Binary files"])))

@@ -30,14 +30,19 @@ defmodule Akshually.ReviewingTest do
     test "calls made at the same time open one Session for the branch", %{repo: repo} do
       session_ids =
         1..8
-        |> Task.async_stream(fn
-          n when rem(n, 2) == 0 ->
-            {:ok, session} = Reviewing.request_review(repo)
-            session.id
+        |> Task.async_stream(fn _ -> Reviewing.request_review(repo) end)
+        |> Enum.map(fn {:ok, {:ok, session}} -> session.id end)
 
-          _odd ->
-            {:ok, thread} = Reviewing.agent_draft_local(repo, %{kind: :review}, "Fine.")
-            thread.session_id
+      assert length(Reviewing.list_sessions!()) == 1
+      assert length(Enum.uniq(session_ids)) == 1
+    end
+
+    test "Drafts by a co-Reviewer made at the same time open one Session", %{repo: repo} do
+      session_ids =
+        1..8
+        |> Task.async_stream(fn _ ->
+          {:ok, thread} = Reviewing.agent_draft_local(repo, %{kind: :review}, "Fine.")
+          thread.session_id
         end)
         |> Enum.map(fn {:ok, id} -> id end)
 
@@ -171,6 +176,18 @@ defmodule Akshually.ReviewingTest do
       assert {:ok, changeset} = Reviewing.changeset(session)
 
       assert Enum.map(changeset.files, & &1.path) == ["README.md"]
+    end
+
+    test "names a file whose name has a quote or a tab as it is on disk", %{repo: repo} do
+      TestRepo.write!(repo, ~s(say "hi".txt), "one\n")
+      TestRepo.write!(repo, "tab\there.txt", "two\n")
+      TestRepo.git!(repo, ["add", "-A"])
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert {:ok, changeset} = Reviewing.changeset(session)
+
+      assert changeset.files |> Enum.map(& &1.path) |> Enum.sort() ==
+               [~s(say "hi".txt), "tab\there.txt"]
     end
 
     test "shows each file's added and removed lines", %{repo: repo} do
