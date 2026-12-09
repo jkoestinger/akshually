@@ -102,8 +102,10 @@ defmodule Akshually.Forge.GitHubPublishTest do
 
     test "may take every Verdict on someone else's Pull Request, and only feedback on their own",
          ctx do
-      assert GitHub.verdicts(ctx.host, ctx.pr, false) == [:approve, :request_changes, :feedback]
-      assert GitHub.verdicts(ctx.host, ctx.pr, true) == [:feedback]
+      assert GitHub.verdicts(ctx.host, ctx.pr, false) ==
+               {:ok, [:approve, :request_changes, :feedback]}
+
+      assert GitHub.verdicts(ctx.host, ctx.pr, true) == {:ok, [:feedback]}
     end
   end
 

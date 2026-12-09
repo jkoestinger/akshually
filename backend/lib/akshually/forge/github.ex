@@ -351,8 +351,8 @@ defmodule Akshually.Forge.GitHub do
 
   # GitHub refuses authors approving or requesting changes on their own Pull Request.
   @impl Akshually.Forge
-  def verdicts(_host, _pr, true), do: [:feedback]
-  def verdicts(_host, _pr, false), do: Review.verdicts()
+  def verdicts(_host, _pr, true), do: {:ok, [:feedback]}
+  def verdicts(_host, _pr, false), do: {:ok, Review.verdicts()}
 
   @doc """
   A pending review with each new Thread and reply in it, which the Verdict then submits. A

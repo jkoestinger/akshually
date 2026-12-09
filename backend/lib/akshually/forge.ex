@@ -50,9 +50,11 @@ defmodule Akshually.Forge do
 
   @doc """
   The Verdicts the Forge takes on `pr`, in the order to offer them. `own?` says the person
-  reviewing wrote the Pull Request, which GitHub lets leave feedback only.
+  reviewing wrote the Pull Request, which GitHub lets leave feedback only. A Forge that has to
+  ask what it takes (GitLab: its version and approval rules) blocks on the network.
   """
-  @callback verdicts(Host.t(), PullRequest.t(), own? :: boolean()) :: [Review.verdict()]
+  @callback verdicts(Host.t(), PullRequest.t(), own? :: boolean()) ::
+              {:ok, [Review.verdict()]} | {:error, reason()}
 
   @doc """
   Sends `review` to the Pull Request as one review and answers its web page. The Pull Request
@@ -178,7 +180,7 @@ defmodule Akshually.Forge do
   @spec verdicts(Host.t(), PullRequest.t(), boolean()) ::
           {:ok, [Review.verdict()]} | {:error, reason()}
   def verdicts(host, pr, own?) do
-    with {:ok, adapter} <- adapter_for(host), do: {:ok, adapter.verdicts(host, pr, own?)}
+    with {:ok, adapter} <- adapter_for(host), do: adapter.verdicts(host, pr, own?)
   end
 
   @doc "Sends `review` to `pr` as one review and answers its web page. Blocks on the network."

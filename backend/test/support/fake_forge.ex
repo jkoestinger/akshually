@@ -162,7 +162,7 @@ defmodule Akshually.Forge.Fake do
 
   @impl Akshually.Forge
   def verdicts(_host, _pr, own?),
-    do: if(own?, do: [:feedback], else: Review.verdicts())
+    do: {:ok, if(own?, do: [:feedback], else: Review.verdicts())}
 
   @impl Akshually.Forge
   def publish(_host, pr, review) do
