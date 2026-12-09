@@ -281,6 +281,47 @@ defmodule Akshually.E2E.CliTest do
       assert out =~ "not a git repository"
     end
 
+    test "review --pr of a URL that is no Pull Request exits 1 and says what to check", %{
+      dir: dir,
+      repo: repo
+    } do
+      {out, status} = E2E.cli(repo, ["review", "--pr", "https://example.org/a/b"], env(dir))
+
+      assert status == 1
+      assert out =~ "isn't a Pull Request on a Forge akshually knows"
+    end
+
+    test "review --pr of a Pull Request the Forge can't find exits 1 and says so", %{
+      dir: dir,
+      repo: repo
+    } do
+      Akshually.Forge.Fake.reset()
+      url = "https://github.com/acme/web/pull/7"
+
+      {out, status} = E2E.cli(repo, ["review", "--pr", url], env(dir))
+
+      assert status == 1
+      assert out =~ "acme/web#7 doesn't exist, or the token can't see it"
+    end
+
+    test "review --pr opens the Pull Request's Session and prints how it ended", %{
+      dir: dir,
+      repo: repo
+    } do
+      Akshually.Forge.Fake.reset()
+      Akshually.Forge.Fake.put(repo: "acme/web", number: 7, title: "Add retries")
+      url = "https://github.com/acme/web/pull/7"
+
+      cli = Task.async(fn -> E2E.cli(repo, ["review", "--pr", url], env(dir)) end)
+      session = wait_for_session()
+      assert Reviewing.name(session) == "acme/web #7"
+
+      {:ok, _} = Reviewing.abandon(session)
+
+      assert {out, 0} = Task.await(cli, 10_000)
+      assert out =~ "Abandoned"
+    end
+
     test "a call fails with a clear error when no app runs and launching is off" do
       lonely = TestRepo.dir!()
 
