@@ -4,7 +4,7 @@ defmodule Akshually.Reviewing.Session do
   Review of the local work on one branch of a repository.
 
   Its Turn is whose move it waits on, and changes only through `hand_over_round`,
-  `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve` and `abandon` set it.
+  `give_turn_to_human` and `take_turn_back`. Its Ending is how it ended, and only `approve`, `abandon` and `publish` (a Pull Request's) set it.
   Every Session so far is the review of an agent that is its Author, so closing one is
   abandoning it; a co-Reviewer's Session will end as Closed instead. An ended Session stays the
   agent's current one until the agent acknowledges its outcome, so a call that died before
@@ -158,6 +158,21 @@ defmodule Akshually.Reviewing.Session do
       change set_attribute(:ending, :abandoned)
     end
 
+    update :publish do
+      description "The Forge took the human's review of the Pull Request: it has its Verdict and the Drafts sent are Published, and the Session ends as Published. Only `Reviewing.publish` calls it, after the Forge answered."
+      require_atomic? false
+      argument :verdict, :atom, allow_nil?: false
+      argument :url, :string, allow_nil?: false
+      argument :comment_ids, {:array, :uuid}, allow_nil?: false, default: []
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+
+      validate attribute_equals(:source, :pull_request),
+        message: "only a Pull Request is Published"
+
+      change set_attribute(:ending, :published)
+      change Changes.PublishReview
+    end
+
     update :acknowledge do
       description "The agent got the outcome: the next `review` call opens a new Session."
       require_atomic? false
@@ -202,8 +217,10 @@ defmodule Akshually.Reviewing.Session do
     attribute :number, :integer, public?: true
     attribute :url, :string, public?: true
 
-    # Set by `approve` and `abandon`, and by nothing else.
-    attribute :ending, :atom, constraints: [one_of: [:approved, :abandoned]], public?: true
+    # Set by `approve`, `abandon` and `publish`, and by nothing else.
+    attribute :ending, :atom,
+      constraints: [one_of: [:approved, :abandoned, :published]],
+      public?: true
 
     # Whose move the Session waits on. Set by `hand_over_round` and `give_turn_to_human`.
     attribute :turn, :atom,

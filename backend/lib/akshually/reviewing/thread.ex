@@ -78,6 +78,15 @@ defmodule Akshually.Reviewing.Thread do
       accept [:start_line, :end_line, :outdated]
     end
 
+    create :reply_in_forge_thread do
+      description "The human's first reply Draft in a Thread already on the Forge opens this Thread for the replies in it."
+      accept []
+      argument :session_id, :uuid, allow_nil?: false
+      argument :remote, :map, allow_nil?: false
+      argument :body, :string, allow_nil?: false, constraints: [allow_empty?: true, trim?: false]
+      change Changes.ReplyInForgeThread
+    end
+
     create :start do
       description "The human opens a Thread at an Anchor with a first Comment, a Draft."
       accept []
@@ -131,6 +140,10 @@ defmodule Akshually.Reviewing.Thread do
     # excerpt. Set by `reanchor`.
     attribute :outdated, :boolean, allow_nil?: false, default: false, public?: true
 
+    # The Forge's id of the Thread this one replies in, on a Pull Request: such a Thread holds
+    # only the human's reply Drafts, and the Forge's own Comments are shown from the Forge.
+    attribute :forge_id, :string, public?: true
+
     create_timestamp :inserted_at
   end
 
@@ -144,5 +157,10 @@ defmodule Akshually.Reviewing.Thread do
       description "Whether its Session is still open: an ended one takes no more from either party."
       public? true
     end
+  end
+
+  identities do
+    # A Forge Thread has one row for the replies in it (nil ids are all distinct).
+    identity :forge_thread, [:session_id, :forge_id]
   end
 end

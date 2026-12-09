@@ -14,10 +14,10 @@ defmodule Akshually.Reviewing.ThreadRules do
   @typedoc "What a party does in a Thread."
   @type action :: :reply | :resolve | :reopen
 
-  @doc "A Draft: the human's own Comment, not carried by a Round yet."
+  @doc "A Draft: the human's own Comment, carried by no Round and sent by no Publish yet."
   @spec draft?(Comment.t()) :: boolean()
-  def draft?(%Comment{author: author, round_id: round_id}),
-    do: author == :human and is_nil(round_id)
+  def draft?(%Comment{author: author, round_id: round_id, published_at: published_at}),
+    do: author == :human and is_nil(round_id) and is_nil(published_at)
 
   @doc "Whether a Round carried a Comment of `thread`, whose Comments are loaded."
   @spec carried?(Thread.t()) :: boolean()

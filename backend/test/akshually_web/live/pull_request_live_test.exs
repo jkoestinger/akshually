@@ -151,17 +151,16 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       assert render_async(view) =~ "couldn&#39;t reach github.com"
     end
 
-    test "is read-only: no composer, no Approve, no Turn", %{conn: conn, session: session} do
+    test "has no Approve and no Turn: its Verdict is given by Publishing", %{
+      conn: conn,
+      session: session
+    } do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       render_async(view)
-      render_hook(view, "near", %{"path" => "lib.rs"})
-      render_async(view)
 
-      refute has_element?(view, "[data-hit]")
-      refute has_element?(view, "[data-file-comment]")
       refute has_element?(view, "button", "Approve")
-      refute has_element?(view, "button", "Comment on the Review")
       refute has_element?(view, "[data-turn]")
+      assert has_element?(view, "button", "Publish…")
       assert has_element?(view, "button", "Close")
     end
 

@@ -25,7 +25,10 @@ defmodule Akshually.Forge.RemoteThread do
           outdated: boolean(),
           resolved_by: String.t() | nil,
           diff_hunk: String.t(),
-          comments: [Comment.t()]
+          comments: [Comment.t()],
+          drafts: [Akshually.Reviewing.Comment.t()],
+          replying?: boolean(),
+          repliable?: boolean()
         }
 
   defstruct [
@@ -38,6 +41,11 @@ defmodule Akshually.Forge.RemoteThread do
     :resolved_by,
     outdated: false,
     diff_hunk: "",
-    comments: []
+    comments: [],
+    # What the Window adds to show the human's side of it: their reply Drafts in it (Comments
+    # of the Session), whether a reply is being written, and whether it takes replies.
+    drafts: [],
+    replying?: false,
+    repliable?: false
   ]
 end

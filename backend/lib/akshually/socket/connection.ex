@@ -239,8 +239,15 @@ defmodule Akshually.Socket.Connection do
          round when not is_nil(round) <- Reviewing.pending_round(session) do
       deliver(Reviewing.wire(round), fn -> Reviewing.acknowledge_round(round) end, socket)
     else
-      nil -> wait_for_change(session_id, socket)
-      outcome -> deliver(%{outcome: outcome}, fn -> Reviewing.acknowledge(session) end, socket)
+      nil ->
+        wait_for_change(session_id, socket)
+
+      outcome ->
+        deliver(
+          Reviewing.wire_ending(session, outcome),
+          fn -> Reviewing.acknowledge(session) end,
+          socket
+        )
     end
   end
 

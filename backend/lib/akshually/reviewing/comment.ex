@@ -57,6 +57,11 @@ defmodule Akshually.Reviewing.Comment do
       change set_attribute(:round_id, arg(:round_id))
     end
 
+    update :mark_published do
+      description "A Publish sent the Draft to the Forge. Only the Session's `publish` calls it."
+      accept [:published_at]
+    end
+
     destroy :discard do
       description "The human discards their own Draft; the one that opened a Thread takes it along."
       require_atomic? false
@@ -86,6 +91,9 @@ defmodule Akshually.Reviewing.Comment do
       constraints: [allow_empty?: true, trim?: false]
 
     attribute :suggestion, :string, public?: true, constraints: [allow_empty?: true, trim?: false]
+
+    # When a Publish sent it to the Forge; until then, with no Round either, it is a Draft.
+    attribute :published_at, :utc_datetime_usec, public?: true
 
     create_timestamp :inserted_at
   end

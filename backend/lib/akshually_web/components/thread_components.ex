@@ -105,6 +105,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
         <div class="mt-1 flex items-center gap-2 text-xs">
           <span :if={ThreadRules.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
+          <span :if={comment.published_at} class="badge badge-sm badge-success">Published</span>
           <button
             :if={ThreadRules.draft?(comment)}
             class="link"

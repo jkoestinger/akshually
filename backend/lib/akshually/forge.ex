@@ -18,6 +18,7 @@ defmodule Akshually.Forge do
   alias Akshually.Forge.Host
   alias Akshually.Forge.PullRequest
   alias Akshually.Forge.RemoteThread
+  alias Akshually.Forge.Review
 
   @typedoc "Why a Forge request failed."
   @type reason ::
@@ -27,6 +28,7 @@ defmodule Akshually.Forge do
           | {:api, Host.t(), status :: pos_integer(), message :: String.t()}
           | {:http, Host.t(), message :: String.t()}
           | {:unexpected, Host.t(), message :: String.t()}
+          | {:moved, pull_request :: String.t()}
 
   @doc "The Pull Request `url` points at, if it is one on `host`; only its place is filled."
   @callback recognise(Host.t(), url :: String.t()) :: {:ok, PullRequest.t()} | :error
@@ -43,6 +45,22 @@ defmodule Akshually.Forge do
   @doc "The Threads already on the Pull Request, from anyone."
   @callback threads(Host.t(), PullRequest.t()) :: {:ok, [RemoteThread.t()]} | {:error, reason()}
 
+  @doc "The login of the person the token belongs to, as the Forge knows them."
+  @callback viewer(Host.t()) :: {:ok, String.t()} | {:error, reason()}
+
+  @doc """
+  The Verdicts the Forge takes on `pr`, in the order to offer them. `own?` says the person
+  reviewing wrote the Pull Request, which GitHub lets leave feedback only.
+  """
+  @callback verdicts(Host.t(), PullRequest.t(), own? :: boolean()) :: [Review.verdict()]
+
+  @doc """
+  Sends `review` to the Pull Request as one review and answers its web page. The Pull Request
+  is as the Session pinned it: a Forge refuses with `{:moved, name}` when it has new commits
+  since, and leaves nothing half-published when it fails.
+  """
+  @callback publish(Host.t(), PullRequest.t(), Review.t()) ::
+              {:ok, url :: String.t()} | {:error, reason()}
   @doc """
   The Pull Request as the Forge has it now, for polling for pushes. `etag` is the one the last
   answer came with (`nil` the first time), and `:unchanged` says nothing changed since, at no
@@ -152,9 +170,31 @@ defmodule Akshually.Forge do
     end
   end
 
-  defp call(host, function, pr) do
+  @doc "The login of the person the credentials for `host` belong to. Blocks on the network."
+  @spec viewer(Host.t()) :: {:ok, String.t()} | {:error, reason()}
+  def viewer(host), do: call(host, :viewer, [])
+
+  @doc "The Verdicts `host` takes on `pr`, see the `c:verdicts/3` callback."
+  @spec verdicts(Host.t(), PullRequest.t(), boolean()) ::
+          {:ok, [Review.verdict()]} | {:error, reason()}
+  def verdicts(host, pr, own?) do
+    with {:ok, adapter} <- adapter_for(host), do: {:ok, adapter.verdicts(host, pr, own?)}
+  end
+
+  @doc "Sends `review` to `pr` as one review and answers its web page. Blocks on the network."
+  @spec publish(Host.t(), PullRequest.t(), Review.t()) ::
+          {:ok, String.t()} | {:error, reason()}
+  def publish(host, pr, review), do: call(host, :publish, [pr, review])
+
+  defp call(host, function, pr) when not is_list(pr), do: call(host, function, [pr])
+
+  defp call(host, function, args) do
+    with {:ok, adapter} <- adapter_for(host), do: apply(adapter, function, [host | args])
+  end
+
+  defp adapter_for(host) do
     case adapter(host) do
-      {:ok, adapter} -> apply(adapter, function, [host, pr])
+      {:ok, adapter} -> {:ok, adapter}
       {:error, message} -> {:error, {:unexpected, host, message}}
     end
   end
@@ -186,6 +226,9 @@ defmodule Akshually.Forge do
 
   def error_message({:unexpected, host, message}),
     do: "unexpected answer from #{host.host}: #{message}"
+
+  def error_message({:moved, what}),
+    do: "#{what} has new commits since it was opened: reload it, then Publish"
 
   defp no_credentials(%Host{host: host}, config) do
     env = if github_com?(host), do: "set GITHUB_TOKEN", else: "set GH_ENTERPRISE_TOKEN"

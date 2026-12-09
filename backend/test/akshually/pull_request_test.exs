@@ -46,6 +46,16 @@ defmodule Akshually.PullRequestTest do
       assert length(Reviewing.list_sessions!()) == 1
     end
 
+    test "gives one Session to calls made at the same time" do
+      sessions =
+        1..8
+        |> Task.async_stream(fn _ -> Reviewing.open_pull_request(@url) end)
+        |> Enum.map(fn {:ok, {:ok, session}} -> session.id end)
+
+      assert length(Enum.uniq(sessions)) == 1
+      assert length(Reviewing.list_sessions!()) == 1
+    end
+
     test "fails on a URL that is no Pull Request of a known Forge" do
       assert {:error, message} = Reviewing.open_pull_request("https://example.org/a/b/pull/1")
 
@@ -151,11 +161,6 @@ defmodule Akshually.PullRequestTest do
     test "can't be approved: a Verdict on a Pull Request is Published", %{session: session} do
       assert {:error, _error} = Reviewing.approve(session)
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
-    end
-
-    test "can't be given a Thread yet", %{session: session} do
-      assert {:error, _error} =
-               Reviewing.start_thread(session, %{kind: :file, path: "lib.rs"}, "Hm.")
     end
 
     test "can be closed, which abandons it", %{session: session} do
