@@ -30,6 +30,8 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
   hooks: {...colocatedHooks},
+  // A click on a line says whether Shift was held, which extends the picked range.
+  metadata: {click: (event, _element) => ({shiftKey: event.shiftKey})},
 })
 
 // Show progress bar on live navigation and form submits
@@ -37,10 +39,11 @@ topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
-// A link in a Rendered view is shown, not followed: it would take the whole Window away from
-// the Session. (Opening it in the browser is the shell's job.)
+// A link in a Rendered view or in a Comment (drawn from markdown, and Forge comments are
+// untrusted) is shown, not followed: it would take the whole Window away from the Session.
+// (Opening it in the browser is the shell's job.)
 document.addEventListener("click", event => {
-  if (event.target.closest && event.target.closest(".rendered a")) event.preventDefault()
+  if (event.target.closest && event.target.closest(".rendered a, .markdown a")) event.preventDefault()
 })
 
 // connect if there are any LiveViews on the page
