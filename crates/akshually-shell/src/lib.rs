@@ -148,3 +148,16 @@ fn new_token() -> io::Result<String> {
     File::open("/dev/urandom").and_then(|mut random| random.read_exact(&mut bytes))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
+
+/// The class the Window presents, as the Wayland app id and the X11 `WM_CLASS`: the name of the
+/// desktop entry (`StartupWMClass` in `packaging/linux`), which is how the desktop matches the
+/// Window to the launcher's icon. The old app presented the same.
+pub const WINDOW_CLASS: &str = "akshually";
+
+/// Makes the Window present [`WINDOW_CLASS`]. GTK takes the class from the program's name, which
+/// is the binary's (`akshually-shell`) unless it is set first, so this runs before anything
+/// initialises GTK. Tauri sets no application id of its own unless asked to.
+#[cfg(target_os = "linux")]
+pub fn present_window_class() {
+    gtk::glib::set_prgname(Some(WINDOW_CLASS));
+}

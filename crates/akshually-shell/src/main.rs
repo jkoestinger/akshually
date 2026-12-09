@@ -51,6 +51,9 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
+    // Before GTK starts: the Window's class is the desktop entry's, not the binary's name.
+    #[cfg(target_os = "linux")]
+    akshually_shell::present_window_class();
     // Without this macOS shows a notification as Finder's. The name is the bundle's identifier
     // (`packaging/macos/Info.plist`). Only the first call counts, so a failure is no news.
     #[cfg(target_os = "macos")]
