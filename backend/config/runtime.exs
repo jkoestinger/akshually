@@ -11,6 +11,10 @@ if config_env() in [:dev, :prod] do
 
   config :akshually, AkshuallyWeb.Endpoint, http: [ip: {127, 0, 0, 1}, port: port]
 
+  # The shell's per-launch token: only the Window, which it opens with it, may reach the pages
+  # (AkshuallyWeb.WindowToken). Headless runs have none and are open on loopback.
+  if token = System.get_env("AKSHUALLY_TOKEN"), do: config(:akshually, window_token: token)
+
   # Lets tests drive the human's side over the socket (`test.state`, `test.human`).
   if System.get_env("AKSHUALLY_TEST_CONTROL"), do: config(:akshually, test_control: true)
 end
