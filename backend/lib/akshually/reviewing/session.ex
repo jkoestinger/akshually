@@ -98,6 +98,7 @@ defmodule Akshually.Reviewing.Session do
     update :hand_over_round do
       description "The human hands every Draft over as a Round, and the Turn passes to the agent."
       require_atomic? false
+      argument :tree, :string
       validate attribute_equals(:ending, nil), message: "this Session has ended"
       validate attribute_equals(:turn, :human), message: "it is the agent's Turn"
       change set_attribute(:turn, :agent)

@@ -15,20 +15,38 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
   @impl true
   def change(changeset, _opts, _context) do
     changeset
+    |> Ash.Changeset.before_transaction(&keep_tree/1)
     |> Ash.Changeset.before_action(fn changeset ->
       if drafts(changeset.data) == [],
         do: Ash.Changeset.add_error(changeset, "there are no Drafts to hand over"),
         else: changeset
     end)
-    |> Ash.Changeset.after_action(fn _changeset, session ->
+    |> Ash.Changeset.after_action(fn handing, session ->
       number = Round |> Ash.Query.filter(session_id == ^session.id) |> Ash.count!() |> Kernel.+(1)
 
       with {:ok, round} <-
-             Ash.create(Round, %{session_id: session.id, number: number}, action: :open),
+             Ash.create(
+               Round,
+               %{session_id: session.id, number: number, tree: handing.context[:tree]},
+               action: :open
+             ),
            :ok <- carry(drafts(session), round) do
         {:ok, Ash.Resource.put_metadata(session, :round, round)}
       end
     end)
+  end
+
+  # The tree of the Changeset the human was shown, or of the one on disk now when the caller
+  # doesn't say (git, so outside the transaction). Without one, no "since" view is possible.
+  defp keep_tree(changeset) do
+    tree =
+      changeset.arguments[:tree] ||
+        case Akshually.Reviewing.changeset(changeset.data) do
+          {:ok, current} -> current.tree
+          _error -> nil
+        end
+
+    Ash.Changeset.put_context(changeset, :tree, tree)
   end
 
   defp drafts(session) do

@@ -202,8 +202,14 @@ defmodule Akshually.Socket.Connection do
   end
 
   defp wait_for_change(session_id, socket) do
-    :ok = :inet.setopts(socket, active: :once)
+    # A call that hung up while a change was being read is not a crash.
+    case :inet.setopts(socket, active: :once) do
+      :ok -> wait_for_message(session_id, socket)
+      {:error, _closed} -> :hung_up
+    end
+  end
 
+  defp wait_for_message(session_id, socket) do
     receive do
       %Phoenix.Socket.Broadcast{} -> await_outcome(session_id, socket)
       {:tcp, ^socket, _unexpected} -> wait_for_change(session_id, socket)

@@ -21,11 +21,23 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   def update(assigns, socket) do
     {:ok,
      socket
+     |> forget_old_file(assigns)
      |> assign_new(:coloured, fn -> nil end)
      |> assign_new(:rendered, fn -> nil end)
      |> assign_new(:marks, fn -> %{} end)
      |> assign(assigns)}
   end
+
+  # The file changed (a reload, or the changes since the last Round instead of all of them):
+  # what was drawn of the old one is not its lines.
+  defp forget_old_file(socket, %{file: file}) do
+    case socket.assigns do
+      %{file: old} when old != file -> assign(socket, coloured: nil, rendered: nil)
+      _same_or_first -> socket
+    end
+  end
+
+  defp forget_old_file(socket, _without_file), do: socket
 
   @impl true
   def render(assigns) do

@@ -1,0 +1,189 @@
+defmodule AkshuallyWeb.SessionLive.Reloading do
+  @moduledoc """
+  What keeps a Session's page in step with a Changeset that changes under it, for
+  `AkshuallyWeb.SessionLive.Show`.
+
+  While it is the human's Turn the page checks the disk every few seconds. A change is only
+  offered, as a banner with a Reload button: what the human is reading is never replaced
+  unasked. The Changeset is replaced when the human reloads, or when the agent asks for review
+  again (its `review` call), with the Threads moved to where their code now is or marked
+  Outdated (`Akshually.Reviewing.reanchor/2`, which says so to the page).
+
+  The page shows the full Changeset or, once a Round was handed over, only what changed since
+  it. Threads are anchored in the full Changeset: in the changes since the last Round, a new
+  line is the same line, but an old line is the Round's code, so only Threads on new lines are
+  placed in that view.
+  """
+
+  use Phoenix.Component
+
+  import Phoenix.LiveView
+
+  alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.Searching
+
+  @doc "The page starts out showing the full Changeset, with nothing on offer, and starts checking."
+  @spec init(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def init(socket) do
+    if connected?(socket), do: schedule()
+    assign(socket, offered: false, view: :full, since_available: false)
+  end
+
+  @doc """
+  Called whenever the Session was read again: an offer made for the human's Turn is withdrawn
+  once the Turn is the agent's (its next `review` refreshes the Changeset anyway), and the
+  changes since the last Round are on offer once there is a Round to compare with.
+  """
+  @spec settle(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def settle(socket) do
+    session = socket.assigns.session
+
+    socket
+    |> assign(since_available: Reviewing.last_round_tree(session) != nil)
+    |> assign(:offered, socket.assigns.offered and checking?(session))
+  end
+
+  @doc "Reads the Changeset in the view chosen, off the page's process."
+  @spec load_changeset(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def load_changeset(socket) do
+    %{session: session, view: view} = socket.assigns
+
+    assign_async(socket, :changeset, fn ->
+      case Reviewing.changeset(session, view) do
+        {:ok, changeset} -> {:ok, %{changeset: changeset}}
+        {:error, message} -> {:error, message}
+      end
+    end)
+  end
+
+  @doc "The timer ran: look at the disk, and again later."
+  @spec tick(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def tick(socket) do
+    schedule()
+    check(socket)
+  end
+
+  @doc "Looks at the disk off the page's process, when there is a change to offer."
+  @spec check(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def check(socket) do
+    %{session: session, changeset: changeset} = socket.assigns
+
+    if checking?(session) and changeset.ok? do
+      start_async(socket, :check_disk, fn -> Reviewing.changeset(session) end)
+    else
+      socket
+    end
+  end
+
+  @doc "What the disk check found: offers a reload when the work is not what is shown."
+  @spec checked(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def checked(socket, {:ok, {:ok, fresh}}) do
+    %{session: session, changeset: changeset} = socket.assigns
+
+    offered =
+      checking?(session) and changeset.ok? and fresh.tree != changeset.result.tree
+
+    assign(socket, :offered, offered)
+  end
+
+  # A repository that went away or broke has nothing to offer.
+  def checked(socket, _failed), do: socket
+
+  @doc "The human asked for the reload: Threads follow their code, and the page is told once done."
+  @spec reload(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def reload(socket) do
+    session = socket.assigns.session
+    start_async(socket, :reload, fn -> Reviewing.reanchor(session, :human) end)
+  end
+
+  @doc "Reloading failed."
+  @spec reloaded(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def reloaded(socket, {:ok, :ok}), do: socket
+
+  def reloaded(socket, _failed),
+    do: put_flash(socket, :error, "can't reload the changes: the work can't be read")
+
+  @doc """
+  The Changeset changed under the page (`by` says who made it: the `:human` by a reload or the
+  `:agent` by a `review` call): shows the new one. The agent's call also shows what changed
+  since the last Round, as the Rust app does, when there was a Round.
+  """
+  @spec changed(Phoenix.LiveView.Socket.t(), :human | :agent) :: Phoenix.LiveView.Socket.t()
+  def changed(socket, by) do
+    session = Reviewing.get_session!(socket.assigns.session.id)
+
+    view =
+      cond do
+        by == :agent and Reviewing.last_round_tree(session) != nil -> :since_last_round
+        by == :agent -> :full
+        true -> socket.assigns.view
+      end
+
+    socket
+    |> assign(session: session, view: view, offered: false)
+    |> redraw()
+  end
+
+  @doc "The human chose which changes to see."
+  @spec show(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def show(socket, "since_last_round") when socket.assigns.since_available,
+    do: socket |> assign(:view, :since_last_round) |> redraw()
+
+  def show(socket, "full"), do: socket |> assign(:view, :full) |> redraw()
+  def show(socket, _other), do: socket
+
+  # Nothing drawn so far belongs to the Changeset about to arrive.
+  defp redraw(socket) do
+    for {path, _rendered} <- socket.assigns.rendered,
+        do: send_update(FileDiff, id: "file-" <> path, rendered: nil)
+
+    socket
+    |> assign(requested: MapSet.new(), rendered: %{}, composer: nil)
+    |> Searching.refresh()
+    |> load_changeset()
+  end
+
+  @doc "The tree of the Changeset on screen, which a Round handed over now is compared against."
+  @spec shown_tree(Phoenix.LiveView.Socket.t()) :: String.t() | nil
+  def shown_tree(%{assigns: %{changeset: %{ok?: true, result: changeset}}}), do: changeset.tree
+  def shown_tree(_socket), do: nil
+
+  @doc "The Threads the view shows in the diff: in the changes since the last Round, new lines only."
+  @spec placed([map()], :full | :since_last_round) :: [map()]
+  def placed(threads, :full), do: threads
+  def placed(threads, :since_last_round), do: Enum.filter(threads, &(&1.side != :old))
+
+  # Only a Session waiting on the human is looked at: during the agent's Turn nothing is
+  # offered, because its next `review` brings the new Changeset.
+  defp checking?(session), do: session.ending == nil and session.turn == :human
+
+  defp schedule do
+    Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))
+  end
+
+  attr :offered, :boolean, required: true
+  attr :view, :atom, required: true
+  attr :since_available, :boolean, required: true
+
+  @doc "The banner offering a reload, and the choice of which changes to see."
+  def bar(assigns) do
+    ~H"""
+    <div :if={@offered} data-reload-offer role="alert" class="alert alert-info flex justify-between">
+      <span>The work changed on disk.</span>
+      <button class="btn btn-sm" phx-click="reload">Reload</button>
+    </div>
+    <div :if={@since_available} class="join" role="group" aria-label="Changes shown">
+      <button
+        :for={{view, label} <- [since_last_round: "Since last Round", full: "Everything"]}
+        class={["btn btn-sm join-item", @view == view && "btn-active"]}
+        aria-pressed={to_string(@view == view)}
+        phx-click="show_changes"
+        phx-value-view={view}
+      >
+        {label}
+      </button>
+    </div>
+    """
+  end
+end

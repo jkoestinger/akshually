@@ -26,7 +26,7 @@ defmodule Akshually.Reviewing.Round do
 
     create :open do
       description "Opens the Round that carries the Drafts. Only `Session.hand_over_round` calls it."
-      accept [:session_id, :number]
+      accept [:session_id, :number, :tree]
     end
 
     update :acknowledge do
@@ -45,6 +45,10 @@ defmodule Akshually.Reviewing.Round do
 
     attribute :number, :integer, allow_nil?: false, public?: true
     attribute :acknowledged_at, :utc_datetime_usec, public?: true
+
+    # The tree of the Changeset the human had in front of them when they handed it over, to
+    # show what changed since. `nil` for a Round handed over before that was kept.
+    attribute :tree, :string, public?: true
 
     create_timestamp :inserted_at
   end
