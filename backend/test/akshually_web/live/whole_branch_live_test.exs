@@ -1,0 +1,45 @@
+defmodule AkshuallyWeb.WholeBranchLiveTest do
+  # After the agent's `start` the Window shows what changed since it, and lets the human see
+  # the whole branch instead, as the Rust app's full view did.
+  use AkshuallyWeb.ConnCase
+
+  alias Akshually.Reviewing
+  alias Akshually.TestRepo
+
+  setup %{conn: conn} do
+    repo = TestRepo.init!()
+    TestRepo.write!(repo, "human.rs", "fn human() {}\n")
+    :ok = Reviewing.start(repo)
+    TestRepo.write!(repo, "agent.rs", "fn agent() {}\n")
+    {:ok, session} = Reviewing.request_review(repo)
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    show(view)
+    {:ok, view: view}
+  end
+
+  defp show(view) do
+    render_async(view)
+    render_async(view)
+    for path <- ["agent.rs", "human.rs"], do: render_hook(view, "near", %{"path" => path})
+    render_async(view)
+  end
+
+  test "starts on what changed since start, and offers the whole branch", %{view: view} do
+    assert has_element?(view, ~s([data-file="agent.rs"]))
+    refute has_element?(view, ~s([data-file="human.rs"]))
+    assert has_element?(view, "button", "Whole branch")
+  end
+
+  test "the whole branch shows the work from before start as well, and back", %{view: view} do
+    view |> element("button", "Whole branch") |> render_click()
+    show(view)
+
+    assert has_element?(view, ~s([data-file="human.rs"]))
+    assert has_element?(view, ~s([data-file="agent.rs"]))
+
+    view |> element("button", "Since Session base") |> render_click()
+    show(view)
+
+    refute has_element?(view, ~s([data-file="human.rs"]))
+  end
+end

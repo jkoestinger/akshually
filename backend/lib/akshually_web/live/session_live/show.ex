@@ -106,8 +106,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event(
         "select_line",
         %{"side" => "old"},
-        %{assigns: %{view: :since_last_round}} = socket
-      ),
+        %{assigns: %{view: view}} = socket
+      )
+      when view in [:since_last_round, :whole_branch],
       do: {:noreply, socket}
 
   def handle_event("select_line", params, socket) do
@@ -548,6 +549,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         offered={@offered}
         view={@view}
         since_available={@since_available}
+        base_available={@base_available}
         source={@session.source}
         pull_request_state={@pull_request_state}
       />

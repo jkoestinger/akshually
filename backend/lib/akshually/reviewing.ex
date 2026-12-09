@@ -173,8 +173,12 @@ defmodule Akshually.Reviewing do
   work as it changes. It is made of what the agent's latest `review` call asked for, and
   of untracked files as the human's `untracked` setting says when the call didn't. Blocks
   on `git`.
+
+  `view` says which changes: `:full` (the default) is all of what the review is about, which
+  after the agent's `start` is what changed since it; `:whole_branch` is the whole branch
+  whatever `start` was; `:since_last_round` is what changed since the last Round handed over.
   """
-  @spec changeset(Session.t(), :full | :since_last_round) ::
+  @spec changeset(Session.t(), :full | :since_last_round | :whole_branch) ::
           {:ok, Changeset.t()} | {:error, String.t()}
   def changeset(session, view \\ :full)
 
@@ -386,6 +390,19 @@ defmodule Akshually.Reviewing do
   end
 
   defp since(:full, _session, base), do: base && base.tree
+
+  # The whole branch, whatever the agent's `start` snapshotted.
+  defp since(:whole_branch, _session, _base), do: nil
+
+  @doc """
+  Whether the agent's `start` left a Session base for the branch of `session`, so there is a
+  whole branch to see besides what changed since `start`.
+  """
+  @spec session_base?(Session.t()) :: boolean()
+  def session_base?(%Session{source: :local, repo: repo, branch: branch}),
+    do: match?({:ok, %{}}, get_session_base(repo, branch))
+
+  def session_base?(%Session{}), do: false
 
   @doc """
   The tree of the Changeset the human had in front of them when they handed over the latest

@@ -415,6 +415,19 @@ defmodule Akshually.ReviewingTest do
       refute {:added, "1 (human)"} in Enum.map(shared.lines, &{&1.kind, &1.text})
     end
 
+    test "leaves the whole branch to be seen as well, as the Rust app's full view", %{repo: repo} do
+      :ok = Reviewing.start(repo)
+      TestRepo.write!(repo, "agent.txt", "agent\n")
+      {:ok, session} = Reviewing.request_review(repo)
+
+      assert {:ok, whole} = Reviewing.changeset(session, :whole_branch)
+
+      assert whole.files |> Enum.map(& &1.path) |> Enum.sort() ==
+               ["agent.txt", "notes.txt", "shared.txt"]
+
+      assert Reviewing.session_base?(session)
+    end
+
     test "is not needed: without it the Changeset is the whole of the work", %{repo: repo} do
       {:ok, session} = Reviewing.request_review(repo)
 
