@@ -86,7 +86,7 @@ defmodule Akshually.Reviewing.Publishing do
   end
 
   defp add({thread, drafts}, {comments, replies, notes}) do
-    text = drafts |> Enum.map(&String.trim(&1.body)) |> Enum.join("\n\n")
+    text = Enum.map_join(drafts, "\n\n", &String.trim(&1.body))
 
     case thread do
       %Thread{forge_id: id} when is_binary(id) ->

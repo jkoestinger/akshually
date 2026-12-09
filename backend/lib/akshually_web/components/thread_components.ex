@@ -63,9 +63,10 @@ defmodule AkshuallyWeb.ThreadComponents do
           <p :if={comment.suggestion} class="mt-1 text-xs opacity-70">Suggested change:</p>
           <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
           <div class="mt-1 flex items-center gap-2 text-xs">
-            <span :if={comment.round_id == nil} class="badge badge-sm badge-outline">Draft</span>
+            <span :if={Reviewing.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
+            <span :if={comment.published_at} class="badge badge-sm badge-success">Published</span>
             <button
-              :if={comment.round_id == nil and comment.author == :human}
+              :if={Reviewing.draft?(comment) and comment.author == :human}
               class="link"
               phx-click="edit_comment"
               phx-value-id={comment.id}
@@ -73,7 +74,7 @@ defmodule AkshuallyWeb.ThreadComponents do
               Edit
             </button>
             <button
-              :if={comment.round_id == nil and comment.author == :human}
+              :if={Reviewing.draft?(comment) and comment.author == :human}
               class="link"
               phx-click="discard_comment"
               phx-value-id={comment.id}

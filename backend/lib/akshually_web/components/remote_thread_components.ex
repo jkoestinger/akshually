@@ -8,9 +8,11 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
   use Phoenix.Component
 
   alias Akshually.Markdown
+  alias Akshually.Reviewing
   alias AkshuallyWeb.ThreadComponents
 
   attr :thread, :map, required: true, doc: "an `Akshually.Forge.RemoteThread`"
+  attr :editing, :string, default: nil, doc: "the id of the Comment being edited, if any"
 
   @doc "A Thread of the Forge, with its Comments."
   def remote_thread(assigns) do
@@ -36,6 +38,75 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
       <div :for={comment <- @thread.comments} class="mt-1">
         <p class="text-xs font-semibold">{comment.author}</p>
         <div class="markdown">{Phoenix.HTML.raw(Markdown.to_html(comment.body))}</div>
+      </div>
+      <%!-- The human's replies in it: Drafts until a Publish sends them. --%>
+      <div
+        :for={draft <- @thread.drafts}
+        id={"comment-#{draft.id}"}
+        data-reply-draft
+        class="mt-2 border-l-2 border-primary pl-2"
+      >
+        <form
+          :if={@editing == draft.id}
+          phx-submit="save_comment"
+          class="flex flex-col gap-2"
+          id={"edit-#{draft.id}"}
+        >
+          <input type="hidden" name="_id" value={draft.id} />
+          <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{draft.body}</textarea>
+          <div class="flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
+          </div>
+        </form>
+        <div :if={@editing != draft.id}>
+          <p class="text-xs font-semibold">You</p>
+          <p class="whitespace-pre-wrap">{draft.body}</p>
+          <div class="mt-1 flex items-center gap-2 text-xs">
+            <span :if={Reviewing.draft?(draft)} class="badge badge-sm badge-outline">Draft</span>
+            <span :if={draft.published_at} class="badge badge-sm badge-success">Published</span>
+            <button
+              :if={Reviewing.draft?(draft)}
+              class="link"
+              phx-click="edit_comment"
+              phx-value-id={draft.id}
+            >
+              Edit
+            </button>
+            <button
+              :if={Reviewing.draft?(draft)}
+              class="link"
+              phx-click="discard_comment"
+              phx-value-id={draft.id}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      </div>
+      <form
+        :if={@thread.replying?}
+        id={"reply-#{@thread.id}"}
+        phx-submit="save_reply"
+        class="mt-2 flex flex-col gap-2"
+      >
+        <input type="hidden" name="_id" value={@thread.id} />
+        <textarea
+          name="body"
+          class="textarea textarea-bordered w-full"
+          rows="3"
+          placeholder="Reply (markdown)"
+          phx-mounted={Phoenix.LiveView.JS.focus()}
+        ></textarea>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm">Reply</button>
+          <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_reply">Cancel</button>
+        </div>
+      </form>
+      <div :if={@thread.repliable? and not @thread.replying?} class="mt-1">
+        <button class="btn btn-ghost btn-xs" phx-click="reply_in_forge" phx-value-id={@thread.id}>
+          Reply
+        </button>
       </div>
     </article>
     """

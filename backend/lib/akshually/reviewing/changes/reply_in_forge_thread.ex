@@ -30,23 +30,27 @@ defmodule Akshually.Reviewing.Changes.ReplyInForgeThread do
         Ash.Changeset.add_error(changeset, "only a Pull Request has Threads on a Forge")
 
       true ->
-        with :ok <- CommentRules.check(%{kind: :file}, body, nil) do
-          session = Ash.update!(session, %{}, action: :count_thread)
-
-          changeset
-          |> Ash.Changeset.force_change_attribute(:session_id, session_id)
-          |> Ash.Changeset.force_change_attribute(:number, session.threads_opened)
-          |> Ash.Changeset.force_change_attribute(:forge_id, remote.id)
-          |> Ash.Changeset.force_change_attribute(:kind, remote.kind)
-          |> Ash.Changeset.force_change_attribute(:path, remote.path)
-          |> Ash.Changeset.force_change_attribute(:side, remote.side)
-          |> Ash.Changeset.force_change_attribute(:start_line, remote.start_line)
-          |> Ash.Changeset.force_change_attribute(:end_line, remote.end_line)
-          |> Ash.Changeset.force_change_attribute(:excerpt, remote.diff_hunk)
-        else
+        case CommentRules.check(%{kind: :file}, body, nil) do
+          :ok -> place(changeset, session, remote)
           {:error, message} -> Ash.Changeset.add_error(changeset, message)
         end
     end
+  end
+
+  # Anchored where the Forge's Thread is, with the code it was written against, and numbered.
+  defp place(changeset, session, remote) do
+    session = Ash.update!(session, %{}, action: :count_thread)
+
+    changeset
+    |> Ash.Changeset.force_change_attribute(:session_id, session.id)
+    |> Ash.Changeset.force_change_attribute(:number, session.threads_opened)
+    |> Ash.Changeset.force_change_attribute(:forge_id, remote.id)
+    |> Ash.Changeset.force_change_attribute(:kind, remote.kind)
+    |> Ash.Changeset.force_change_attribute(:path, remote.path)
+    |> Ash.Changeset.force_change_attribute(:side, remote.side)
+    |> Ash.Changeset.force_change_attribute(:start_line, remote.start_line)
+    |> Ash.Changeset.force_change_attribute(:end_line, remote.end_line)
+    |> Ash.Changeset.force_change_attribute(:excerpt, remote.diff_hunk)
   end
 
   defp write_comment(changeset, thread) do

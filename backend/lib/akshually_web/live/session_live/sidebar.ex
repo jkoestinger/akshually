@@ -145,6 +145,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
     case {Reviewing.outcome(session), session.turn} do
       {:approved, _} -> "Approved"
       {:abandoned, _} -> "Abandoned"
+      {:published, _} -> "Published"
       {nil, :human} -> "Your Turn"
       {nil, :agent} -> "Agent's Turn"
     end

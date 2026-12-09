@@ -20,6 +20,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias Akshually.Preferences
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.Reloading
   alias AkshuallyWeb.SessionLive.SearchBar
   alias AkshuallyWeb.SessionLive.Searching
@@ -39,7 +40,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(:requested, MapSet.new())
          |> assign(:search, nil)
          |> assign(:rendered, %{})
-         |> assign(composer: nil, editing: nil)
+         |> assign(composer: nil, editing: nil, replying: nil, publishing: false)
          |> Reloading.init()
          |> load(session)
          |> Reloading.load_changeset()
@@ -50,9 +51,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # The replies in Threads already on the Forge are shown inside those, not as Threads.
   defp load(socket, session) do
+    {replies, threads} = Enum.split_with(Reviewing.threads(session), & &1.forge_id)
+
     socket
-    |> assign(session: session, threads: Reviewing.threads(session))
+    |> assign(session: session, threads: threads, replies: replies)
     |> Reloading.settle()
   end
 
@@ -162,6 +166,32 @@ defmodule AkshuallyWeb.SessionLive.Show do
       {:error, error} -> {:noreply, put_flash(socket, :error, message(error))}
     end
   end
+
+  # A reply Draft in a Thread already on the Forge.
+  def handle_event("reply_in_forge", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, replying: id, composer: nil, editing: nil)}
+
+  def handle_event("cancel_reply", _params, socket),
+    do: {:noreply, assign(socket, :replying, nil)}
+
+  def handle_event("save_reply", %{"_id" => id, "body" => body}, socket) do
+    %{session: session, remote_threads: remote_threads} = socket.assigns
+    remote = remote_threads.ok? && Enum.find(remote_threads.result, &(&1.id == id))
+
+    with %Akshually.Forge.RemoteThread{} <- remote,
+         {:ok, _thread} <- Reviewing.reply_in_forge_thread(session, remote, body) do
+      {:noreply, socket |> assign(:replying, nil) |> load(session)}
+    else
+      {:error, error} ->
+        {:noreply, put_flash(socket, :error, message(error))}
+
+      _gone ->
+        {:noreply, put_flash(socket, :error, "that Thread is no longer on the Pull Request")}
+    end
+  end
+
+  def handle_event("open_publish", _params, socket),
+    do: {:noreply, assign(socket, :publishing, true)}
 
   def handle_event("hand_over_round", _params, socket) do
     case Reviewing.hand_over_round(socket.assigns.session, Reloading.shown_tree(socket)) do
@@ -289,12 +319,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
       {:noreply,
        socket |> load(Reviewing.get_session!(socket.assigns.session.id)) |> Reloading.changed(by)}
 
+  def handle_info({PublishDialog, :closed}, socket),
+    do: {:noreply, assign(socket, :publishing, false)}
+
   def handle_info(:tick_disk, socket), do: {:noreply, Reloading.tick(socket)}
   def handle_info(:check_disk, socket), do: {:noreply, Reloading.check(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
   end
+
+  defp verdict_label(verdict), do: PublishDialog.verdict_label(verdict)
 
   defp message(%{errors: errors}),
     do: Enum.map_join(errors, "; ", &(Map.get(&1, :message) || Exception.message(&1)))
@@ -314,19 +349,32 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   # The Threads the Forge already has on a Pull Request, once read: none while they are being
   # read, or when they can't be (the page says so).
-  defp remote(%{ok?: true, result: threads}), do: threads
-  defp remote(_loading_or_failed), do: []
+  # Each carries the human's reply Drafts in it, and whether a reply is being written.
+  defp remote(%{ok?: true, result: threads}, replies, replying, session) do
+    for thread <- threads do
+      drafts =
+        for reply <- replies, reply.forge_id == thread.id, comment <- reply.comments, do: comment
 
-  # Comments are written where the Session has a repository to read the code from and is
-  # open: a Pull Request is read-only until its Drafts come.
-  defp reviewable?(session), do: session.source == :local and Reviewing.outcome(session) == nil
+      %{
+        thread
+        | drafts: drafts,
+          replying?: thread.id == replying,
+          repliable?: reviewable?(session)
+      }
+    end
+  end
+
+  defp remote(_loading_or_failed, _replies, _replying, _session), do: []
+
+  # Comments are written while the Session is open.
+  defp reviewable?(session), do: Reviewing.outcome(session) == nil
 
   # The composer, for the file it is on.
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
   defp composer_in(_composer, _path), do: nil
 
   defp drafts(threads) do
-    for thread <- threads, comment <- thread.comments, comment.round_id == nil, do: comment
+    for thread <- threads, comment <- thread.comments, Reviewing.draft?(comment), do: comment
   end
 
   @impl true
@@ -363,7 +411,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
               else: "Drafts"}
           </button>
           <button class="btn" phx-click="close">Close</button>
-          <%!-- A Pull Request's Verdict is given by Publishing, which comes with its Drafts. --%>
+          <%!-- A Pull Request's Verdict is given by Publishing its Drafts. --%>
+          <button
+            :if={@session.source == :pull_request}
+            class="btn btn-primary"
+            phx-click="open_publish"
+          >
+            Publish…
+          </button>
           <button :if={@session.source == :local} class="btn btn-primary" phx-click="approve">
             Approve
           </button>
@@ -374,7 +429,21 @@ defmodule AkshuallyWeb.SessionLive.Show do
         <span :if={Reviewing.outcome(@session) == :abandoned} class="badge badge-warning badge-lg">
           Abandoned
         </span>
+        <span
+          :if={Reviewing.outcome(@session) == :published}
+          data-published
+          class="badge badge-success badge-lg"
+        >
+          Published · {verdict_label(Reviewing.publication(@session).verdict)}
+        </span>
       </div>
+
+      <.live_component
+        :if={@publishing and Reviewing.outcome(@session) == nil}
+        module={PublishDialog}
+        id="publish"
+        session={@session}
+      />
 
       <Reloading.bar offered={@offered} view={@view} since_available={@since_available} />
       <SearchBar.bar search={@search} />
@@ -382,7 +451,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
       <section id="general" class="flex flex-col gap-1">
         <h2 class="text-sm font-semibold opacity-70">General</h2>
         <.thread
-          :for={thread <- general_threads(remote(@remote_threads) ++ @threads)}
+          :for={
+            thread <-
+              general_threads(remote(@remote_threads, @replies, @replying, @session) ++ @threads)
+          }
           thread={thread}
           editing={@editing}
         />
@@ -405,13 +477,18 @@ defmodule AkshuallyWeb.SessionLive.Show do
       </section>
 
       <section
-        :if={outdated_threads(remote(@remote_threads) ++ @threads) != []}
+        :if={
+          outdated_threads(remote(@remote_threads, @replies, @replying, @session) ++ @threads) != []
+        }
         id="outdated"
         class="flex flex-col gap-1"
       >
         <h2 class="text-sm font-semibold opacity-70">Outdated</h2>
         <.thread
-          :for={thread <- outdated_threads(remote(@remote_threads) ++ @threads)}
+          :for={
+            thread <-
+              outdated_threads(remote(@remote_threads, @replies, @replying, @session) ++ @threads)
+          }
           thread={thread}
           editing={@editing}
         />
@@ -443,7 +520,11 @@ defmodule AkshuallyWeb.SessionLive.Show do
             file={file}
             layout={@diff_layout}
             threads={
-              threads_of(remote(@remote_threads) ++ Reloading.placed(@threads, @view), file.path)
+              threads_of(
+                remote(@remote_threads, @replies, @replying, @session) ++
+                  Reloading.placed(@threads, @view),
+                file.path
+              )
             }
             composer={composer_in(@composer, file.path)}
             editing={@editing}

@@ -329,25 +329,28 @@ defmodule Akshually.Forge.GitHub do
     with {:ok, ctx} <- context(host),
          {:ok, pr_id} <- pull_request_id(ctx, pr),
          {:ok, review_id} <- start_review(ctx, pr_id, pr) do
-      with :ok <- fill(ctx, review_id, review),
-           {:ok, url} <- submit(ctx, review_id, review) do
-        {:ok, url}
-      else
-        {:error, reason} = error ->
-          # The submit may have gone through with its answer lost: deleting would take back a
-          # review that went out. Ask; only a review still pending failed.
-          case may_have_gone_through?(reason) && submitted_url(ctx, review_id) do
-            {:ok, url} when is_binary(url) ->
-              {:ok, url}
-
-            _failed ->
-              # Best effort: the error that stopped Publish is the one to report.
-              _ =
-                graphql(ctx, @delete_review, %{"input" => %{"pullRequestReviewId" => review_id}})
-
-              error
-          end
+      case fill_and_submit(ctx, review_id, review) do
+        {:ok, url} -> {:ok, url}
+        {:error, reason} -> undo(ctx, review_id, reason)
       end
+    end
+  end
+
+  defp fill_and_submit(ctx, review_id, review) do
+    with :ok <- fill(ctx, review_id, review), do: submit(ctx, review_id, review)
+  end
+
+  # The submit may have gone through with its answer lost: deleting would take back a review
+  # that went out. Ask; only a review still pending failed, and is deleted (best effort: the
+  # error that stopped Publish is the one to report).
+  defp undo(ctx, review_id, reason) do
+    case may_have_gone_through?(reason) && submitted_url(ctx, review_id) do
+      {:ok, url} ->
+        {:ok, url}
+
+      _failed ->
+        _ = graphql(ctx, @delete_review, %{"input" => %{"pullRequestReviewId" => review_id}})
+        {:error, reason}
     end
   end
 

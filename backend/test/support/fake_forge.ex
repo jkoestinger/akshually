@@ -15,6 +15,7 @@ defmodule Akshually.Forge.Fake do
   alias Akshually.Changeset
   alias Akshually.Forge.GitHub
   alias Akshually.Forge.PullRequest
+  alias Akshually.Forge.Review
 
   @doc false
   def start_link(_opts), do: Agent.start_link(fn -> initial() end, name: __MODULE__)
@@ -47,7 +48,7 @@ defmodule Akshually.Forge.Fake do
   def hold_publish(test), do: Agent.update(__MODULE__, &%{&1 | hold: test})
 
   @doc "The reviews published, oldest first, as `{pull_request, review}` pairs."
-  @spec published() :: [{PullRequest.t(), Akshually.Forge.Review.t()}]
+  @spec published() :: [{PullRequest.t(), Review.t()}]
   def published, do: Agent.get(__MODULE__, &Enum.reverse(&1.published))
 
   @doc "Forgets every Pull Request, failure and call."
@@ -105,7 +106,7 @@ defmodule Akshually.Forge.Fake do
 
   @impl Akshually.Forge
   def verdicts(_host, _pr, own?),
-    do: if(own?, do: [:feedback], else: Akshually.Forge.Review.verdicts())
+    do: if(own?, do: [:feedback], else: Review.verdicts())
 
   @impl Akshually.Forge
   def publish(_host, pr, review) do
