@@ -21,9 +21,13 @@ path = "src/main.rs"
 [dependencies]
 akshually-core.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
+notify-rust.workspace = true
+serde_json.workspace = true
 tauri.workspace = true
 
 [dev-dependencies]
+akshually-testkit.workspace = true
 tempfile.workspace = true
 
 [build-dependencies]
