@@ -101,7 +101,7 @@ For the Rust code (the old crates until the cutover, then the shell):
 
 For the scripts:
 
-- `shellcheck install.sh packaging/install_test.sh packaging/package.sh backend/test/release_smoke.sh`.
+- `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh`.
 - `packaging/install_test.sh` on Linux and macOS, plus its `installs_a_real_build` against the built binary.
 
 Run the ones that cover what you changed before you push.

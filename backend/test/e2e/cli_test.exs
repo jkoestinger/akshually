@@ -6,6 +6,7 @@ defmodule Akshually.E2E.CliTest do
   import Akshually.SocketClient
 
   alias Akshually.E2E
+  alias Akshually.Forge.Fake
   alias Akshually.Poll
   alias Akshually.Reviewing
   alias Akshually.TestRepo
@@ -295,7 +296,7 @@ defmodule Akshually.E2E.CliTest do
       dir: dir,
       repo: repo
     } do
-      Akshually.Forge.Fake.reset()
+      Fake.reset()
       url = "https://github.com/acme/web/pull/7"
 
       {out, status} = E2E.cli(repo, ["review", "--pr", url], env(dir))
@@ -308,8 +309,8 @@ defmodule Akshually.E2E.CliTest do
       dir: dir,
       repo: repo
     } do
-      Akshually.Forge.Fake.reset()
-      Akshually.Forge.Fake.put(repo: "acme/web", number: 7, title: "Add retries")
+      Fake.reset()
+      Fake.put(repo: "acme/web", number: 7, title: "Add retries")
       url = "https://github.com/acme/web/pull/7"
 
       cli = Task.async(fn -> E2E.cli(repo, ["review", "--pr", url], env(dir)) end)

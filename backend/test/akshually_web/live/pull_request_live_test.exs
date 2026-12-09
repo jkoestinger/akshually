@@ -72,12 +72,12 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
     {:ok, session: session}
   end
 
-  describe "the Window's list of Sessions" do
+  describe "the Window's sidebar" do
     test "names the Pull Request and its title", %{conn: conn, session: session} do
-      {:ok, view, _html} = live(conn, ~p"/")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
-      assert has_element?(view, ~s(a[href="/sessions/#{session.id}"]), "acme/web #482")
-      assert has_element?(view, ~s(a[href="/sessions/#{session.id}"]), "Add retries")
+      assert has_element?(view, ~s([data-session="#{session.id}"]), "acme/web #482")
+      assert has_element?(view, ~s([data-session="#{session.id}"]), "Add retries")
     end
   end
 

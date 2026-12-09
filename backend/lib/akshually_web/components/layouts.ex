@@ -11,6 +11,21 @@ defmodule AkshuallyWeb.Layouts do
   embed_templates "layouts/*"
 
   @doc """
+  The layout of the Window's pages: the sidebar of Sessions beside the page.
+  """
+  def window(assigns) do
+    ~H"""
+    <AkshuallyWeb.SessionLive.Sidebar.window
+      sessions={@sidebar_sessions}
+      collapsed={@sidebar_collapsed}
+      shown={@shown_session}
+    >
+      {@inner_content}
+    </AkshuallyWeb.SessionLive.Sidebar.window>
+    """
+  end
+
+  @doc """
   Renders the page layout: the page's content and the flash messages.
 
   ## Examples

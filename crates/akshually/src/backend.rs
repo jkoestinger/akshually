@@ -10,10 +10,11 @@ use anyhow::{Context, Result, bail};
 
 use akshually_core::{Paths, ipc};
 
+use crate::embedded;
 use crate::window;
 
-/// The directory of the backend's release (`MIX_ENV=prod mix release`, in `backend/`), until the
-/// release is embedded in the binary (#125).
+/// The directory of a backend's release (`MIX_ENV=prod mix release`, in `backend/`), which a
+/// developer names to run it instead of the one in the bundle or in the binary.
 const BACKEND_ENV: &str = "AKSHUALLY_BACKEND";
 /// The port the Window's pages are served on, for a URL that stays the same between runs; a free
 /// one is picked otherwise.
@@ -31,9 +32,9 @@ pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if !headless {
-        return window::open();
+        return window::open(paths);
     }
-    let release = find_release()?;
+    let release = find_release(paths)?;
     let port = port()?;
     println!("akshually: serving the Window at http://127.0.0.1:{port}");
     // `exec` replaces this process, so a signal sent to the app reaches the backend itself.
@@ -46,15 +47,22 @@ pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
     Err(error).with_context(|| format!("can't start the akshually backend in {}", release.display()))
 }
 
-/// The backend's release directory, named by the environment.
-fn find_release() -> Result<PathBuf> {
-    let Some(dir) = std::env::var_os(BACKEND_ENV).map(PathBuf::from) else {
-        bail!("can't find the akshually backend: set {BACKEND_ENV} to the directory of its release (`mix release`)");
-    };
-    if !is_release(&dir) {
-        bail!("{} is not a release of the akshually backend: it has no bin/akshually", dir.display());
+/// The backend's release directory: the one the environment names, else the one in the bundle
+/// this binary is in, else the one embedded in this binary, which is unpacked first if need be.
+fn find_release(paths: &Paths) -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os(BACKEND_ENV).map(PathBuf::from) {
+        if !is_release(&dir) {
+            bail!("{} is not a release of the akshually backend: it has no bin/akshually", dir.display());
+        }
+        return Ok(dir);
     }
-    Ok(dir)
+    if let Some(dir) = embedded::bundled_release() {
+        return Ok(dir);
+    }
+    if let Some(unpacked) = embedded::unpacked(paths)? {
+        return Ok(unpacked.release());
+    }
+    bail!("can't find the akshually backend: set {BACKEND_ENV} to the directory of its release (`mix release`)");
 }
 
 fn is_release(dir: &Path) -> bool {

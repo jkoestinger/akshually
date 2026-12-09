@@ -13,7 +13,11 @@ defmodule AkshuallyWeb.Router do
   scope "/", AkshuallyWeb do
     pipe_through :browser
 
-    live "/", SessionLive.Index
-    live "/sessions/:id", SessionLive.Show
+    live_session :window,
+      on_mount: AkshuallyWeb.SessionLive.Sidebar,
+      layout: {AkshuallyWeb.Layouts, :window} do
+      live "/", SessionLive.Index
+      live "/sessions/:id", SessionLive.Show
+    end
   end
 end
