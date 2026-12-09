@@ -325,7 +325,7 @@ defmodule Akshually.Reviewing do
   """
   @spec name(Session.t()) :: String.t()
   def name(%Session{source: :pull_request, repo: repo, number: number, url: url}) do
-    mark = if String.contains?(url || "", "/merge_requests/"), do: "!", else: "#"
+    mark = if String.contains?(url || "", "/-/merge_requests/"), do: "!", else: "#"
     "#{repo} #{mark}#{number}"
   end
 
@@ -348,7 +348,8 @@ defmodule Akshually.Reviewing do
 
   def remote_threads(%Session{}), do: {:ok, []}
 
-  @doc "The Forge's host and the Pull Request as the Session's Review pinned it."
+  # Public for `Reviewing.Publish`, which `Reviewing` delegates to; not part of the interface.
+  @doc false
   @spec forge_pull_request(Session.t()) ::
           {:ok, Forge.Host.t(), PullRequest.t()} | {:error, term()}
   def forge_pull_request(session) do
@@ -369,7 +370,8 @@ defmodule Akshually.Reviewing do
     end
   end
 
-  @doc "The message the human or the agent reads for a failed Forge call: a Forge reason or an Ash error."
+  # Public for `Reviewing.Publish`; not part of the interface.
+  @doc false
   @spec forge_message(term()) :: String.t()
   def forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
   def forge_message(error), do: message(error)
@@ -486,7 +488,8 @@ defmodule Akshually.Reviewing do
     end
   end
 
-  @doc "The one message an Ash error carries, without the wrapper's own text (noise)."
+  # Public for `Reviewing.Publish`; an Ash error wraps the one message, whose own text is noise.
+  @doc false
   @spec message(Exception.t()) :: String.t()
   def message(%{errors: [first | _]}), do: Exception.message(first)
   def message(error), do: Exception.message(error)

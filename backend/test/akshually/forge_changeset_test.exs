@@ -19,6 +19,12 @@ defmodule Akshually.ForgeChangesetTest do
     %Changeset{files: files, read: fn side, path -> Map.get(texts, {side, path}, "") end}
   end
 
+  test "a warning git printed before the first file of a diff is not a file" do
+    diff = "warning: something git wants said\ndiff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-x\n+y\n"
+
+    assert %Changeset{files: [%FileDiff{path: "a.txt"}]} = Changeset.parse(diff)
+  end
+
   test "a patch is parsed into the lines of a diff" do
     lines = Changeset.parse_patch(@patch)
 

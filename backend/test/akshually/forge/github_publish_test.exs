@@ -243,6 +243,17 @@ defmodule Akshually.Forge.GitHubPublishTest do
       refute "deletePullRequestReview" in operations(ctx.server)
     end
 
+    test "whose submit answer makes no sense but went through is Published, and not undone",
+         ctx do
+      serve(ctx.server, %{
+        "submitPullRequestReview" => fn _ -> {200, %{}} end,
+        "node" => fn _ -> %{"node" => %{"state" => "COMMENTED", "url" => @review_url}} end
+      })
+
+      assert GitHub.publish(ctx.host, ctx.pr, %Review{verdict: :approve}) == {:ok, @review_url}
+      refute "deletePullRequestReview" in operations(ctx.server)
+    end
+
     test "whose submit failed with the review still pending is deleted", ctx do
       serve(ctx.server, %{"submitPullRequestReview" => fn _ -> {502, "Bad Gateway"} end})
 

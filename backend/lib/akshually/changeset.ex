@@ -377,7 +377,9 @@ defmodule Akshually.Changeset do
   def parse(diff) do
     files =
       diff
-      |> String.split(~r/^diff --git /m, trim: true)
+      |> String.split(~r/^diff --git /m)
+      # What comes before the first file is not one: a warning git printed, or nothing.
+      |> tl()
       |> Enum.map(&parse_file(String.split(&1, "\n")))
 
     %__MODULE__{files: files}
