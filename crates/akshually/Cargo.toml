@@ -25,6 +25,9 @@ name = "co_review_cli"
 name = "parallel_sessions"
 
 [[test]]
+name = "payload"
+
+[[test]]
 name = "round_output"
 
 [[test]]
@@ -36,6 +39,12 @@ name = "stack_cli"
 [[test]]
 name = "window_shell"
 
+# The release's backend and the shell, packed by `packaging/payload.sh` (its path in
+# `AKSHUALLY_PAYLOAD`), are embedded in the binary and unpacked on first run (ADR 0005). Only the
+# Linux release is built so; macOS keeps them inside the bundle.
+[features]
+embedded = []
+
 [lints]
 workspace = true
 
@@ -44,6 +53,12 @@ akshually-core.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+# Hashes the embedded payload, so a rebuilt binary's backend gets a directory of its own.
+sha2.workspace = true
 
 [dev-dependencies]
 akshually-testkit.workspace = true

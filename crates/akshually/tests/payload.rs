@@ -1,0 +1,109 @@
+//! Unpacking the backend that is embedded in the binary: where it goes, that a rebuilt binary
+//! never runs an older copy, and that copies of other versions are cleaned up (ADR 0005).
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+
+use akshually::payload::unpack;
+
+/// A payload as `packaging/payload.sh` makes it: a `release/` directory and `akshually-shell`,
+/// both holding `marker`.
+fn payload(marker: &str) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("release/bin")).unwrap();
+    fs::write(dir.path().join("release/bin/akshually"), marker).unwrap();
+    fs::write(dir.path().join("akshually-shell"), marker).unwrap();
+    for file in ["release/bin/akshually", "akshually-shell"] {
+        fs::set_permissions(dir.path().join(file), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let archive = dir.path().join("payload.tar.gz");
+    let status = Command::new("tar")
+        .arg("-czf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(dir.path())
+        .args(["release", "akshually-shell"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    fs::read(archive).unwrap()
+}
+
+fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn unpacks_the_release_and_the_shell_under_the_key() {
+    let root = tempfile::tempdir().unwrap();
+
+    let unpacked = unpack(&payload("one"), "key1", root.path()).unwrap();
+
+    assert_eq!(unpacked.dir(), root.path().join("key1"));
+    assert_eq!(fs::read_to_string(unpacked.release().join("bin/akshually")).unwrap(), "one");
+    assert_eq!(fs::read_to_string(unpacked.shell()).unwrap(), "one");
+    let mode = fs::metadata(unpacked.shell()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0o111, "the shell isn't executable");
+}
+
+#[test]
+fn creates_the_root_private_to_the_user() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("backend");
+
+    unpack(&payload("one"), "key1", &root).unwrap();
+
+    assert_eq!(fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700);
+}
+
+#[test]
+fn a_second_unpack_under_the_same_key_leaves_the_copy_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let first = unpack(&payload("one"), "key1", root.path()).unwrap();
+    fs::write(first.dir().join("seen"), "").unwrap();
+
+    unpack(&payload("one"), "key1", root.path()).unwrap();
+
+    assert!(first.dir().join("seen").exists(), "unpacked again");
+}
+
+#[test]
+fn a_rebuilt_binary_runs_its_own_backend_and_removes_the_older_one() {
+    let root = tempfile::tempdir().unwrap();
+    unpack(&payload("old"), "old-key", root.path()).unwrap();
+
+    let unpacked = unpack(&payload("new"), "new-key", root.path()).unwrap();
+
+    assert_eq!(fs::read_to_string(unpacked.release().join("bin/akshually")).unwrap(), "new");
+    assert_eq!(entries(root.path()), ["new-key"]);
+}
+
+#[test]
+fn removes_a_crashed_unpack_but_not_one_in_progress() {
+    let root = tempfile::tempdir().unwrap();
+    let stale = root.path().join(".unpack-stale");
+    let fresh = root.path().join(".unpack-fresh");
+    fs::create_dir_all(&stale).unwrap();
+    fs::create_dir_all(&fresh).unwrap();
+    let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
+    fs::File::open(&stale).unwrap().set_modified(two_days_ago).unwrap();
+
+    unpack(&payload("one"), "key1", root.path()).unwrap();
+
+    assert_eq!(entries(root.path()), [".unpack-fresh", "key1"]);
+}
+
+#[test]
+fn says_what_failed_when_the_payload_is_not_an_archive() {
+    let root = tempfile::tempdir().unwrap();
+
+    let error = unpack(b"not an archive", "key1", root.path()).unwrap_err();
+
+    assert!(error.to_string().contains("can't unpack the akshually backend"), "{error}");
+    assert_eq!(entries(root.path()), Vec::<String>::new(), "left a half-unpacked copy");
+}
