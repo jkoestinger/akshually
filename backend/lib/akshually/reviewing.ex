@@ -110,20 +110,24 @@ defmodule Akshually.Reviewing do
          :ok <- Changeset.validate(repo, Keyword.take(opts, [:base, :range])),
          {:ok, _settings} <- settings() do
       with_branch_lock(repo, branch, fn ->
-        case current_session(repo, branch) do
-          {:ok, nil} ->
-            open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
-
-          {:ok, %Session{ending: nil} = session} ->
-            attach(session, options, opts[:claim])
-
-          {:ok, session} ->
-            {:ok, session}
-
-          {:error, error} ->
-            {:error, error}
-        end
+        find_or_open_local(repo, branch, options, opts[:claim])
       end)
+    end
+  end
+
+  defp find_or_open_local(repo, branch, options, claim) do
+    case current_session(repo, branch) do
+      {:ok, nil} ->
+        open_session(Map.merge(options, %{repo: repo, branch: branch, agent: :author}))
+
+      {:ok, %Session{ending: nil} = session} ->
+        attach(session, options, claim)
+
+      {:ok, session} ->
+        {:ok, session}
+
+      {:error, error} ->
+        {:error, error}
     end
   end
 
