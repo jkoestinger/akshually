@@ -9,7 +9,10 @@ if config_env() in [:dev, :prod] do
   # The shell passes the port it picked; 4000 is for running the backend by hand.
   port = String.to_integer(System.get_env("AKSHUALLY_PORT", "4000"))
 
-  config :akshually, AkshuallyWeb.Endpoint, http: [ip: {127, 0, 0, 1}, port: port]
+  # An open Window's connections would otherwise keep the endpoint from stopping for 15 seconds,
+  # past the shell's patience for the backend to end (and free its socket) after the Window closes.
+  config :akshually, AkshuallyWeb.Endpoint,
+    http: [ip: {127, 0, 0, 1}, port: port, thousand_island_options: [shutdown_timeout: 1_000]]
 
   # The shell's per-launch token: only the Window, which it opens with it, may reach the pages
   # (AkshuallyWeb.WindowToken). Headless runs have none and are open on loopback.
