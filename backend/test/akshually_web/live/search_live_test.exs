@@ -89,6 +89,14 @@ defmodule AkshuallyWeb.SearchLiveTest do
       assert has_element?(view, ~s([data-file="src/a.rs"] [data-search="current"]))
     end
 
+    test "marks the match in the side-by-side layout too", %{conn: conn, session: session} do
+      view = open(conn, session)
+      render_click(view, "layout", %{"layout" => "side_by_side"})
+      search(view, "needle")
+
+      assert has_element?(view, ~s([data-file="doc.md"] [data-row] [data-search="current"]))
+    end
+
     test "closing it clears the matches", %{conn: conn, session: session} do
       view = open(conn, session)
       search(view, "needle")

@@ -10,6 +10,8 @@ use anyhow::{Context, Result, bail};
 
 use akshually_core::{Paths, ipc};
 
+use crate::window;
+
 /// The directory of the backend's release (`MIX_ENV=prod mix release`, in `backend/`), until the
 /// release is embedded in the binary (#125).
 const BACKEND_ENV: &str = "AKSHUALLY_BACKEND";
@@ -20,18 +22,16 @@ const PORT_ENV: &str = "AKSHUALLY_PORT";
 /// `akshually app`: serves the CLI and the Window's pages until the process is stopped, by
 /// becoming the backend. Does nothing, successfully, when an app already serves this state.
 ///
-/// Only `headless` is possible until the Tauri shell (#124) opens a window: open the printed
-/// address in a browser.
+/// Unless `headless`, this hands over to the Tauri shell, which shows the Window and stops the
+/// backend when it closes. Headless, the backend serves the pages for a browser, which they
+/// are open to on loopback, and WebKitGTK is not needed.
 pub(crate) fn run(paths: &Paths, headless: bool) -> Result<ExitCode> {
-    if !headless {
-        bail!(
-            "the Window comes with the Tauri shell, which is not in this build yet; run `akshually app --headless` \
-             and open the page it prints in a browser"
-        );
-    }
     // The backend refuses a socket that answers too; asking first keeps the second launch quiet.
     if ipc::connect(paths).is_ok() {
         return Ok(ExitCode::SUCCESS);
+    }
+    if !headless {
+        return window::open();
     }
     let release = find_release()?;
     let port = port()?;

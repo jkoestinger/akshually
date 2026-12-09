@@ -53,6 +53,7 @@ defmodule Akshually.MixProject do
       {:ash_phoenix, "~> 2.0"},
       {:ash_sqlite, "~> 0.3"},
       {:ash, "~> 3.0"},
+      {:toml_elixir, "~> 3.3"},
       {:igniter, "~> 0.6", only: [:dev, :test]},
       {:phoenix, "~> 1.8.16"},
       {:phoenix_ecto, "~> 4.5"},

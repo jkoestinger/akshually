@@ -22,12 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # The headless render smoke test needs Vulkan: lavapipe stands in for a GPU.
+      # The headless render smoke test needs Vulkan: lavapipe stands in for a GPU. The Tauri
+      # shell (akshually-shell) builds against WebKitGTK.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev mesa-vulkan-drivers
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev mesa-vulkan-drivers \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n1)" >> "$GITHUB_ENV"
 
       - name: Install the pinned Rust toolchain

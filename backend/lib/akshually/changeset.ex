@@ -40,18 +40,64 @@ defmodule Akshually.Changeset do
         }
   defstruct files: [], repo: nil, base: nil, tree: nil
 
+  @typedoc """
+  Which local work makes up a Changeset.
+
+  `:base` is a ref to show the changes since HEAD's merge-base with, in place of the
+  default branch; `:range` is exactly a commit range, `<from>..<to>` or `<from>...<to>`
+  (since their merge-base), which uncommitted work is not part of, and which excludes
+  `:base`. `:untracked` says whether untracked, non-ignored files are included (default
+  `true`). `:since` is a tree (see `snapshot/1`) to show the changes since instead, which a
+  range ignores.
+  """
+  @type options :: [
+          base: String.t() | nil,
+          range: String.t() | nil,
+          untracked: boolean(),
+          since: String.t() | nil
+        ]
+
+  @typep source :: {:range, from :: String.t(), to :: String.t()} | {:branch, String.t()}
+
   @doc """
-  The Changeset of the work in `repo`, which must be the root of a working tree.
+  The Changeset of the work in `repo`, which must be the root of a working tree: by default
+  the branch against its merge-base with the default branch, plus uncommitted changes and
+  untracked files; see `t:options/0` for the others.
 
   Blocks on `git`, so call it from a task, not from a process that must stay responsive.
   """
-  @spec local(Path.t()) :: {:ok, t()} | {:error, String.t()}
-  def local(repo) do
-    with {:ok, base} <- base(repo),
-         {:ok, tree} <- Git.working_tree(repo),
-         {:ok, diff} <-
-           Git.run(repo, ["diff", "--no-color", "--no-ext-diff", "--no-renames", base, tree]) do
-      {:ok, %{parse(diff) | repo: repo, base: base, tree: tree}}
+  @spec local(Path.t(), options()) :: {:ok, t()} | {:error, String.t()}
+  def local(repo, opts \\ []) do
+    with {:ok, source} <- source(repo, opts) do
+      case source do
+        {:range, from, to} -> diff(repo, from, to, [])
+        {:branch, base} -> branch_diff(repo, base, opts)
+      end
+    end
+  end
+
+  @doc """
+  Checks `opts` against `repo` without computing the Changeset: that a base or range exist
+  and that the two aren't both given.
+  """
+  @spec validate(Path.t(), options()) :: :ok | {:error, String.t()}
+  def validate(repo, opts) do
+    with {:ok, _source} <- source(repo, opts), do: :ok
+  end
+
+  @doc """
+  Snapshots the working tree of `repo`, untracked non-ignored files included, as a tree
+  to compare later work with (the Session base). Returns the tree's id.
+  """
+  @spec snapshot(Path.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def snapshot(repo), do: Git.working_tree(repo)
+
+  @spec source(Path.t(), options()) :: {:ok, source()} | {:error, String.t()}
+  defp source(repo, opts) do
+    case {opts[:range], opts[:base]} do
+      {nil, base} -> branch_source(repo, base)
+      {range, nil} -> range_source(repo, range)
+      {_range, _base} -> {:error, "give either a base or a commit range, not both"}
     end
   end
 
@@ -135,12 +181,97 @@ defmodule Akshually.Changeset do
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   # With no default branch to fork from, the work is whatever differs from HEAD.
-  defp base(repo) do
-    case Git.default_branch(repo) do
-      nil -> Git.head(repo)
-      default -> Git.merge_base(repo, default)
+  defp branch_source(repo, base) do
+    case base || Git.default_branch(repo) do
+      nil -> with {:ok, head} <- Git.head(repo), do: {:ok, {:branch, head}}
+      ref -> with {:ok, fork} <- Git.merge_base(repo, ref), do: {:ok, {:branch, fork}}
     end
   end
+
+  # An empty side of the range is HEAD.
+  defp range_source(repo, range) do
+    case {String.split(range, "...", parts: 2), String.split(range, "..", parts: 2)} do
+      {[from, to], _two} ->
+        with {:ok, fork} <- Git.merge_base(repo, or_head(from), or_head(to)),
+             {:ok, tree} <- Git.rev_parse(repo, or_head(to) <> "^{tree}"),
+             do: {:ok, {:range, fork, tree}}
+
+      {_one, [from, to]} ->
+        with {:ok, commit} <- Git.rev_parse(repo, or_head(from) <> "^{commit}"),
+             {:ok, tree} <- Git.rev_parse(repo, or_head(to) <> "^{tree}"),
+             do: {:ok, {:range, commit, tree}}
+
+      _no_dots ->
+        {:error, "`#{range}` is not a commit range: write `<from>..<to>` or `<from>...<to>`"}
+    end
+  end
+
+  defp or_head(""), do: "HEAD"
+  defp or_head(rev), do: rev
+
+  # Untracked files are always in the tree, as in a Session base, and left out of the files
+  # when excluded: otherwise the ones that were there at `start` would show as deleted.
+  defp branch_diff(repo, base, opts) do
+    with {:ok, tree} <- Git.working_tree(repo),
+         {:ok, excluded} <- excluded(repo, Keyword.get(opts, :untracked, true)) do
+      diff(repo, opts[:since] || base, tree, excluded)
+    end
+  end
+
+  defp excluded(_repo, true), do: {:ok, []}
+  defp excluded(repo, false), do: Git.untracked(repo)
+
+  defp diff(repo, from, to, excluded) do
+    with {:ok, diff} <-
+           Git.run(repo, ["diff", "--no-color", "--no-ext-diff", "--no-renames", from, to]) do
+      changeset = parse(diff)
+      files = Enum.reject(changeset.files, &(&1.path in excluded))
+      # `from` and `to` are where each side of a file's text is read from, to colour it.
+      {:ok, %{changeset | files: files, repo: repo, base: from, tree: to}}
+    end
+  end
+
+  @typedoc "A row of the side-by-side layout: a line across both sides, or the old line and the new."
+  @type row :: {:full, FileDiff.line()} | {FileDiff.line() | nil, FileDiff.line() | nil}
+
+  @doc """
+  The lines of a file as rows of the side-by-side layout. A context line is on both sides; a run
+  of removed lines sits across from the run of added lines that follows it, in order, and the
+  shorter run leaves its side empty. Hunk headers and notes span both sides.
+  """
+  @spec side_by_side([FileDiff.line()]) :: [row()]
+  def side_by_side(lines), do: rows(lines, [], [], [])
+
+  # `removed` and `added` are the runs seen so far, newest first; `acc` is the rows, newest first.
+  defp rows([], removed, added, acc), do: Enum.reverse(flush(removed, added, acc))
+
+  defp rows([%{kind: :removed} = line | rest], removed, [], acc),
+    do: rows(rest, [line | removed], [], acc)
+
+  defp rows([%{kind: :removed} = line | rest], removed, added, acc),
+    do: rows(rest, [line], [], flush(removed, added, acc))
+
+  defp rows([%{kind: :added} = line | rest], removed, added, acc),
+    do: rows(rest, removed, [line | added], acc)
+
+  defp rows([%{kind: :context} = line | rest], removed, added, acc),
+    do: rows(rest, [], [], [{line, line} | flush(removed, added, acc)])
+
+  defp rows([line | rest], removed, added, acc),
+    do: rows(rest, [], [], [{:full, line} | flush(removed, added, acc)])
+
+  # A removed line after an added one starts a new run.
+  defp flush(removed, added, acc) do
+    removed = Enum.reverse(removed)
+    added = Enum.reverse(added)
+    pairs = zip_pad(removed, added)
+    Enum.reverse(pairs, acc)
+  end
+
+  defp zip_pad([], []), do: []
+  defp zip_pad([left | lefts], []), do: [{left, nil} | zip_pad(lefts, [])]
+  defp zip_pad([], [right | rights]), do: [{nil, right} | zip_pad([], rights)]
+  defp zip_pad([left | lefts], [right | rights]), do: [{left, right} | zip_pad(lefts, rights)]
 
   @doc "Parses the output of `git diff --no-renames` into a Changeset."
   @spec parse(String.t()) :: t()

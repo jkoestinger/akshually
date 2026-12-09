@@ -11,6 +11,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   use AkshuallyWeb, :live_component
 
+  alias Akshually.Changeset
+
   @impl true
   def update(assigns, socket) do
     {:ok,
@@ -28,6 +30,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       id={"section-" <> @file.path}
       data-file={@file.path}
       data-state={state(@file, @coloured, @rendered)}
+      data-layout={@layout}
       data-current={current(@marks)}
       phx-hook=".SearchScroll"
       class="rounded-box border border-base-300"
@@ -54,10 +57,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         style={"min-height: #{length(@file.lines) * 1.25}rem"}
       >
       </div>
-      <pre
-        :if={@coloured && !@rendered}
-        class="viewer overflow-x-auto text-sm"
-      ><code><.diff_line :for={{line, index} <- Enum.with_index(@coloured.lines)} line={line} mark={@marks[index]} /></code></pre>
+      <pre :if={@coloured && !@rendered && @layout == :stacked} class="viewer overflow-x-auto text-sm"><code><.diff_line :for={line <- marked(@coloured.lines, @marks)} line={line} /></code></pre>
+      <div :if={@coloured && !@rendered && @layout == :side_by_side} class="viewer viewer-sbs text-sm">
+        <div
+          :for={row <- Changeset.side_by_side(marked(@coloured.lines, @marks))}
+          data-row
+          class="viewer-row"
+        >
+          <.row row={row} />
+        </div>
+      </div>
       <div :if={@rendered} data-rendered class="rendered space-y-2 p-4">
         <p :if={@rendered.removed > 0} class="text-sm opacity-70">
           {@rendered.removed} {if @rendered.removed == 1, do: "line", else: "lines"} removed, see the diff
@@ -97,6 +106,13 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     """
   end
 
+  # Each line with the Search mark of its index in the file, which a side-by-side row loses.
+  defp marked(lines, marks) do
+    lines
+    |> Enum.with_index()
+    |> Enum.map(fn {line, index} -> Map.put(line, :mark, marks[index]) end)
+  end
+
   defp state(%{binary?: true}, _coloured, _rendered), do: "binary"
   defp state(_file, _coloured, rendered) when rendered != nil, do: "rendered"
   defp state(_file, nil, _rendered), do: "waiting"
@@ -123,18 +139,82 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     end
   end
 
+  # A row of the side-by-side layout: the old line on the left and the new on the right, or a
+  # hunk header or note across both.
+  attr :row, :any, required: true
+
+  defp row(%{row: {:full, line}} = assigns) do
+    assigns = assign(assigns, :line, line)
+
+    ~H"""
+    <.diff_line line={@line} />
+    """
+  end
+
+  defp row(%{row: {left, right}} = assigns) do
+    assigns = assign(assigns, left: left, right: right)
+
+    ~H"""
+    <.cell line={@left} side="old" />
+    <.cell line={@right} side="new" />
+    """
+  end
+
+  attr :line, :map, default: nil
+  attr :side, :string, required: true
+
+  defp cell(%{line: nil} = assigns) do
+    ~H"""
+    <span data-kind="empty" data-side={@side} class="viewer-line"></span>
+    """
+  end
+
+  defp cell(assigns) do
+    ~H"""
+    <span
+      data-kind={@line.kind}
+      data-side={@side}
+      data-line={Map.fetch!(@line, if(@side == "old", do: :old, else: :new))}
+      data-gutter={cell_gutter(@line, @side)}
+      data-search={@line.mark}
+      class="viewer-line"
+    >{Phoenix.HTML.raw(@line.html)}</span>
+    """
+  end
+
+  defp cell_gutter(line, "old"), do: pad(line.old) <> " " <> marker(line.kind)
+  defp cell_gutter(line, "new"), do: pad(line.new) <> " " <> marker(line.kind)
+
+  defp marker(:added), do: "+"
+  defp marker(:removed), do: "-"
+  defp marker(_context), do: " "
+
   # The line numbers and the +/- are drawn from `data-gutter` by CSS, so they are not text
   # and are not copied with it. A line is a block, so a copy breaks lines without a newline.
   attr :line, :map, required: true
-  attr :mark, :atom, default: nil
 
   defp diff_line(assigns) do
     ~H"""
-    <span data-kind={@line.kind} data-gutter={gutter(@line)} data-search={@mark} class="viewer-line">{Phoenix.HTML.raw(
-      @line.html
-    )}</span>
+    <span
+      data-kind={@line.kind}
+      data-side={side(@line)}
+      data-line={number(@line)}
+      data-gutter={gutter(@line)}
+      data-search={@line.mark}
+      class="viewer-line"
+    >{Phoenix.HTML.raw(@line.html)}</span>
     """
   end
+
+  # The side a line is on, for the Threads that start on it: a removed line is on the old side,
+  # a context or added one on the new.
+  defp side(%{kind: :removed}), do: "old"
+  defp side(%{kind: kind}) when kind in [:added, :context], do: "new"
+  defp side(_hunk_or_note), do: nil
+
+  defp number(%{kind: :removed, old: old}), do: old
+  defp number(%{kind: kind, new: new}) when kind in [:added, :context], do: new
+  defp number(_hunk_or_note), do: nil
 
   defp gutter(%{kind: kind, old: old, new: new}) when kind in [:added, :removed, :context] do
     marker = %{added: "+", removed: "-", context: " "}[kind]
