@@ -88,13 +88,16 @@ defmodule Akshually.Forge do
   @spec locate(String.t()) :: {:ok, {Host.t(), PullRequest.t()}} | {:error, String.t()}
   def locate(url) do
     with {:ok, hosts} <- hosts() do
-      Enum.find_value(hosts, not_a_pull_request(url, hosts), fn host ->
-        with {:ok, adapter} <- adapter(host), {:ok, pr} <- adapter.recognise(host, url) do
-          {:ok, {host, pr}}
-        else
-          _no -> nil
-        end
-      end)
+      Enum.find_value(hosts, not_a_pull_request(url, hosts), &recognise_on(&1, url))
+    end
+  end
+
+  defp recognise_on(host, url) do
+    with {:ok, adapter} <- adapter(host),
+         {:ok, pr} <- adapter.recognise(host, url) do
+      {:ok, {host, pr}}
+    else
+      _not_on_this_host -> nil
     end
   end
 
@@ -169,7 +172,7 @@ defmodule Akshually.Forge do
 
     "no credentials for #{host}: log in with `gh auth login --hostname #{host}`, #{env}, " <>
       "or paste a token into #{config}:\n\n" <>
-      "[[hosts]]\nkind = \"github\"\nhost = \"#{host}\"\ntoken = \"<your token>\"\n\n" <>
+      ~s([[hosts]]\nkind = "github"\nhost = "#{host}"\ntoken = "<your token>"\n\n) <>
       "then restart akshually"
   end
 end

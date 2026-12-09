@@ -131,12 +131,24 @@ defmodule Akshually.Socket.Connection do
 
   # --- review ---
 
-  defp review(%{"pr" => pr}, socket) when is_binary(pr) do
-    send_reply(
-      socket,
-      {:error, :failed,
-       "co-reviewing a Pull Request isn't available yet in this version of akshually"}
-    )
+  # The Pull Request's Session is opened from the Forge, which can take a while, in this
+  # connection's own process.
+  defp review(%{"pr" => url}, socket) when is_binary(url) do
+    with {:ok, session} <- Reviewing.open_pull_request(url),
+         :ok <- wait_on(session.id) do
+      AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+      Reviewing.agent_asks_for_review(session)
+      await_outcome(session.id, socket)
+    else
+      {:error, :busy} ->
+        send_reply(
+          socket,
+          {:error, :busy, "another agent's `review` call is already waiting on this Session"}
+        )
+
+      {:error, error} ->
+        send_reply(socket, {:error, :failed, message(error)})
+    end
   end
 
   defp review(%{"cwd" => cwd} = request, socket) when is_binary(cwd) do

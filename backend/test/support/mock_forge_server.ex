@@ -14,7 +14,10 @@ defmodule Akshually.MockForgeServer do
   @typedoc "`{status, headers, body}`; a map or list body is sent as JSON."
   @type answer :: {pos_integer(), [{String.t(), String.t()}], term()}
 
-  @doc "Starts the server, answering `routes` (`%{{\"GET\", \"/path\"} => answer | fun}`). A fun is given the request."
+  @doc """
+  Starts the server, answering `routes`: a map from `{method, path}` to an answer, or to a
+  function that is given the request and returns one.
+  """
   @spec start!(map()) :: %{url: String.t(), agent: pid()}
   def start!(routes \\ %{}) do
     {:ok, agent} = Agent.start_link(fn -> %{routes: routes, requests: []} end)

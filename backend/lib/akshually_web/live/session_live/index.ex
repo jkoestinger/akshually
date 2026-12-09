@@ -30,8 +30,10 @@ defmodule AkshuallyWeb.SessionLive.Index do
       <ul :if={@sessions != []} class="menu rounded-box bg-base-200">
         <li :for={session <- @sessions}>
           <.link navigate={~p"/sessions/#{session.id}"}>
-            <span class="font-medium">{session.branch}</span>
-            <span class="text-sm opacity-70">{session.repo}</span>
+            <span class="font-medium">{Reviewing.name(session)}</span>
+            <span class="text-sm opacity-70">
+              {if session.source == :pull_request, do: session.title, else: session.repo}
+            </span>
             <span :if={Reviewing.outcome(session) == :approved} class="badge badge-success">
               Approved
             </span>

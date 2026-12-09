@@ -98,10 +98,12 @@ defmodule Akshually.Forge.GitHub do
     # Where a file's text is on each side: a renamed file's old side is at its old path.
     paths = Map.new(listed, &{&1["filename"], sides(&1)})
 
+    revisions = %{old: merge_base, new: pr.head_sha}
+
     read = fn side, path ->
       case paths[path][side] do
         nil -> ""
-        file -> read_file!(ctx, pr, file, if(side == :old, do: merge_base, else: pr.head_sha))
+        file -> read_file!(ctx, pr, file, revisions[side])
       end
     end
 
@@ -315,21 +317,24 @@ defmodule Akshually.Forge.GitHub do
   # Every page of the list at `url`, following its `Link` headers.
   defp pages(ctx, url, pr, acc \\ []) do
     # The token is only ever sent to this host's API.
-    if String.starts_with?(url, ctx.api <> "/") do
-      with {:ok, response} <- send_request(ctx, :get, url, []),
-           {:ok, page} when is_list(page) <-
-             decode(ctx, response, {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}) do
-        case next_page(response.headers["link"]) do
-          nil -> {:ok, acc ++ page}
-          next -> pages(ctx, next, pr, acc ++ page)
-        end
-      else
-        {:ok, _not_a_list} -> {:error, {:unexpected, ctx.host, "a page that is not a list"}}
-        {:error, _reason} = error -> error
+    with :ok <- on_api(ctx, url),
+         {:ok, response} <- send_request(ctx, :get, url, []),
+         {:ok, page} when is_list(page) <-
+           decode(ctx, response, {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}) do
+      case next_page(response.headers["link"]) do
+        nil -> {:ok, acc ++ page}
+        next -> pages(ctx, next, pr, acc ++ page)
       end
     else
-      {:error, {:unexpected, ctx.host, "a page link leads off the API: #{url}"}}
+      {:ok, _not_a_list} -> {:error, {:unexpected, ctx.host, "a page that is not a list"}}
+      {:error, _reason} = error -> error
     end
+  end
+
+  defp on_api(ctx, url) do
+    if String.starts_with?(url, ctx.api <> "/"),
+      do: :ok,
+      else: {:error, {:unexpected, ctx.host, "a page link leads off the API: #{url}"}}
   end
 
   defp next_page(nil), do: nil

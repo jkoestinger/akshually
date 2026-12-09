@@ -23,6 +23,10 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :editing, :string, default: nil, doc: "the id of the Comment being edited, if any"
 
   @doc "A Thread: its name, Anchor and Comments, with Edit and Discard on the human's own Drafts."
+  # One already on the Forge is drawn by `RemoteThreadComponents`.
+  def thread(%{thread: %Akshually.Forge.RemoteThread{}} = assigns),
+    do: AkshuallyWeb.RemoteThreadComponents.remote_thread(assigns)
+
   def thread(assigns) do
     ~H"""
     <article
