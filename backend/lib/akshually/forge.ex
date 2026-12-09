@@ -29,6 +29,8 @@ defmodule Akshually.Forge do
           | {:http, Host.t(), message :: String.t()}
           | {:unexpected, Host.t(), message :: String.t()}
           | {:moved, pull_request :: String.t()}
+          | {:unsupported, Host.t(), what :: String.t()}
+          | {:drafts_in_browser, pull_request :: String.t(), count :: pos_integer()}
 
   @doc "The Pull Request `url` points at, if it is one on `host`; only its place is filled."
   @callback recognise(Host.t(), url :: String.t()) :: {:ok, PullRequest.t()} | :error
@@ -231,6 +233,14 @@ defmodule Akshually.Forge do
 
   def error_message({:moved, what}),
     do: "#{what} has new commits since it was opened: reload it, then Publish"
+
+  def error_message({:unsupported, host, what}),
+    do: "akshually can't #{what} on #{host.host} yet"
+
+  def error_message({:drafts_in_browser, what, count}) do
+    "you have #{count} unpublished comment(s) on #{what} in the browser, which GitLab would " <>
+      "publish with this review: submit or delete them there first"
+  end
 
   defp no_credentials(%Host{kind: kind, host: host}, config) do
     {login, env, name} =

@@ -284,6 +284,410 @@ defmodule Akshually.Forge.GitLab do
 
   defp host_pr(host), do: %PullRequest{host: host.host, repo: "user", number: 0}
 
+  # --- Publish ---
+
+  # GitLab 19.2 took `reviewer_state` in bulk publish: before, the API can't request changes.
+  @request_changes_since {19, 2}
+
+  # GitLab took file comments (a `file` position) from 17.0.
+  @file_comments_since {17, 0}
+
+  @doc """
+  Approving as GitLab's approval rules allow (approving again keeps an approval), requesting
+  changes from GitLab 19.2 on someone else's Pull Request, feedback always.
+  """
+  @impl Akshually.Forge
+  def verdicts(%Host{} = host, %PullRequest{} = pr, own?) do
+    with {:ok, ctx} <- context(host),
+         {:ok, version} <- version(ctx, pr),
+         {:ok, approvals} <- get_json(ctx, mr_url(ctx, pr, ["approvals"]), pr) do
+      approve =
+        if approvals["user_can_approve"] == true or approvals["user_has_approved"] == true,
+          do: [:approve],
+          else: []
+
+      changes =
+        if version >= @request_changes_since and not own?, do: [:request_changes], else: []
+
+      {:ok, approve ++ changes ++ [:feedback]}
+    end
+  end
+
+  # GitLab's version, as `{major, minor}`.
+  defp version(ctx, pr) do
+    with {:ok, %{"version" => version}} <- get_json(ctx, ctx.api <> "/version", pr),
+         [major, minor | _] <- String.split(version, [".", "-"]),
+         {major, ""} <- Integer.parse(major),
+         {minor, ""} <- Integer.parse(minor) do
+      {:ok, {major, minor}}
+    else
+      {:error, _reason} = error -> error
+      _other -> {:error, {:unexpected, ctx.host, "GitLab answered no version"}}
+    end
+  end
+
+  @doc """
+  A draft note per new Thread, reply and the summary, then the approval, then bulk publish
+  sends the draft notes with the reviewer state as one review. Everything that can be refused
+  is checked before anything is sent: a push since `pr` was pinned, a Verdict or file comment
+  this GitLab can't take, and draft notes the human left in the browser, which bulk publish
+  would send too. A failure on the way deletes the draft notes and takes the approval back.
+  """
+  @impl Akshually.Forge
+  def publish(%Host{} = host, %PullRequest{} = pr, %Akshually.Forge.Review{} = review) do
+    with {:ok, ctx} <- context(host),
+         {:ok, mr} <- get_json(ctx, mr_url(ctx, pr, []), pr),
+         {:ok, refs} <- diff_refs(ctx, pr, mr),
+         :ok <- not_moved(pr, refs),
+         {:ok, version} <- version(ctx, pr),
+         :ok <- takes_verdict(ctx, review, version),
+         :ok <- none_left_in_browser(ctx, pr),
+         {:ok, notes} <- notes(ctx, pr, review, refs, version),
+         {:ok, approve?} <- approve?(ctx, pr, review) do
+      sending = %{
+        notes: notes,
+        approve_at: if(approve?, do: refs["head_sha"]),
+        reviewer_state: reviewer_state(review.verdict, version)
+      }
+
+      with :ok <- send_review(ctx, pr, sending), do: {:ok, mr["web_url"]}
+    end
+  end
+
+  defp diff_refs(ctx, pr, mr) do
+    case mr["diff_refs"] do
+      %{"head_sha" => _head} = refs ->
+        {:ok, refs}
+
+      _preparing ->
+        {:error, {:unexpected, ctx.host, "#{pr_name(pr)} has no diff yet; try again shortly"}}
+    end
+  end
+
+  defp not_moved(pr, %{"head_sha" => head}) do
+    if head == pr.head_sha, do: :ok, else: {:error, {:moved, pr_name(pr)}}
+  end
+
+  defp takes_verdict(ctx, %{verdict: :request_changes}, version)
+       when version < @request_changes_since,
+       do: {:error, {:unsupported, ctx.host, "request changes before GitLab 19.2"}}
+
+  defp takes_verdict(_ctx, _review, _version), do: :ok
+
+  defp none_left_in_browser(ctx, pr) do
+    with {:ok, left} <- get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr) do
+      if left == [], do: :ok, else: {:error, {:drafts_in_browser, pr_name(pr), length(left)}}
+    end
+  end
+
+  # The draft notes to create: the summary first, as a general comment, so the review reads in
+  # order; then new Threads, then replies.
+  defp notes(ctx, pr, review, refs, version) do
+    summary = if review.body == "", do: [], else: [%{"note" => review.body}]
+
+    with {:ok, threads} <- new_threads(ctx, pr, review.comments, refs, version) do
+      replies =
+        for reply <- review.replies,
+            do: %{"note" => reply.body, "in_reply_to_discussion_id" => reply.thread}
+
+      {:ok, summary ++ threads ++ replies}
+    end
+  end
+
+  defp new_threads(_ctx, _pr, [], _refs, _version), do: {:ok, []}
+
+  defp new_threads(ctx, pr, comments, refs, version) do
+    with {:ok, diffs} <- pages(ctx, mr_url(ctx, pr, ["diffs"]), pr) do
+      Enum.reduce_while(comments, {:ok, []}, fn comment, {:ok, done} ->
+        case new_thread(ctx, comment, refs, diffs, version) do
+          {:ok, note} -> {:cont, {:ok, done ++ [note]}}
+          {:error, _reason} = error -> {:halt, error}
+        end
+      end)
+    end
+  end
+
+  # The draft note opening a new Thread for `comment`, positioned on the merge request's
+  # version `refs` through its `diffs`. A Thread is on the file's new path, which is where the
+  # Changeset has it also for a renamed file, and a deleted file has the same on both.
+  defp new_thread(ctx, comment, refs, diffs, version) do
+    {path, side} =
+      case comment.anchor do
+        %{kind: :lines, path: path, side: side} -> {path, side}
+        %{kind: :file, path: path} -> {path, nil}
+      end
+
+    case Enum.find(diffs, &on_file?(&1, path, side)) do
+      nil ->
+        {:error, {:unexpected, ctx.host, "#{path} isn't in the Pull Request's diff"}}
+
+      diff ->
+        position = %{
+          "base_sha" => refs["base_sha"],
+          "start_sha" => refs["start_sha"],
+          "head_sha" => refs["head_sha"],
+          "old_path" => diff["old_path"],
+          "new_path" => diff["new_path"]
+        }
+
+        place(ctx, comment, diff, position, version)
+    end
+  end
+
+  defp on_file?(diff, path, side) do
+    diff["new_path"] == path and
+      case side do
+        :old -> diff["new_file"] != true
+        :new -> diff["deleted_file"] != true
+        nil -> true
+      end
+  end
+
+  defp place(ctx, %{anchor: %{kind: :file}} = comment, _diff, position, version) do
+    if version < @file_comments_since do
+      {:error, {:unsupported, ctx.host, "comment on a whole file before GitLab 17.0"}}
+    else
+      {:ok, %{"note" => comment.body, "position" => Map.put(position, "position_type", "file")}}
+    end
+  end
+
+  defp place(_ctx, %{anchor: anchor} = comment, diff, position, _version) do
+    %{side: side, start: first, end: last} = anchor
+    position = Map.put(position, "position_type", "text")
+
+    # The note sits on the last line; a range also names its first.
+    last_line = locate(diff["diff"], side, last)
+    position = put_lines(position, last_line)
+
+    position =
+      if first < last do
+        first_line = locate(diff["diff"], side, first)
+
+        Map.put(position, "line_range", %{
+          "start" => range_end(diff, first_line),
+          "end" => range_end(diff, last_line)
+        })
+      else
+        position
+      end
+
+    # GitLab's suggestion replaces the commented line and the given number above it.
+    note =
+      case {comment.suggestion, side} do
+        {code, :new} when is_binary(code) ->
+          Akshually.Forge.Review.with_suggestion(
+            comment.body,
+            "suggestion:-#{last - first}+0",
+            code
+          )
+
+        _no_suggestion ->
+          comment.body
+      end
+
+    {:ok, %{"note" => note, "position" => position}}
+  end
+
+  defp put_lines(position, line) do
+    position
+    |> put_unless_nil("old_line", old_line(line))
+    |> put_unless_nil("new_line", new_line(line))
+  end
+
+  defp put_unless_nil(map, _key, nil), do: map
+  defp put_unless_nil(map, key, value), do: Map.put(map, key, value)
+
+  # Added lines have no old line, removed ones no new line.
+  defp old_line(%{kind: :new}), do: nil
+  defp old_line(%{old: old}), do: old
+
+  defp new_line(%{kind: :old}), do: nil
+  defp new_line(%{new: new}), do: new
+
+  # `line` as one end of a position's `line_range`.
+  defp range_end(diff, line) do
+    %{
+      "line_code" => line_code(diff, line),
+      "type" => line.kind && Atom.to_string(line.kind),
+      "old_line" => old_line(line),
+      "new_line" => new_line(line)
+    }
+  end
+
+  # GitLab's name for a line of the diff: the SHA-1 of the file's path, then its old and new
+  # numbers.
+  defp line_code(diff, line) do
+    digest = :crypto.hash(:sha, diff["new_path"]) |> Base.encode16(case: :lower)
+    "#{digest}_#{line.old}_#{line.new}"
+  end
+
+  # Line `line` on `side` of a file's diff: in a hunk as the diff has it, else an unchanged
+  # line shifted by the lines added and removed before it. `kind` is `:new` for an added
+  # line, `:old` for a removed one, none for an unchanged one. An added line has no old line,
+  # and a removed one no new line: there, `old` and `new` are the numbers GitLab's line code
+  # counts.
+  defp locate(diff, side, line) do
+    start = %{old: 0, new: 0, shift: 0}
+
+    case diff |> String.split("\n") |> Enum.reduce_while(start, &step(&1, &2, side, line)) do
+      {:found, found} -> found
+      %{shift: shift} -> unchanged(side, line, shift)
+    end
+  end
+
+  defp unchanged(:old, line, shift), do: %{kind: nil, old: line, new: max(line + shift, 0)}
+  defp unchanged(:new, line, shift), do: %{kind: nil, old: max(line - shift, 0), new: line}
+
+  @hunk ~r/^@@ -(?<os>\d+)(?:,(?<ol>\d+))? \+(?<ns>\d+)(?:,(?<nl>\d+))? @@/
+
+  defp step("@@ " <> _ = header, state, side, line) do
+    case Regex.named_captures(@hunk, header) do
+      nil ->
+        {:cont, state}
+
+      %{"os" => os, "ol" => ol, "ns" => ns, "nl" => nl} ->
+        [os, ol, ns, nl] = Enum.map([os, ol, ns, nl], &count/1)
+        # A side without lines names the line before the hunk.
+        old_first = if ol == 0, do: os + 1, else: os
+        new_first = if nl == 0, do: ns + 1, else: ns
+
+        if line < on(side, old_first, new_first) do
+          {:halt, state}
+        else
+          {:cont, %{old: os, new: ns, shift: new_first + nl - (old_first + ol)}}
+        end
+    end
+  end
+
+  defp step(text, %{old: old, new: new} = state, side, line) do
+    at? = on(side, old, new) == line
+
+    case {String.first(text), at?} do
+      {" ", true} -> {:halt, {:found, %{kind: nil, old: old, new: new}}}
+      {"-", true} when side == :old -> {:halt, {:found, %{kind: :old, old: old, new: new}}}
+      {"+", true} when side == :new -> {:halt, {:found, %{kind: :new, old: old, new: new}}}
+      {" ", _} -> {:cont, %{state | old: old + 1, new: new + 1}}
+      {"-", _} -> {:cont, %{state | old: old + 1}}
+      {"+", _} -> {:cont, %{state | new: new + 1}}
+      # `\ No newline at end of file`, or the end.
+      _other -> {:cont, state}
+    end
+  end
+
+  defp count(""), do: 1
+  defp count(number), do: String.to_integer(number)
+
+  defp on(:old, old, _new), do: old
+  defp on(:new, _old, new), do: new
+
+  # Approving again would be refused; the approval stands.
+  defp approve?(_ctx, _pr, %{verdict: verdict}) when verdict != :approve, do: {:ok, false}
+
+  defp approve?(ctx, pr, _review) do
+    with {:ok, approvals} <- get_json(ctx, mr_url(ctx, pr, ["approvals"]), pr),
+         do: {:ok, approvals["user_has_approved"] != true}
+  end
+
+  defp reviewer_state(:request_changes, _version), do: "requested_changes"
+
+  defp reviewer_state(:feedback, version) when version >= @request_changes_since,
+    do: "reviewed"
+
+  # Approving sets the reviewer state itself.
+  defp reviewer_state(_verdict, _version), do: nil
+
+  # Creates the draft notes, approves, then bulk publishes the draft notes with the reviewer
+  # state; a failure undoes what was sent.
+  defp send_review(ctx, pr, sending) do
+    done = %{notes: [], approved: false}
+
+    with {:ok, done} <- create_notes(ctx, pr, sending.notes, done),
+         {:ok, done} <- approve(ctx, pr, sending.approve_at, done),
+         :ok <- bulk_publish(ctx, pr, sending.reviewer_state, done) do
+      :ok
+    else
+      {:error, reason, done} ->
+        undo(ctx, pr, done)
+        {:error, reason}
+    end
+  end
+
+  defp create_notes(ctx, pr, notes, done) do
+    url = mr_url(ctx, pr, ["draft_notes"])
+
+    Enum.reduce_while(notes, {:ok, done}, fn note, {:ok, done} ->
+      case post_json(ctx, url, note, pr) do
+        {:ok, %{"id" => id}} -> {:cont, {:ok, %{done | notes: done.notes ++ [id]}}}
+        {:ok, _other} -> {:halt, {:error, no_id(ctx), done}}
+        {:error, reason} -> {:halt, {:error, reason, done}}
+      end
+    end)
+  end
+
+  defp no_id(ctx), do: {:unexpected, ctx.host, "GitLab answered no id for a draft note"}
+
+  # At the head reviewed: GitLab refuses it if another push came meanwhile.
+  defp approve(_ctx, _pr, nil, done), do: {:ok, done}
+
+  defp approve(ctx, pr, head, done) do
+    case write(ctx, :post, mr_url(ctx, pr, ["approve"]), %{"sha" => head}, pr) do
+      {:ok, _response} -> {:ok, %{done | approved: true}}
+      {:error, reason} -> {:error, reason, done}
+    end
+  end
+
+  defp bulk_publish(_ctx, _pr, _state, %{notes: []}), do: :ok
+
+  defp bulk_publish(ctx, pr, state, done) do
+    body = if state, do: %{"reviewer_state" => state}, else: %{}
+
+    case write(ctx, :post, mr_url(ctx, pr, ["draft_notes", "bulk_publish"]), body, pr) do
+      {:ok, _response} ->
+        :ok
+
+      {:error, reason} ->
+        # Bulk publish may have gone through with its answer lost: undoing would unapprove a
+        # review that went out, and a retry would post it twice. Publish checked that no draft
+        # notes were left before; none now means they went out. One GitLab can't say about is
+        # taken to have failed, as before asking.
+        if may_have_gone_through?(reason) and none_left?(ctx, pr),
+          do: :ok,
+          else: {:error, reason, done}
+    end
+  end
+
+  defp none_left?(ctx, pr),
+    do: match?({:ok, []}, get_json(ctx, mr_url(ctx, pr, ["draft_notes"]), pr))
+
+  # An answer that never came, or that makes no sense, or a server error.
+  defp may_have_gone_through?({:http, _host, _message}), do: true
+  defp may_have_gone_through?({:unexpected, _host, _message}), do: true
+  defp may_have_gone_through?({:api, _host, status, _message}), do: status >= 500
+  defp may_have_gone_through?(_reason), do: false
+
+  # Best effort: the error that stopped Publish is the one to report.
+  defp undo(ctx, pr, done) do
+    for id <- done.notes,
+        do: write(ctx, :delete, mr_url(ctx, pr, ["draft_notes", to_string(id)]), nil, pr)
+
+    if done.approved, do: write(ctx, :post, mr_url(ctx, pr, ["unapprove"]), %{}, pr)
+    :ok
+  end
+
+  defp post_json(ctx, url, body, pr) do
+    with {:ok, response} <- write(ctx, :post, url, body, pr),
+         do: decode(ctx, response, not_found(pr))
+  end
+
+  # A request that changes something: any 2xx is done, whatever the body.
+  defp write(ctx, method, url, json, pr) do
+    with {:ok, response} <- send_request(ctx, method, url, [], json) do
+      if response.status in 200..299,
+        do: {:ok, response},
+        else: {:error, failure(ctx, response, not_found(pr))}
+    end
+  end
+
   # --- requests ---
 
   @spec context(Host.t()) :: {:ok, context()} | {:error, Akshually.Forge.reason()}
