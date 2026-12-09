@@ -268,13 +268,33 @@ defmodule Akshually.Changeset do
     %{changeset | files: files}
   end
 
+  @doc """
+  What `path` is in `changeset`, to tell later whether the file changed: the id of its new
+  side in git, the same in every view of a repository's Changeset, or, with no repository, a
+  hash of its lines in the diff.
+  """
+  @spec fingerprint(t(), String.t()) :: String.t()
+  def fingerprint(%__MODULE__{repo: nil} = changeset, path) do
+    lines = for file <- changeset.files, file.path == path, line <- file.lines, do: line
+    :sha256 |> :crypto.hash(:erlang.term_to_binary(lines)) |> Base.encode16(case: :lower)
+  end
+
+  def fingerprint(%__MODULE__{repo: repo, tree: tree}, path) do
+    case Git.run(repo, ["rev-parse", "--verify", "--quiet", "#{tree}:#{path}"]) do
+      {:ok, id} -> String.trim(id)
+      {:error, _missing} -> "gone"
+    end
+  end
+
   defp generated_by_content?(%FileDiff{binary?: true}), do: false
 
   defp generated_by_content?(file) do
     Path.basename(file.path) in @generated_names or
       Enum.any?(file.lines, fn line ->
         number = if file.status == :deleted, do: line.old, else: line.new
-        is_integer(number) and number <= @marker_lines and String.contains?(line.text, "@generated")
+
+        is_integer(number) and number <= @marker_lines and
+          String.contains?(line.text, "@generated")
       end)
   end
 

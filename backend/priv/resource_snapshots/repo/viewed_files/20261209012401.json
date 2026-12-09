@@ -1,0 +1,85 @@
+{
+  "attributes": [
+    {
+      "default": "nil",
+      "size": null,
+      "type": "uuid",
+      "source": "id",
+      "references": null,
+      "generated?": false,
+      "primary_key?": true,
+      "allow_nil?": false
+    },
+    {
+      "default": "nil",
+      "size": null,
+      "type": "text",
+      "source": "path",
+      "references": null,
+      "generated?": false,
+      "primary_key?": false,
+      "allow_nil?": false
+    },
+    {
+      "default": "nil",
+      "size": null,
+      "type": "text",
+      "source": "fingerprint",
+      "references": null,
+      "generated?": false,
+      "primary_key?": false,
+      "allow_nil?": false
+    },
+    {
+      "default": "nil",
+      "size": null,
+      "type": "uuid",
+      "source": "session_id",
+      "references": {
+        "name": "viewed_files_session_id_fkey",
+        "table": "sessions",
+        "multitenancy": {
+          "global": null,
+          "attribute": null,
+          "strategy": null
+        },
+        "primary_key?": true,
+        "destination_attribute": "id",
+        "on_delete": null,
+        "on_update": null,
+        "deferrable": false,
+        "match_tenant?": false,
+        "destination_attribute_default": null,
+        "destination_attribute_generated": null
+      },
+      "generated?": false,
+      "primary_key?": false,
+      "allow_nil?": false
+    }
+  ],
+  "table": "viewed_files",
+  "hash": "51B537D11F0DB01131D31650D38ABE07ACC543AD73D91E0BB7BA970A31691E83",
+  "multitenancy": {
+    "global": null,
+    "attribute": null,
+    "strategy": null
+  },
+  "identities": [
+    {
+      "name": "path_in_session",
+      "keys": [
+        "session_id",
+        "path"
+      ],
+      "base_filter": null,
+      "nils_distinct?": true,
+      "index_name": "viewed_files_path_in_session_index"
+    }
+  ],
+  "repo": "Elixir.Akshually.Repo",
+  "strict?": false,
+  "custom_indexes": [],
+  "base_filter": null,
+  "custom_statements": [],
+  "has_create_action": true
+}
