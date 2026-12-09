@@ -1,0 +1,227 @@
+defmodule Akshually.SocketTest do
+  # Serves a real unix socket on a temp path and talks to it as the CLI does.
+  use Akshually.DataCase
+
+  alias Akshually.Reviewing
+  alias Akshually.Socket
+  alias Akshually.TestRepo
+
+  @version 3
+  # Long enough for a reply that is already on its way, short for one that must not come.
+  @reply_timeout 5_000
+  @silence 200
+
+  setup do
+    runtime_dir = TestRepo.dir!()
+    start_supervised!({Socket, runtime_dir: runtime_dir})
+    {:ok, repo: TestRepo.init!(), runtime_dir: runtime_dir}
+  end
+
+  defp connect(runtime_dir) do
+    {:ok, sock} =
+      :gen_tcp.connect(
+        {:local, String.to_charlist(Path.join(runtime_dir, "akshually.sock"))},
+        0,
+        [
+          :binary,
+          active: false,
+          packet: :line
+        ]
+      )
+
+    sock
+  end
+
+  defp send_line(sock, map), do: :ok = :gen_tcp.send(sock, [Jason.encode!(map), "\n"])
+
+  defp read(sock, timeout \\ @reply_timeout) do
+    {:ok, line} = :gen_tcp.recv(sock, 0, timeout)
+    Jason.decode!(line)
+  end
+
+  defp call(runtime_dir, map) do
+    sock = connect(runtime_dir)
+    send_line(sock, map)
+    reply = read(sock)
+    :gen_tcp.close(sock)
+    reply
+  end
+
+  defp review(runtime_dir, repo) do
+    sock = connect(runtime_dir)
+    send_line(sock, %{v: @version, op: "review", cwd: repo})
+    sock
+  end
+
+  defp wait_for_session(repo) do
+    Enum.find_value(1..200, fn _ ->
+      case Reviewing.list_sessions!() do
+        [] ->
+          Process.sleep(10)
+          nil
+
+        [session] ->
+          assert session.repo == repo
+          session
+      end
+    end) || flunk("the review call never opened a Session")
+  end
+
+  test "a request with another protocol version gets the version error", %{runtime_dir: dir} do
+    reply = call(dir, %{v: 2, op: "show"})
+
+    assert %{"v" => @version, "err" => %{"code" => "version"}} = reply
+  end
+
+  test "a line that isn't JSON gets a bad_request error", %{runtime_dir: dir} do
+    sock = connect(dir)
+    :ok = :gen_tcp.send(sock, "not json\n")
+
+    assert %{"err" => %{"code" => "bad_request"}} = read(sock)
+  end
+
+  test "show is answered at once", %{runtime_dir: dir} do
+    assert %{"v" => @version, "ok" => %{}} = call(dir, %{v: @version, op: "show"})
+  end
+
+  test "a review call blocks until the human approves, and is answered with the outcome", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    sock = review(dir, repo)
+    session = wait_for_session(repo)
+    assert {:error, :timeout} = :gen_tcp.recv(sock, 0, @silence)
+
+    {:ok, _} = Reviewing.approve(session)
+
+    assert %{"v" => @version, "ok" => %{"outcome" => "approved"}} = read(sock)
+  end
+
+  test "acknowledging the outcome lets the next review open a new Session", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    sock = review(dir, repo)
+    session = wait_for_session(repo)
+    {:ok, _} = Reviewing.approve(session)
+    read(sock)
+
+    send_line(sock, %{v: @version, op: "ack"})
+
+    assert %{"ok" => %{}} = read(sock)
+    {:ok, next} = Reviewing.request_review(repo)
+    assert next.id != session.id
+  end
+
+  test "an outcome the CLI never acknowledged is given to the next review call", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    sock = review(dir, repo)
+    session = wait_for_session(repo)
+    {:ok, _} = Reviewing.approve(session)
+    read(sock)
+    :gen_tcp.close(sock)
+
+    again = review(dir, repo)
+
+    assert %{"ok" => %{"outcome" => "approved"}} = read(again)
+  end
+
+  test "a second review call on a Session already waited on is refused as busy", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    _first = review(dir, repo)
+    wait_for_session(repo)
+
+    second = review(dir, repo)
+
+    assert %{"err" => %{"code" => "busy"}} = read(second)
+  end
+
+  test "a review call that goes away stops waiting, so the next one is not busy", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    first = review(dir, repo)
+    session = wait_for_session(repo)
+    :gen_tcp.close(first)
+
+    # The disconnect is noticed asynchronously: ask until a call is no longer refused.
+    reply =
+      Enum.find_value(1..100, fn _ ->
+        sock = review(dir, repo)
+
+        case :gen_tcp.recv(sock, 0, 100) do
+          {:ok, line} ->
+            Process.sleep(10)
+
+            if match?(%{"err" => %{"code" => "busy"}}, Jason.decode!(line)),
+              do: nil,
+              else: :answered
+
+          {:error, :timeout} ->
+            {:waiting, sock}
+        end
+      end)
+
+    assert {:waiting, sock} = reply
+    {:ok, _} = Reviewing.approve(session)
+    assert %{"ok" => %{"outcome" => "approved"}} = read(sock)
+  end
+
+  test "outside a repository a review call fails and says why", %{runtime_dir: dir} do
+    outside = TestRepo.dir!()
+
+    reply = call(dir, %{v: @version, op: "review", cwd: outside})
+
+    assert %{"err" => %{"code" => "failed", "message" => message}} = reply
+    assert message =~ "not a git repository"
+  end
+
+  test "test control is refused unless the app was started for tests", %{runtime_dir: dir} do
+    assert %{"err" => %{"code" => "forbidden"}} = call(dir, %{v: @version, op: "test.state"})
+  end
+
+  describe "with test control" do
+    setup do
+      Application.put_env(:akshually, :test_control, true)
+      on_exit(fn -> Application.delete_env(:akshually, :test_control) end)
+    end
+
+    test "the human can approve a Session over the socket", %{runtime_dir: dir, repo: repo} do
+      sock = review(dir, repo)
+      session = wait_for_session(repo)
+
+      assert %{"ok" => %{"pid" => _, "sessions" => [%{"id" => id}]}} =
+               call(dir, %{v: @version, op: "test.state"})
+
+      assert id == session.id
+
+      human = %{v: @version, op: "test.human", cmd: %{approve: %{session: session.id}}}
+      assert %{"ok" => %{}} = call(dir, human)
+      assert %{"ok" => %{"outcome" => "approved"}} = read(sock)
+    end
+  end
+
+  test "a second listener on a socket that answers refuses to start", %{runtime_dir: dir} do
+    # Not under the supervisor: the restart would hide the error.
+    Process.flag(:trap_exit, true)
+
+    assert {:error, {:already_running, _path}} =
+             Socket.Listener.start_link(runtime_dir: dir, name: :second_listener)
+  end
+
+  test "a socket file left by a crash is replaced", %{runtime_dir: _dir} do
+    stale_dir = TestRepo.dir!()
+    File.write!(Path.join(stale_dir, "akshually.sock"), "")
+    name = :stale_listener
+
+    {:ok, pid} =
+      Socket.Listener.start_link(runtime_dir: stale_dir, connections: nil, name: name)
+
+    assert Process.alive?(pid)
+    GenServer.stop(pid)
+  end
+end

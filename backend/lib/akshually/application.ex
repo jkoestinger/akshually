@@ -19,16 +19,28 @@ defmodule Akshually.Application do
       InstallSecret.derive(secret, "ash keyset signing")
     )
 
-    children = [
-      AkshuallyWeb.Telemetry,
-      {Phoenix.PubSub, name: Akshually.PubSub},
-      # Migrates the database before the endpoint, which comes after it, serves anything.
-      {Akshually.Storage, state_dir: state_dir},
-      # Runtime options for the endpoint go here, not in `init/2`, which Phoenix deprecates.
-      {AkshuallyWeb.Endpoint, secret_key_base: secret}
-    ]
+    children =
+      [
+        AkshuallyWeb.Telemetry,
+        {Phoenix.PubSub, name: Akshually.PubSub},
+        # Migrates the database before the endpoint, which comes after it, serves anything.
+        {Akshually.Storage, state_dir: state_dir}
+      ] ++
+        socket_children() ++
+        [
+          # Runtime options for the endpoint go here, not in `init/2`, which Phoenix deprecates.
+          {AkshuallyWeb.Endpoint, secret_key_base: secret}
+        ]
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Akshually.Supervisor)
+  end
+
+  # Before the endpoint: a second backend on the same socket must fail before it binds a port.
+  # Tests serve their own socket on a temp path, and the app's runs only when asked to.
+  defp socket_children do
+    if Application.get_env(:akshually, :serve_socket, true),
+      do: [{Akshually.Socket, runtime_dir: Akshually.RuntimeDir.path()}],
+      else: []
   end
 
   # Tell Phoenix to update the endpoint configuration

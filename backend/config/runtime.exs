@@ -10,6 +10,9 @@ if config_env() in [:dev, :prod] do
   port = String.to_integer(System.get_env("AKSHUALLY_PORT", "4000"))
 
   config :akshually, AkshuallyWeb.Endpoint, http: [ip: {127, 0, 0, 1}, port: port]
+
+  # Lets tests drive the human's side over the socket (`test.state`, `test.human`).
+  if System.get_env("AKSHUALLY_TEST_CONTROL"), do: config(:akshually, test_control: true)
 end
 
 if config_env() == :dev do
