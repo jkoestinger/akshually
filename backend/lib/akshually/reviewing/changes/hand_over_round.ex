@@ -21,13 +21,13 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
         do: Ash.Changeset.add_error(changeset, "there are no Drafts to hand over"),
         else: changeset
     end)
-    |> Ash.Changeset.after_action(fn _changeset, session ->
+    |> Ash.Changeset.after_action(fn handing, session ->
       number = Round |> Ash.Query.filter(session_id == ^session.id) |> Ash.count!() |> Kernel.+(1)
 
       with {:ok, round} <-
              Ash.create(
                Round,
-               %{session_id: session.id, number: number, tree: changeset.context[:tree]},
+               %{session_id: session.id, number: number, tree: handing.context[:tree]},
                action: :open
              ),
            :ok <- carry(drafts(session), round) do
