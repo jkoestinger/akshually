@@ -92,6 +92,31 @@ fn update_replaces_the_install_and_tells_the_running_app_to_offer_restart() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
+fn update_works_with_no_app_running_and_launches_none() {
+    let github = newer_release("new binary");
+    let (dir, exe) = install();
+
+    let out = finish(
+        Command::new(&exe)
+            .arg("update")
+            .env("AKSHUALLY_STATE_DIR", dir.state())
+            .env("AKSHUALLY_RUNTIME_DIR", dir.runtime())
+            .env("AKSHUALLY_RELEASES_API", github.api())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("updated akshually {RUNNING} → 99.0.0\n"));
+    assert_eq!(fs::read_to_string(&exe).unwrap(), "new binary");
+    assert!(!dir.runtime().join("akshually.sock").exists(), "an app was launched");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
 fn update_refuses_a_hash_mismatch_and_leaves_the_install_untouched() {
     let app = HostedApp::start();
     let (name, archive) = linux_asset("tampered binary");
