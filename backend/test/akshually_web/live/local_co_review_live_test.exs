@@ -3,6 +3,7 @@ defmodule AkshuallyWeb.LocalCoReviewLiveTest do
   # Session that is still the agent's Turn.
   use AkshuallyWeb.ConnCase
 
+  alias Akshually.Poll
   alias Akshually.Reviewing
   alias Akshually.TestRepo
 
@@ -49,9 +50,11 @@ defmodule AkshuallyWeb.LocalCoReviewLiveTest do
       {:ok, view, _html} = live(conn, ~p"/")
 
       {:ok, _thread} = Reviewing.agent_draft_local(repo, %{kind: :review}, "Small and clear.")
-      # The change reaches the page a moment after it is made.
-      _ = :sys.get_state(view.pid)
-      Process.sleep(200)
+      # The page decides whether to move in the same step that lists the Session: once the
+      # sidebar lists it, the page has made its decision.
+      Poll.until("the sidebar to list the Session", fn ->
+        render(view) =~ "Agent&#39;s Turn"
+      end)
 
       refute_redirected(view)
       assert render(view) =~ "There is nothing to review"
