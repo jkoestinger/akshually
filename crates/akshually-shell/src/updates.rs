@@ -17,7 +17,7 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Debug, thiserror::Error)]
 pub enum InstallError {
     /// No check found a Release, so there is nothing to install.
-    #[error("no newer release has been found, so there is nothing to install")]
+    #[error("no newer Release has been found, so there is nothing to install")]
     NothingFound,
     /// Downloading or installing it failed.
     #[error(transparent)]
@@ -73,7 +73,7 @@ pub fn check_and_report(paths: &Paths, updates: &Updates) {
             }
         }
         Ok(None) => {}
-        Err(error) => eprintln!("akshually: couldn't look for a newer release: {error}"),
+        Err(error) => eprintln!("akshually: couldn't look for a newer Release: {error}"),
     }
 }
 

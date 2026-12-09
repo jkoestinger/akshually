@@ -1,7 +1,6 @@
 {
-  "productName": "akshually",
+  "productName": "Akshually",
   "identifier": "io.github.jkoestinger.akshually",
-  "version": "0.0.0",
   "build": {},
   "app": {
     "windows": [],

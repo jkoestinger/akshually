@@ -4,9 +4,8 @@
 use std::sync::Arc;
 
 use akshually_core::Paths;
-use anyhow::Result;
 
-use crate::link::{Link, Report, Request, report};
+use crate::link::{Link, LinkError, Report, Request, report};
 use crate::updates::Updates;
 
 /// What only the desktop can do, which the shell's `main` implements with the Window and the OS.
@@ -25,7 +24,7 @@ pub trait Desktop: Send + Sync + 'static {
 /// Attaches to the backend of `paths` and does what it asks until it hangs up: a notification
 /// only while the Window is unfocused, an install on a thread of its own (it downloads), and a
 /// restart.
-pub fn serve(paths: &Paths, token: &str, updates: Arc<Updates>, desktop: Arc<dyn Desktop>) -> Result<()> {
+pub fn serve(paths: &Paths, token: &str, updates: Arc<Updates>, desktop: Arc<dyn Desktop>) -> Result<(), LinkError> {
     let mut link = Link::attach(paths, token)?;
     while let Some(request) = link.next_request()? {
         match request {
@@ -52,6 +51,6 @@ fn install(paths: &Paths, updates: &Updates) {
         Err(error) => Report::Failed(error.to_string()),
     };
     if let Err(error) = report(paths, &outcome) {
-        eprintln!("akshually: can't tell the backend how the update went: {error:#}");
+        eprintln!("akshually: can't tell the backend how the Update went: {error:#}");
     }
 }
