@@ -52,6 +52,9 @@ defmodule Akshually.Socket.Connection do
     do: "this akshually speaks protocol #{Socket.version()}; restart akshually"
 
   defp dispatch({:ok, %{"op" => "review"} = request}, socket), do: review(request, socket)
+  defp dispatch({:ok, %{"op" => "shell"} = request}, socket),
+    do: Akshually.Socket.ShellLink.serve(request, socket)
+
   defp dispatch({:ok, request}, socket), do: send_reply(socket, answer(request))
   defp dispatch({:error, code, message}, socket), do: send_reply(socket, {:error, code, message})
 

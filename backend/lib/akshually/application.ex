@@ -29,6 +29,7 @@ defmodule Akshually.Application do
         socket_children() ++
         stdin_children() ++
         [
+          Akshually.Shell,
           Akshually.WindowState,
           # Runtime options for the endpoint go here, not in `init/2`, which Phoenix deprecates.
           {AkshuallyWeb.Endpoint, secret_key_base: secret}
