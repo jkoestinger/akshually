@@ -508,8 +508,22 @@ defmodule Akshually.Forge.GitLabTest do
     end
   end
 
+  describe "the person reviewing" do
+    test "is the username of the token's user", ctx do
+      Mock.route(ctx.server, "GET", "/user", {200, [], %{"id" => 1, "username" => "lee"}})
+
+      assert GitLab.viewer(ctx.host) == {:ok, "lee"}
+    end
+
+    test "that GitLab names no one is an unexpected answer", ctx do
+      Mock.route(ctx.server, "GET", "/user", {200, [], %{"id" => 1}})
+
+      assert {:error, {:unexpected, _host, _message}} = GitLab.viewer(ctx.host)
+    end
+  end
+
   test "its credentials have the Forge's own words for how to give them", ctx do
-    host = ctx_host(ctx)
+    host = ctx.host
 
     message = Forge.error_message({:no_credentials, host, "/home/me/config.toml"})
 
@@ -518,6 +532,4 @@ defmodule Akshually.Forge.GitLabTest do
     assert message =~ ~s(kind = "gitlab")
     refute message =~ "merge request"
   end
-
-  defp ctx_host(%{host: host}), do: host
 end

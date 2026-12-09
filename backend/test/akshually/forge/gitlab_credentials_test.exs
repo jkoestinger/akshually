@@ -70,3 +70,34 @@ defmodule Akshually.Forge.GitLabCredentialsTest do
     assert Credentials.gitlab_token(host, sources("/nonexistent/glab")) == {:error, :none}
   end
 end
+
+defmodule Akshually.Forge.GitLabCredentialsEnvTest do
+  # The process's own environment, which `glab` would answer from whatever the host: it must
+  # not reach `glab`, or a gitlab.com token would be sent to another host.
+  use ExUnit.Case, async: false
+
+  alias Akshually.Forge.Credentials
+  alias Akshually.Forge.Host
+
+  @moduletag :tmp_dir
+
+  test "glab is run without the tokens of this process's environment", %{tmp_dir: dir} do
+    # Like the real one: a token in its environment is its answer, for any host.
+    glab = Path.join(dir, "glab")
+
+    File.write!(glab, """
+    #!/bin/sh
+    [ -n "$GITLAB_TOKEN" ] && echo "$GITLAB_TOKEN" && exit 0
+    echo from_glab_config
+    """)
+
+    File.chmod!(glab, 0o755)
+    System.put_env("GITLAB_TOKEN", "for_gitlab_com")
+    on_exit(fn -> System.delete_env("GITLAB_TOKEN") end)
+
+    sources = %{gh: "/nonexistent/gh", glab: glab, env: %{}, config: "/nowhere/config.toml"}
+    host = %Host{kind: :gitlab, host: "gitlab.example.com"}
+
+    assert Credentials.gitlab_token(host, sources) == {:ok, "from_glab_config"}
+  end
+end
