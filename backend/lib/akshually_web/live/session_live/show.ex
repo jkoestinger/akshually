@@ -1,18 +1,24 @@
 defmodule AkshuallyWeb.SessionLive.Show do
   @moduledoc """
-  The Window's page for one Session: its Changeset as a plain diff with the Threads at their
-  Anchors, General Threads above it, Hand over and Approve.
+  The Window's page for one Session: its Changeset as a coloured diff with the Threads at
+  their Anchors, General Threads above it, Hand over and Approve.
 
   It follows the Session without a reload: every change to it is broadcast, and the page
   reads the Session and its Threads again. The Changeset is computed from git off the
   LiveView's process, since `git` can be slow.
+
+  A file is rendered only once it is near the viewport: until then it is a placeholder
+  as tall as the file will be, and the browser tells the page when it comes near. The file is
+  then coloured off the LiveView's process, from the whole text of each of its sides.
   """
 
   use AkshuallyWeb, :live_view
 
   import AkshuallyWeb.ThreadComponents
 
+  alias Akshually.Changeset
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.FileDiff
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -22,7 +28,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
         {:ok,
          socket
-         |> assign(composer: nil, editing: nil)
+         |> assign(composer: nil, editing: nil, requested: MapSet.new())
          |> load(session)
          |> assign_async(:changeset, fn -> load_changeset(session) end)}
 
@@ -55,11 +61,27 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
+  # and only once.
+  def handle_event("near", %{"path" => path}, socket) do
+    %{changeset: changeset, requested: requested} = socket.assigns
+
+    if changeset.ok? and listed?(changeset.result, path) and not MapSet.member?(requested, path) do
+      changeset = changeset.result
+
+      {:noreply,
+       socket
+       |> assign(:requested, MapSet.put(requested, path))
+       |> start_async({:colour, path}, fn -> Changeset.colour(changeset, path) end)}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("select_line", params, socket) do
     %{"path" => path, "side" => side, "line" => line} = params
     side = String.to_existing_atom(side)
     line = String.to_integer(line)
-
     shift? = params["shiftKey"] == true
 
     pivot =
@@ -131,6 +153,21 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
+  defp listed?(changeset, path), do: Enum.any?(changeset.files, &(&1.path == path))
+
+  @impl true
+  def handle_async({:colour, path}, {:ok, {:ok, file}}, socket) do
+    send_update(FileDiff, id: "file-" <> path, coloured: file)
+    {:noreply, socket}
+  end
+
+  def handle_async({:colour, path}, _failed, socket) do
+    {:noreply,
+     socket
+     |> assign(:requested, MapSet.delete(socket.assigns.requested, path))
+     |> put_flash(:error, "can't colour #{path}")}
+  end
+
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     {:noreply, load(socket, Reviewing.get_session!(socket.assigns.session.id))}
@@ -145,39 +182,16 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   defp general_threads(threads), do: Enum.filter(threads, &(&1.kind in [:file, :review]))
 
+  defp threads_of(threads, path),
+    do: Enum.filter(threads, &(&1.kind == :lines and &1.path == path))
+
+  # The composer, for the file it is on.
+  defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
+  defp composer_in(_composer, _path), do: nil
+
   defp drafts(threads) do
     for thread <- threads, comment <- thread.comments, comment.round_id == nil, do: comment
   end
-
-  # The Threads of `path` drawn after `line`: those anchored on the line their range ends at.
-  defp threads_after(threads, path, line) do
-    Enum.filter(threads, fn thread ->
-      thread.kind == :lines and thread.path == path and
-        thread.end_line == line_on(line, thread.side)
-    end)
-  end
-
-  # Threads of `path` whose lines aren't in the diff (outside its hunks) show above its lines.
-  defp unplaced_threads(threads, file) do
-    Enum.filter(threads, fn thread ->
-      thread.kind == :lines and thread.path == file.path and
-        not Enum.any?(file.lines, &(thread.end_line == line_on(&1, thread.side)))
-    end)
-  end
-
-  defp line_on(line, :old), do: line.old
-  defp line_on(line, :new), do: line.new
-
-  defp composer_after?(%{anchor: %{kind: :lines} = anchor}, path, line),
-    do: anchor.path == path and anchor.end == line_on(line, anchor.side)
-
-  defp composer_after?(_composer, _path, _line), do: false
-
-  defp selected?(%{anchor: %{kind: :lines} = anchor}, path, line) do
-    anchor.path == path and line_on(line, anchor.side) in anchor.start..anchor.end//1
-  end
-
-  defp selected?(_composer, _path, _line), do: false
 
   @impl true
   def render(assigns) do
@@ -230,100 +244,36 @@ defmodule AkshuallyWeb.SessionLive.Show do
             <div role="alert" class="alert alert-error">{message}</div>
           </:failed>
           <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
-          <section :for={file <- changeset.files} class="rounded-box border border-base-300">
-            <h2 class="flex items-center border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
-              {file.path}
-              <span :if={file.status != :modified} class="badge badge-sm ml-2">{file.status}</span>
-              <button
-                :if={Reviewing.outcome(@session) == nil}
-                class="btn btn-ghost btn-xs ml-auto"
-                phx-click="comment_on_file"
-                phx-value-path={file.path}
-                data-file-comment={file.path}
-              >
-                Comment on file
-              </button>
-            </h2>
-            <p :if={file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
-            <.thread
-              :for={thread <- unplaced_threads(@threads, file)}
-              thread={thread}
-              editing={@editing}
-            />
-            <div :if={not file.binary?} class="overflow-x-auto font-mono text-sm">
-              <%= for line <- file.lines do %>
-                <div
-                  data-kind={line.kind}
-                  class={[
-                    line_class(line.kind),
-                    selected?(@composer, file.path, line) && "ring-1 ring-warning"
-                  ]}
-                >
-                  <.gutter file={file} line={line} side="old" session={@session} />
-                  <.gutter file={file} line={line} side="new" session={@session} />
-                  <span class="whitespace-pre pr-3">{prefix(line.kind)}{line.text}</span>
-                </div>
-                <.thread
-                  :for={thread <- threads_after(@threads, file.path, line)}
-                  thread={thread}
-                  editing={@editing}
-                />
-                <.composer
-                  :if={composer_after?(@composer, file.path, line)}
-                  anchor={@composer.anchor}
-                />
-              <% end %>
-            </div>
-          </section>
+          <.live_component
+            :for={file <- changeset.files}
+            module={FileDiff}
+            id={"file-" <> file.path}
+            file={file}
+            threads={threads_of(@threads, file.path)}
+            composer={composer_in(@composer, file.path)}
+            editing={@editing}
+            open?={Reviewing.outcome(@session) == nil}
+          />
         </.async_result>
       </div>
+
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".NearViewport">
+        export default {
+          mounted() {
+            this.observer = new IntersectionObserver((entries) => {
+              if (entries.some((entry) => entry.isIntersecting)) {
+                this.observer.disconnect()
+                this.pushEvent("near", {path: this.el.dataset.path})
+              }
+            }, {rootMargin: "1500px 0px"})
+            this.observer.observe(this.el)
+          },
+          destroyed() {
+            this.observer.disconnect()
+          }
+        }
+      </script>
     </Layouts.app>
     """
   end
-
-  attr :file, :map, required: true
-  attr :line, :map, required: true
-  attr :side, :string, required: true
-  attr :session, :map, required: true
-
-  # The line's number on one side, which starts a Thread there when clicked.
-  defp gutter(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :number,
-        if(assigns.side == "old", do: assigns.line.old, else: assigns.line.new)
-      )
-
-    ~H"""
-    <button
-      :if={@number && Reviewing.outcome(@session) == nil}
-      type="button"
-      class="inline-block w-10 cursor-pointer select-none pr-2 text-right text-xs opacity-60 hover:opacity-100"
-      data-anchor={"#{@file.path}:#{@side}:#{@number}"}
-      phx-click="select_line"
-      phx-value-path={@file.path}
-      phx-value-side={@side}
-      phx-value-line={@number}
-    >
-      {@number}
-    </button>
-    <span
-      :if={@number == nil || Reviewing.outcome(@session) != nil}
-      class="inline-block w-10 pr-2 text-right text-xs opacity-60 select-none"
-    >
-      {@number}
-    </span>
-    """
-  end
-
-  defp line_class(:added), do: "block bg-success/15"
-  defp line_class(:removed), do: "block bg-error/15"
-  defp line_class(:hunk), do: "block bg-info/10 px-3 opacity-70"
-  defp line_class(_), do: "block"
-
-  defp prefix(:added), do: "+"
-  defp prefix(:removed), do: "-"
-  defp prefix(:context), do: " "
-  defp prefix(_), do: ""
 end
