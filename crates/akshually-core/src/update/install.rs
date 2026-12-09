@@ -159,6 +159,12 @@ impl Updater {
         self
     }
 
+    /// Updates an install built as `version`, not as this binary's own.
+    pub fn running_as(mut self, version: Version) -> Self {
+        self.running = version;
+        self
+    }
+
     /// The version the install runs now.
     pub fn running(&self) -> &Version {
         &self.running
