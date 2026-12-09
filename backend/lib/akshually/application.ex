@@ -3,12 +3,24 @@ defmodule Akshually.Application do
 
   use Application
 
-  alias Akshually.{InstallSecret, StateDir}
+  alias Akshually.{InstallSecret, StateDir, StateLock}
 
   @impl true
   def start(_type, _args) do
     # The secret is written into the directory before storage starts, so it must exist now.
     state_dir = StateDir.ensure!(StateDir.path())
+
+    # Before anything touches the database: a second backend on this state directory, even
+    # with another runtime directory, must not migrate or write it.
+    with :ok <- StateLock.acquire(state_dir) do
+      start_children(state_dir)
+    end
+  end
+
+  @impl true
+  def stop(_state), do: StateLock.release(StateDir.path())
+
+  defp start_children(state_dir) do
     secret = InstallSecret.fetch!(state_dir)
 
     # Ash reads this when it signs keyset cursors; it is derived from the install's secret
