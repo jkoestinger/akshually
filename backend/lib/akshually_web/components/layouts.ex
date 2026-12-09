@@ -13,6 +13,7 @@ defmodule AkshuallyWeb.Layouts do
   @doc """
   The layout of the Window's pages: the sidebar of Sessions beside the page.
   """
+  @spec window(map()) :: Phoenix.LiveView.Rendered.t()
   def window(assigns) do
     ~H"""
     <AkshuallyWeb.SessionLive.Sidebar.window
@@ -42,6 +43,7 @@ defmodule AkshuallyWeb.Layouts do
 
   slot :inner_block, required: true
 
+  @spec app(map()) :: Phoenix.LiveView.Rendered.t()
   def app(assigns) do
     ~H"""
     <main class="px-4 py-8 sm:px-6 lg:px-8">
@@ -64,6 +66,7 @@ defmodule AkshuallyWeb.Layouts do
   attr :flash, :map, required: true, doc: "the map of flash messages"
   attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
 
+  @spec flash_group(map()) :: Phoenix.LiveView.Rendered.t()
   def flash_group(assigns) do
     ~H"""
     <div id={@id} aria-live="polite">

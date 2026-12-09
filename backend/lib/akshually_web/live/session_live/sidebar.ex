@@ -15,6 +15,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
 
   alias Akshually.Reviewing
   alias Akshually.WindowState
+  alias AkshuallyWeb.SessionLive.Ending
   alias Phoenix.LiveView.Socket
 
   @doc "Mounts the sidebar's state and hooks on a page of the Window."
@@ -109,6 +110,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
   attr :shown, :string, default: nil
   slot :inner_block, required: true
 
+  @spec window(map()) :: Phoenix.LiveView.Rendered.t()
   def window(assigns) do
     ~H"""
     <div class={["drawer", !@collapsed && "drawer-open"]}>
@@ -157,12 +159,9 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
 
   defp label(session) do
     case {Reviewing.outcome(session), session.turn} do
-      {:approved, _} -> "Approved"
-      {:abandoned, _} -> "Abandoned"
-      {:closed, _} -> "Closed"
-      {:published, _} -> "Published"
       {nil, :human} -> "Your Turn"
       {nil, :agent} -> "Agent's Turn"
+      {outcome, _turn} -> Ending.label(outcome)
     end
   end
 end

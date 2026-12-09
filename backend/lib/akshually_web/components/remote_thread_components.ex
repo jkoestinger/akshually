@@ -14,8 +14,10 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
 
   attr :thread, :map, required: true, doc: "an `Akshually.Forge.RemoteThread`"
   attr :editing, :string, default: nil, doc: "the id of the Comment being edited, if any"
+  attr :open?, :boolean, default: true, doc: "whether the Session is still open"
 
   @doc "A Thread of the Forge, with its Comments."
+  @spec remote_thread(map()) :: Phoenix.LiveView.Rendered.t()
   def remote_thread(assigns) do
     ~H"""
     <article
@@ -54,7 +56,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
           id={"edit-#{draft.id}"}
         >
           <input type="hidden" name="_id" value={draft.id} />
-          <textarea name="body" class="textarea textarea-bordered w-full" rows="3">{draft.body}</textarea>
+          <textarea data-enter-sends name="body" class="textarea textarea-bordered w-full" rows="3">{draft.body}</textarea>
           <div class="flex gap-2">
             <button type="submit" class="btn btn-primary btn-sm">Save</button>
             <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
@@ -67,7 +69,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
             <span :if={Reviewing.draft?(draft)} class="badge badge-sm badge-outline">Draft</span>
             <span :if={draft.published_at} class="badge badge-sm badge-success">Published</span>
             <button
-              :if={Reviewing.draft?(draft)}
+              :if={@open? and Reviewing.draft?(draft)}
               class="link"
               phx-click="edit_comment"
               phx-value-id={draft.id}
@@ -75,7 +77,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
               Edit
             </button>
             <button
-              :if={Reviewing.draft?(draft)}
+              :if={@open? and Reviewing.draft?(draft)}
               class="link"
               phx-click="discard_comment"
               phx-value-id={draft.id}
@@ -93,6 +95,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
       >
         <input type="hidden" name="_id" value={@thread.id} />
         <textarea
+          data-enter-sends
           name="body"
           class="textarea textarea-bordered w-full"
           rows="3"

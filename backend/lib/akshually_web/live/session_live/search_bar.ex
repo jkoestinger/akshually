@@ -9,8 +9,15 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
 
   alias AkshuallyWeb.SessionLive.Searching
 
+  # How long the field waits after a key before it searches, so typing doesn't search each letter.
+  @debounce_ms 150
+
+  defp debounce_ms, do: @debounce_ms
+
   attr :search, :map, default: nil, doc: "the search state, nil while the field is closed"
 
+  @doc "The search field, with its count and the buttons to step through the matches."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     ~H"""
     <div id="search-keys" phx-hook=".SearchKeys"></div>
@@ -28,7 +35,7 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
         value={@search.query}
         placeholder="Search the code…"
         autocomplete="off"
-        phx-debounce="150"
+        phx-debounce={debounce_ms()}
         class="input input-sm input-bordered w-72"
       />
       <span id="search-count" class="text-sm opacity-70">{Searching.count_label(@search)}</span>

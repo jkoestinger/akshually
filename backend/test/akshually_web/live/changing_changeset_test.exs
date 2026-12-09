@@ -187,6 +187,42 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new line 3")
     end
 
+    test "keeps a Comment being written on a line, even when that line is gone",
+         %{repo: repo, session: session, view: view} do
+      view |> element(~s(button[data-anchor="lib.rs:new:2"])) |> render_click()
+      assert has_element?(view, "#composer")
+
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n")
+      agent_asks_again(session)
+      show(view)
+      assert has_element?(view, "#composer")
+
+      TestRepo.write!(repo, "lib.rs", "fn z() {}\n")
+      agent_asks_again(session)
+      show(view)
+      assert has_element?(view, "#composer")
+
+      view |> element("#composer") |> render_submit(%{body: "Still here?"})
+      assert render(view) =~ "lib.rs has no new lines 2-2"
+      assert has_element?(view, "#composer")
+    end
+
+    test "keeps a Comment being written on the Review", %{session: session, view: view} do
+      view |> element("button", "Comment on the Review") |> render_click()
+
+      agent_asks_again(session)
+      show(view)
+
+      assert has_element?(view, "#composer")
+    end
+
+    test "a Comment sent after the composer went away says so instead of crashing", %{view: view} do
+      render_hook(view, "start_thread", %{"body" => "Too late"})
+
+      assert render(view) =~ "no Comment is being written"
+      assert Process.alive?(view.pid)
+    end
+
     test "with other options shows the Changeset those options ask for",
          %{repo: repo, view: view} do
       # Every file of the Changeset is untracked, so leaving untracked files out empties it.
@@ -203,6 +239,80 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       comment_on(view, 2)
 
       refute code(view) =~ "fnb3(){}"
+    end
+  end
+
+  describe "a Changeset replaced while the page is open" do
+    defp waiting_ids(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=waiting-]")
+      |> LazyHTML.attribute("id")
+    end
+
+    test "has its placeholders made anew, so one that was near during the reload asks again",
+         %{repo: repo, session: session, conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      before = waiting_ids(view)
+      assert length(before) == 2
+
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n")
+      agent_asks_again(session)
+      render_async(view)
+
+      refute waiting_ids(view) -- before == []
+      assert length(waiting_ids(view)) == 2
+    end
+
+    test "is not coloured for a file that came near while it was loading", %{
+      repo: repo,
+      session: session,
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      TestRepo.write!(repo, "lib.rs", "fn z() {}\n")
+      agent_asks_again(session)
+
+      # The reload is on its way: the old Changeset is still shown, and nothing is made of it.
+      render_hook(view, "near", %{"path" => "lib.rs"})
+      render_async(view)
+
+      assert has_element?(view, ~s([data-file="lib.rs"][data-state="waiting"]))
+      refute code(view) =~ "fnb(){}"
+    end
+
+    test "moves Search to the new lines", %{repo: repo, session: session, view: view} do
+      render_click(view, "search_open", %{})
+      render_change(view, "search", %{"query" => "fn b"})
+      assert view |> element("#search-count") |> render() =~ "1 of 1"
+
+      TestRepo.write!(repo, "lib.rs", "fn a() {}\nfn b() {}\nfn b2() {}\n")
+      agent_asks_again(session)
+      show(view)
+
+      assert view |> element("#search-count") |> render() =~ "1 of 2"
+    end
+
+    test "can be searched at once, before it has loaded", %{session: session, conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_click(view, "search_open", %{})
+      render_change(view, "search", %{"query" => "fn b"})
+      render_async(view)
+
+      assert view |> element("#search-count") |> render() =~ "1 of 1"
+    end
+
+    test "that can't be read is said, and the old one is not passed off as the new",
+         %{repo: repo, session: session, view: view} do
+      File.rm_rf!(repo)
+      AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: :human})
+      render_async(view)
+
+      assert has_element?(view, "[role=alert].alert-error")
+      refute has_element?(view, "[data-file]")
     end
   end
 
@@ -231,6 +341,47 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       render_hook(view, "select_line", %{"path" => "other.rs", "side" => "old", "line" => "1"})
 
       refute has_element?(view, "#composer")
+    end
+
+    test "are what a page opened in a later Round starts on", %{
+      conn: conn,
+      session: session
+    } do
+      agent_asks_again(session)
+      {:ok, _} = Reviewing.give_turn_to_human(Reviewing.get_session!(session.id))
+
+      {:ok, fresh, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(fresh)
+
+      assert has_element?(fresh, ~s(button[aria-pressed="true"]), "Since last Round")
+      assert has_element?(fresh, ~s([data-file="other.rs"]))
+      refute has_element?(fresh, ~s([data-file="lib.rs"]))
+    end
+
+    test "start over from the Round just handed over, not stay on the one before", %{
+      session: session,
+      view: view
+    } do
+      agent_asks_again(session)
+      {:ok, _} = Reviewing.give_turn_to_human(Reviewing.get_session!(session.id))
+      show(view)
+      assert has_element?(view, ~s([data-file="other.rs"]))
+
+      view |> element(~s(button[data-anchor="other.rs:new:1"])) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "And this?"})
+      view |> element("button", "Hand over") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, ~s([data-file="other.rs"]))
+      assert render(view) =~ "There are no changes to review"
+    end
+
+    test "have no button to start a Thread on an old line", %{session: session, view: view} do
+      agent_asks_again(session)
+      show(view)
+
+      refute has_element?(view, ~s(button[data-hit="old"]))
+      assert has_element?(view, ~s(button[data-hit="new"]))
     end
 
     test "can be toggled off to show the full Changeset", %{session: session, view: view} do

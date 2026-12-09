@@ -24,6 +24,14 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
     view
   end
 
+  # A page opened once a Round was handed over starts on the changes since it: this shows all.
+  defp open_all(conn, session) do
+    view = open(conn, session)
+    view |> element("button", "Everything") |> render_click()
+    render_async(view)
+    view
+  end
+
   defp file(path), do: ~s([data-file="#{path}"])
   defp folded?(view, path), do: has_element?(view, file(path) <> ~s([data-folded="true"]))
   defp tick(view, path), do: view |> element(~s([data-viewed-toggle="#{path}"])) |> render_click()
@@ -59,6 +67,29 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
       assert has_element?(view, file("Cargo.lock") <> ~s([data-state="shown"]))
       assert has_element?(view, ~s([data-kind="added"]), "# lock")
+    end
+  end
+
+  describe "large files" do
+    test "start folded, with a note, when they change over 2,000 lines or take over 1 MiB",
+         %{conn: conn, repo: repo} do
+      TestRepo.write!(repo, "many.txt", String.duplicate("x\n", 2001))
+      TestRepo.write!(repo, "edge.txt", String.duplicate("x\n", 2000))
+
+      TestRepo.write!(
+        repo,
+        "wide.txt",
+        String.duplicate(String.duplicate("y", 400_000) <> "\n", 3)
+      )
+
+      {:ok, session} = Reviewing.request_review(repo)
+      view = open(conn, session)
+
+      assert folded?(view, "many.txt")
+      assert has_element?(view, file("many.txt"), "Large file")
+      assert folded?(view, "wide.txt")
+      refute folded?(view, "edge.txt")
+      refute has_element?(view, file("edge.txt"), "Large file")
     end
   end
 
@@ -190,7 +221,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "next goes through the unresolved Threads in the order of the diff, and wraps",
          %{conn: conn, session: session, threads: t} do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       # the diff's order: Cargo.lock, README.md, notes.txt
       # each visit lands the Thread at the top of the view, where the next one starts from
@@ -207,7 +238,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       session: session,
       threads: t
     } do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       Enum.reduce([t.notes, t.readme, t.lock, t.notes], nil, fn thread, from ->
         visit(view, "previous", from)
@@ -219,7 +250,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "starts from the first Thread in view when the human scrolled",
          %{conn: conn, session: session, threads: t} do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       visit(view, "next", dom_id(t.readme))
       id = dom_id(t.readme)
@@ -232,7 +263,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "skips a Resolved Thread", %{conn: conn, session: session, threads: t} do
       {:ok, _} = Reviewing.resolve_thread(t.lock)
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       visit(view, "next")
       id = dom_id(t.readme)
@@ -241,7 +272,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "unfolds the file the Thread is in, and leaves its viewed tick",
          %{conn: conn, session: session, threads: t} do
-      view = open(conn, session)
+      view = open_all(conn, session)
       tick(view, "Cargo.lock")
       assert folded?(view, "Cargo.lock")
 
@@ -255,7 +286,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
     test "does nothing when no Thread is unresolved", %{conn: conn, session: session, threads: t} do
       for thread <- Map.values(t), do: {:ok, _} = Reviewing.resolve_thread(thread)
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       visit(view, "next")
 
@@ -263,7 +294,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
     end
 
     test "has buttons for it in the header", %{conn: conn, session: session} do
-      view = open(conn, session)
+      view = open_all(conn, session)
 
       assert has_element?(view, ~s([data-visit="next"]))
       assert has_element?(view, ~s([data-visit="previous"]))
@@ -276,9 +307,21 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
       assert has_element?(view, "[data-shortcuts-open]")
 
-      for key <- ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++ ["Ctrl+F or Cmd+F"] do
+      for key <-
+            ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++
+              ["Ctrl+F or Cmd+F", "Shift+Enter or Alt+Enter", "Ctrl+C or Cmd+C"] do
         assert has_element?(view, "#shortcuts kbd", key), "#{key} is not listed"
       end
+    end
+
+    test "Enter sends a Comment: the composer's field is marked for the page's keys",
+         %{conn: conn, session: session} do
+      view = open(conn, session)
+      render_hook(view, "select_line", %{"path" => "notes.txt", "side" => "new", "line" => "1"})
+      render_hook(view, "near", %{"path" => "notes.txt"})
+      render_async(view)
+
+      assert has_element?(view, "#composer textarea[data-enter-sends]")
     end
 
     test "Escape discards a Comment being written, by cancelling its composer",
@@ -308,8 +351,10 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
       view = open(conn, session)
 
-      assert view |> element("#general details p") |> render() |> text() == long
-      assert has_element?(view, "#general details p.break-words")
+      assert view |> element("#general details .markdown") |> render() |> text() |> String.trim() ==
+               long
+
+      assert has_element?(view, "#general details .markdown.break-words")
       assert has_element?(view, "#general article.break-words")
     end
   end

@@ -206,6 +206,19 @@ defmodule Akshually.Reviewing do
     end
   end
 
+  @doc """
+  The tree of the work on disk now, to tell whether a Changeset read earlier (its `tree`) is
+  still what the work is: much cheaper than reading the Changeset again. `{:ok, nil}` for a
+  Session reviewing a commit range, which the disk doesn't change.
+  """
+  @spec work_tree(Session.t()) :: {:ok, String.t() | nil} | {:error, String.t()}
+  def work_tree(%Session{repo: repo} = session) do
+    case reviews(session) do
+      [%{range: range} | _] when not is_nil(range) -> {:ok, nil}
+      _branch -> Changeset.snapshot(repo)
+    end
+  end
+
   # --- Pull Requests ---
 
   @doc """
@@ -544,6 +557,20 @@ defmodule Akshually.Reviewing do
   @doc "Whether `comment` is a Draft: no Round carried it and no Publish sent it."
   @spec draft?(Comment.t()) :: boolean()
   defdelegate draft?(comment), to: Drafts
+
+  @doc "Whether `thread`, whose Comments are loaded, is more than the human's Drafts."
+  @spec sent?(Thread.t()) :: boolean()
+  defdelegate sent?(thread), to: ThreadRules
+
+  @doc "Splits what the human wrote into the Comment's body and the code it suggests, if any."
+  @spec read_suggestion(String.t()) :: {String.t(), String.t() | nil}
+  defdelegate read_suggestion(text), to: Akshually.Reviewing.SuggestionMarkdown, as: :read
+
+  @doc "The text the human edits for a Comment: its body, with its suggestion written in."
+  @spec write_suggestion(String.t(), String.t() | nil) :: String.t()
+  defdelegate write_suggestion(body, suggestion),
+    to: Akshually.Reviewing.SuggestionMarkdown,
+    as: :write
 
   # --- Threads, Comments and Rounds ---
 

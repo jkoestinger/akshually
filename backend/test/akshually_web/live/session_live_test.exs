@@ -127,10 +127,74 @@ defmodule AkshuallyWeb.SessionLiveTest do
       refute has_element?(view, "button", "Approve")
     end
 
+    test "Close asks first, and Cancel keeps the Session as it was", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Close") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-confirm]",
+               "Abandon this Session? The agent is told to stop."
+             )
+
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+
+      view |> element("[data-confirm] button", "Cancel") |> render_click()
+
+      refute has_element?(view, "[data-confirm]")
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+    end
+
+    test "Approve with Drafts not yet handed over asks first, with their number", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Approve") |> render_click()
+
+      assert has_element?(view, "[data-confirm]", "1 Draft")
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+
+      view |> element("[data-confirm] button", "Approve") |> render_click()
+
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :approved
+    end
+
+    test "an ended Session's Drafts can no longer be edited or discarded", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      assert has_element?(view, ~s([data-thread="T1"] button), "Edit")
+
+      {:ok, _} = Reviewing.approve(session)
+
+      assert has_element?(view, ~s([data-thread="T1"]), "Why?")
+      refute has_element?(view, ~s([data-thread="T1"] button), "Edit")
+      refute has_element?(view, ~s([data-thread="T1"] button), "Discard")
+    end
+
+    test "Approve is not offered during the agent's Turn", %{conn: conn, session: session} do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      refute has_element?(view, "button", "Approve")
+      assert has_element?(view, "button", "Take the Turn back")
+    end
+
     test "Close abandons the Session, telling the agent to stop", %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       view |> element("button", "Close") |> render_click()
+      view |> element("[data-confirm] button", "Abandon") |> render_click()
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :abandoned
       assert render(view) =~ "Abandoned"
@@ -175,7 +239,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
       line(view, "lib.rs", "new", 2) |> render_click()
       comment(view, "Why `b`?")
 
-      assert has_element?(view, ~s([data-thread="T1"]), "Why `b`?")
+      assert has_element?(view, ~s([data-thread="T1"]), "Why b?")
       assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new line 2")
       refute has_element?(view, "#composer")
     end
@@ -198,6 +262,18 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
       assert has_element?(view, ~s([data-layout="side_by_side"] [data-thread="T1"]), "old line 1")
       assert has_element?(view, ~s([data-layout="side_by_side"] [data-thread="T2"]), "new line 2")
+    end
+
+    test "side by side puts a Thread under the side it is on", %{view: view} do
+      view |> element("button", "Side by side") |> render_click()
+
+      line(view, "README.md", "old", 1) |> render_click()
+      comment(view, "Keep it.")
+      line(view, "lib.rs", "new", 2) |> render_click()
+      comment(view, "Why `b`?")
+
+      assert has_element?(view, ~s(.viewer-row > .annot-old [data-thread="T1"]))
+      assert has_element?(view, ~s(.viewer-row > .annot-new [data-thread="T2"]))
     end
 
     test "starts on a line of the old side", %{view: view} do

@@ -49,7 +49,11 @@ defmodule AkshuallyWeb.UpdateNotice do
         assign(socket, :update_error, nil)
 
       {:error, :no_shell} ->
-        assign(socket, :update_error, "The app's shell isn't there to do that.")
+        assign(
+          socket,
+          :update_error,
+          "there is no app shell here to do that; start akshually from its app and try again"
+        )
 
       {:error, :nothing_to_install} ->
         assign(socket, :update_error, nil)
@@ -60,6 +64,7 @@ defmodule AkshuallyWeb.UpdateNotice do
   attr :notice, :map, default: nil
   attr :error, :string, default: nil
 
+  @spec notice(map()) :: Phoenix.LiveView.Rendered.t()
   def notice(assigns) do
     ~H"""
     <div :if={@notice} id="update-notice" role="status" class="alert alert-info m-2">
@@ -68,7 +73,7 @@ defmodule AkshuallyWeb.UpdateNotice do
         <span :if={@notice.error} class="text-sm">{@notice.error}</span>
         <span :if={@error} class="text-sm">{@error}</span>
         <span :if={@notice.stage == :installed and not @notice.shell?} class="text-sm">
-          Quit and restart akshually to use it.
+          Quit and restart Akshually to use it.
         </span>
         <span :if={@notice.stage == :installed and @notice.waiting != []} class="text-sm">
           Restarting ends the waiting `review` calls of {Enum.join(@notice.waiting, ", ")}; those agents run it again.
@@ -99,8 +104,8 @@ defmodule AkshuallyWeb.UpdateNotice do
     """
   end
 
-  defp headline(%{stage: :available, version: version}), do: "akshually #{version} is available."
-  defp headline(%{stage: :installing, version: version}), do: "Installing akshually #{version}..."
-  defp headline(%{stage: :installed, version: version}), do: "akshually #{version} is installed."
-  defp headline(%{stage: :failed, version: version}), do: "Couldn't install akshually #{version}."
+  defp headline(%{stage: :available, version: version}), do: "Akshually #{version} is available."
+  defp headline(%{stage: :installing, version: version}), do: "Installing Akshually #{version}..."
+  defp headline(%{stage: :installed, version: version}), do: "Akshually #{version} is installed."
+  defp headline(%{stage: :failed, version: version}), do: "Couldn't install Akshually #{version}."
 end

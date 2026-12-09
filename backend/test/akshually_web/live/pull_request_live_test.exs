@@ -182,6 +182,7 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       view |> element("button", "Close") |> render_click()
+      view |> element("[data-confirm] button", "Close Session") |> render_click()
 
       assert render(view) =~ "Abandoned"
     end

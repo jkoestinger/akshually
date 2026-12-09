@@ -54,7 +54,7 @@ defmodule AkshuallyWeb.WindowToken do
     cond do
       same?(conn.query_params["token"], token) -> exchange(conn, token)
       same?(get_session(conn, @key), token) -> conn
-      true -> conn |> send_resp(401, "Open akshually's pages from its Window.") |> halt()
+      true -> conn |> send_resp(401, "open the page from the Akshually Window") |> halt()
     end
   end
 

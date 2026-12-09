@@ -34,6 +34,7 @@ defmodule AkshuallyWeb.LocalCoReviewLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
     view |> element("button", "Close") |> render_click()
+    view |> element("[data-confirm] button", "Close Session") |> render_click()
 
     assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :closed
     assert render(view) =~ "Closed"

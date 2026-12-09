@@ -40,7 +40,21 @@ defmodule Akshually.HighlightTest do
       "a.md" => "# Title",
       "a.sh" => ~s|echo "x"|,
       "a.html" => ~s|<div class="x">y</div>|,
-      "a.css" => "a { color: red; }"
+      "a.css" => "a { color: red; }",
+      "a.c" => ~s|int main(void) { return 0; }|,
+      "a.h" => ~s|int main(void);|,
+      "a.cpp" => ~s|class A { int a = 1; };|,
+      "a.java" => ~s|class A { String a = "x"; }|,
+      "a.rb" => ~s|def a\n  "x"\nend|,
+      "Dockerfile" => ~s|FROM alpine:3|,
+      "a.sql" => ~s|SELECT a FROM b WHERE c = 1;|,
+      "a.php" => ~s|<?php echo "x";|,
+      "a.kt" => ~s|fun main() { val a = "x" }|,
+      "a.swift" => ~s|let a = "x"|,
+      "a.lua" => ~s|local a = "x"|,
+      "a.cs" => ~s|class A { string a = "x"; }|,
+      "a.scss" => "a { b { color: red; } }",
+      "Makefile" => "all:\n\techo x"
     }
 
     for {path, snippet} <- snippets do

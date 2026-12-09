@@ -23,6 +23,10 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.Searching
+  alias Phoenix.LiveView.AsyncResult
+
+  # How often the disk is looked at while it is the human's Turn.
+  @disk_check_ms 3_000
 
   @doc "The page starts out showing the full Changeset, with nothing on offer, and starts checking."
   @spec init(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -32,6 +36,8 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     assign(socket,
       offered: false,
       view: :full,
+      generation: nil,
+      loading_generation: nil,
       since_available: false,
       base_available: false,
       forge_etag: nil,
@@ -103,20 +109,76 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   def forge_checked(socket, _unchanged_or_failed), do: socket
 
-  @doc "Reads the Changeset in the view chosen, off the page's process."
+  @doc """
+  Reads the Changeset in the view chosen, off the page's process. The one shown stays on
+  screen, marked loading, until the new one lands (`changeset_loaded/2`).
+  """
   @spec load_changeset(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def load_changeset(socket) do
     %{session: session, view: view} = socket.assigns
+    generation = System.unique_integer([:positive, :monotonic])
 
-    assign_async(socket, [:changeset, :viewed], fn ->
+    socket
+    |> assign(
+      loading_generation: generation,
+      changeset: loading(socket.assigns[:changeset]),
+      viewed: loading(socket.assigns[:viewed])
+    )
+    |> start_async(:changeset, fn ->
       case Reviewing.changeset(session, view) do
         {:ok, changeset} ->
-          {:ok, %{changeset: changeset, viewed: Reviewing.viewed_paths(session, changeset)}}
+          {:ok, generation, changeset, Reviewing.viewed_paths(session, changeset)}
 
         {:error, message} ->
-          {:error, message}
+          {:error, generation, message}
       end
     end)
+  end
+
+  defp loading(%AsyncResult{} = result), do: AsyncResult.loading(result)
+  defp loading(nil), do: AsyncResult.loading()
+
+  @doc """
+  The Changeset arrived. It gets a generation of its own: what is coloured or rendered for
+  it, and the placeholders waiting for it, carry that number, so nothing made for an earlier
+  Changeset is ever drawn into this one. Search runs again over the new lines. A Changeset
+  that can't be read replaces the one shown, so a view that was not loaded is not passed off
+  as the one chosen.
+  """
+  @spec changeset_loaded(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def changeset_loaded(socket, {:ok, {:ok, generation, changeset, viewed}}) do
+    if generation == socket.assigns.loading_generation do
+      socket
+      |> assign(
+        generation: generation,
+        changeset: AsyncResult.ok(socket.assigns.changeset, changeset),
+        viewed: AsyncResult.ok(socket.assigns.viewed, viewed)
+      )
+      |> Searching.refresh()
+    else
+      socket
+    end
+  end
+
+  def changeset_loaded(socket, {:ok, {:error, generation, message}}) do
+    if generation == socket.assigns.loading_generation,
+      do: changeset_failed(socket, {:error, message}),
+      else: socket
+  end
+
+  def changeset_loaded(socket, {:exit, reason}),
+    do:
+      changeset_failed(
+        socket,
+        {:error, "can't read the changes: #{Exception.format_exit(reason)}"}
+      )
+
+  defp changeset_failed(socket, error) do
+    assign(socket,
+      generation: nil,
+      changeset: AsyncResult.failed(AsyncResult.loading(), error),
+      viewed: AsyncResult.failed(AsyncResult.loading(), error)
+    )
   end
 
   @doc "The timer ran: look at the disk, and again later."
@@ -133,21 +195,42 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
     # In the view shown, to compare like with like.
     if checking?(session) and changeset.ok? do
-      start_async(socket, :check_disk, fn -> Reviewing.changeset(session, view) end)
+      shown = changeset.result.tree
+
+      start_async(socket, :check_disk, fn -> disk_change(session, view, shown) end)
     else
       socket
     end
   end
 
-  @doc "What the disk check found: offers a reload when the work is not what is shown."
+  # The tree of the work is cheap to read: only when it is not the one shown is the Changeset
+  # read again, because the tree has the untracked files a Session may exclude, and only a
+  # change in the files shown is worth a reload.
+  defp disk_change(session, view, shown) do
+    case Reviewing.work_tree(session) do
+      {:ok, ^shown} ->
+        {:ok, :unchanged}
+
+      {:ok, tree} when is_binary(tree) ->
+        with {:ok, fresh} <- Reviewing.changeset(session, view), do: {:ok, {:files, fresh.files}}
+
+      other ->
+        other
+    end
+  end
+
+  @doc "What the disk check found: offers a reload when the files shown would change."
   @spec checked(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
-  def checked(socket, {:ok, {:ok, fresh}}) do
+  def checked(socket, {:ok, {:ok, :unchanged}}), do: assign(socket, :offered, false)
+
+  def checked(socket, {:ok, {:ok, {:files, files}}}) do
     %{session: session, changeset: changeset} = socket.assigns
 
-    offered =
-      checking?(session) and changeset.ok? and fresh.files != changeset.result.files
-
-    assign(socket, :offered, offered)
+    assign(
+      socket,
+      :offered,
+      checking?(session) and changeset.ok? and files != changeset.result.files
+    )
   end
 
   # A repository that went away or broke has nothing to offer.
@@ -174,7 +257,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   """
   @spec changed(Phoenix.LiveView.Socket.t(), :human | :agent) :: Phoenix.LiveView.Socket.t()
   def changed(socket, by) do
-    session = Reviewing.get_session!(socket.assigns.session.id)
+    session = socket.assigns.session
 
     view =
       cond do
@@ -202,6 +285,27 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   def rewound(socket), do: socket
 
+  @doc """
+  A page opened once a Round was handed over starts on the changes since it, as the Rust app
+  did, and the changes since the last Round are the ones since the Round just handed over
+  after the human hands over another.
+  """
+  @spec start_view(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def start_view(%{assigns: %{since_available: true}} = socket),
+    do: assign(socket, :view, :since_last_round)
+
+  def start_view(socket), do: socket
+
+  @doc "The human handed over a Round: the changes shown, if since the last Round, are redrawn."
+  @spec handed_over(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def handed_over(%{assigns: %{view: :since_last_round}} = socket) do
+    socket
+    |> assign(:session, Reviewing.get_session!(socket.assigns.session.id))
+    |> redraw()
+  end
+
+  def handed_over(socket), do: socket
+
   @doc "The human chose which changes to see."
   @spec show(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
   def show(socket, "since_last_round") when socket.assigns.since_available,
@@ -220,8 +324,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
         do: send_update(FileDiff, id: "file-" <> path, rendered: nil)
 
     socket
-    |> assign(requested: MapSet.new(), rendered: %{}, composer: nil)
-    |> Searching.refresh()
+    |> assign(requested: MapSet.new(), rendered: %{})
     |> load_changeset()
   end
 
@@ -253,7 +356,11 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   defp watching?(session), do: session.source == :pull_request and session.ending == nil
 
   defp schedule do
-    Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))
+    Process.send_after(
+      self(),
+      :tick_disk,
+      Application.get_env(:akshually, :disk_check_ms, @disk_check_ms)
+    )
   end
 
   attr :offered, :boolean, required: true
@@ -264,6 +371,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   attr :pull_request_state, :atom, default: :open
 
   @doc "The banner offering a reload, and the choice of which changes to see."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     ~H"""
     <div

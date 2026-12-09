@@ -97,7 +97,7 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
 
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, @notice, "restart akshually")
+    assert has_element?(view, @notice, "restart Akshually")
     refute has_element?(view, "#{@notice} button", "Restart")
   end
 

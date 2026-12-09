@@ -273,7 +273,9 @@ defmodule Akshually.Changeset do
 
     files =
       for file <- changeset.files do
-        generated? = Map.get_lazy(attributes, file.path, fn -> generated_by_content?(file) end)
+        generated? =
+          Map.get_lazy(attributes, file.path, fn -> generated_by_content?(changeset, file) end)
+
         %{file | generated?: generated?}
       end
 
@@ -298,16 +300,36 @@ defmodule Akshually.Changeset do
     end
   end
 
-  defp generated_by_content?(%FileDiff{binary?: true}), do: false
+  defp generated_by_content?(_changeset, %FileDiff{binary?: true}), do: false
 
-  defp generated_by_content?(file) do
+  defp generated_by_content?(changeset, file) do
     Path.basename(file.path) in @generated_names or
-      Enum.any?(file.lines, fn line ->
-        number = if file.status == :deleted, do: line.old, else: line.new
+      Enum.any?(head(changeset, file), &String.contains?(&1, "@generated"))
+  end
 
-        is_integer(number) and number <= @marker_lines and
-          String.contains?(line.text, "@generated")
-      end)
+  # The first lines of the file, as the diff shows them when it starts at the top, else as
+  # the file has them: a change far down a file still leaves its header where it was. A
+  # Forge's file is not fetched for this.
+  defp head(changeset, file) do
+    side = if file.status == :deleted, do: :old, else: :new
+
+    in_diff =
+      for line <- file.lines,
+          number = Map.get(line, side),
+          is_integer(number) and number <= @marker_lines,
+          do: {number, line.text}
+
+    if Enum.any?(in_diff, &(elem(&1, 0) == 1)) or changeset.repo == nil do
+      Enum.map(in_diff, &elem(&1, 1))
+    else
+      case text(changeset, side, file.path) do
+        {:ok, text} ->
+          text |> String.split("\n", parts: @marker_lines + 1) |> Enum.take(@marker_lines)
+
+        {:error, _message} ->
+          Enum.map(in_diff, &elem(&1, 1))
+      end
+    end
   end
 
   # `%{path => true | false}` for the files whose `linguist-generated` attribute is set or unset.

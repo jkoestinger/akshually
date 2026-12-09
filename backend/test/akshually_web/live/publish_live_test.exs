@@ -58,6 +58,28 @@ defmodule AkshuallyWeb.PublishLiveTest do
   defp line(view, side, number),
     do: element(view, ~s(button[data-anchor="lib.rs:#{side}:#{number}"]))
 
+  describe "going from Thread to Thread" do
+    test "includes the Threads already on the Forge, with the human's own", %{view: view} do
+      render_hook(view, "visit_thread", %{"direction" => "next", "from" => nil})
+      assert_push_event(view, "visit_thread", %{id: "remote-thread-PRT_1"})
+
+      line(view, "new", 1) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
+
+      {:ok, ids} =
+        {:ok,
+         view
+         |> render()
+         |> LazyHTML.from_fragment()
+         |> LazyHTML.query("article[id^=thread-]")
+         |> LazyHTML.attribute("id")}
+
+      render_hook(view, "visit_thread", %{"direction" => "next", "from" => "remote-thread-PRT_1"})
+      assert_push_event(view, "visit_thread", %{id: id})
+      assert id in ids
+    end
+  end
+
   describe "Drafts" do
     test "are written on a line range, a file and the Review, and are shown as Drafts", %{
       view: view
@@ -72,15 +94,22 @@ defmodule AkshuallyWeb.PublishLiveTest do
       assert has_element?(view, "[data-thread=T2] .badge", "Draft")
     end
 
-    test "are edited and discarded by the human who wrote them", %{view: view} do
+    test "are edited by the human who wrote them", %{view: view} do
       line(view, "new", 2) |> render_click()
       view |> element("#composer") |> render_submit(%{body: "Name this."})
 
       view |> element("[data-thread=T1] button", "Edit") |> render_click()
       view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "Name that."})
+
       assert has_element?(view, "[data-thread=T1]", "Name that.")
+    end
+
+    test "are discarded by the human who wrote them", %{view: view} do
+      line(view, "new", 2) |> render_click()
+      view |> element("#composer") |> render_submit(%{body: "Name this."})
 
       view |> element("[data-thread=T1] button", "Discard") |> render_click()
+
       refute has_element?(view, "[data-thread=T1]")
     end
 
@@ -93,6 +122,7 @@ defmodule AkshuallyWeb.PublishLiveTest do
       view |> element("#composer") |> render_submit(%{body: "Name this."})
 
       {:ok, reopened, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(reopened)
 
       assert has_element?(reopened, "[data-thread=T1] .badge", "Draft")
     end
@@ -108,8 +138,14 @@ defmodule AkshuallyWeb.PublishLiveTest do
                ~s([data-remote-thread="PRT_1"] [data-reply-draft] .badge),
                "Draft"
              )
+    end
+
+    test "has the human's reply Draft discarded", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
 
       view |> element(~s([data-remote-thread="PRT_1"] button), "Discard") |> render_click()
+
       refute has_element?(view, "[data-reply-draft]")
     end
   end

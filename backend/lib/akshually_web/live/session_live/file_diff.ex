@@ -32,6 +32,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
      |> assign_new(:marks, fn -> %{} end)
      |> assign_new(:folded, fn -> nil end)
      |> assign_new(:viewed?, fn -> false end)
+     |> assign_new(:generation, fn -> nil end)
+     |> assign_new(:view, fn -> :full end)
      |> assign(assigns)
      |> start_folded()}
   end
@@ -51,9 +53,19 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp forget_old_file(socket, _without_file), do: socket
 
   defp start_folded(%{assigns: %{folded: nil, file: file, viewed?: viewed?}} = socket),
-    do: assign(socket, :folded, file.generated? or viewed?)
+    do: assign(socket, :folded, file.generated? or viewed? or large?(file))
 
   defp start_folded(socket), do: socket
+
+  # A file that changes more than this many lines, or whose diff takes more than this many
+  # bytes, starts folded: drawing it would drown the rest of the Review.
+  @large_lines 2_000
+  @large_bytes 1024 * 1024
+
+  defp large?(file) do
+    changed = Enum.count(file.lines, &(&1.kind in [:added, :removed]))
+    changed > @large_lines or Enum.sum_by(file.lines, &byte_size(&1.text)) > @large_bytes
+  end
 
   @impl true
   def handle_event("toggle_fold", _params, socket),
@@ -90,6 +102,9 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         {@file.path}
         <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
         <span :if={@file.generated?} class="badge badge-sm badge-ghost">Generated file</span>
+        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-ghost">
+          Large file
+        </span>
         <span class="ml-auto flex items-center gap-2 font-sans">
           <button
             :if={markdown?(@file)}
@@ -125,15 +140,14 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         <p :if={@file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
         <.thread
-          :for={
-            thread <- if(@coloured && !@rendered, do: unplaced(@threads, @coloured), else: @threads)
-          }
+          :for={thread <- shown_above(@threads, @coloured, @rendered)}
           thread={thread}
           editing={@editing}
+          open?={@open?}
         />
         <div
           :if={state(@file, @coloured, @rendered) == "waiting"}
-          id={"waiting-" <> @file.path}
+          id={"waiting-#{@generation}-#{@file.path}"}
           phx-hook="AkshuallyWeb.SessionLive.Show.NearViewport"
           data-path={@file.path}
           style={"min-height: #{length(@file.lines) * 1.25}rem"}
@@ -144,12 +158,18 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           class="viewer overflow-x-auto text-sm font-mono"
         >
           <%= for line <- marked(@coloured.lines, @marks) do %>
-            <.diff_line line={line} path={@file.path} open?={@open?} composer={@composer} />
+            <.diff_line
+              line={line}
+              path={@file.path}
+              open?={hits(@open?, @view)}
+              composer={@composer}
+            />
             <.annotations
               threads={after_numbers(@threads, line.old, line.new)}
               composer={@composer}
               numbers={{line.old, line.new}}
               editing={@editing}
+              open?={@open?}
             />
           <% end %>
         </div>
@@ -159,13 +179,15 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         >
           <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
             <div data-row class="viewer-row">
-              <.row row={row} path={@file.path} open?={@open?} composer={@composer} />
+              <.row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />
             </div>
             <.annotations
               threads={after_numbers(@threads, row_old(row), row_new(row))}
               composer={@composer}
               numbers={{row_old(row), row_new(row)}}
               editing={@editing}
+              open?={@open?}
+              sbs?
             />
           <% end %>
         </div>
@@ -248,10 +270,27 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :composer, :map, default: nil
   attr :numbers, :any, required: true, doc: "the old and new line numbers it follows"
   attr :editing, :string, default: nil
+  attr :open?, :boolean, default: true
+  attr :sbs?, :boolean, default: false, doc: "side by side: a Thread is under its own side"
+
+  defp annotations(%{sbs?: true} = assigns) do
+    assigns = assign(assigns, :composer_here?, composer_after?(assigns.composer, assigns.numbers))
+
+    ~H"""
+    <div :if={@threads != [] or @composer_here?} data-annotations class="viewer-row">
+      <div :for={thread <- @threads} class={"annot-#{thread.side}"}>
+        <.thread thread={thread} editing={@editing} open?={@open?} />
+      </div>
+      <div :if={@composer_here?} class={"annot-#{@composer.anchor.side}"}>
+        <.composer anchor={@composer.anchor} />
+      </div>
+    </div>
+    """
+  end
 
   defp annotations(assigns) do
     ~H"""
-    <.thread :for={thread <- @threads} thread={thread} editing={@editing} />
+    <.thread :for={thread <- @threads} thread={thread} editing={@editing} open?={@open?} />
     <.composer :if={composer_after?(@composer, @numbers)} anchor={@composer.anchor} />
     """
   end
@@ -260,7 +299,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   # hunk header or note across both.
   attr :row, :any, required: true
   attr :path, :string, required: true
-  attr :open?, :boolean, required: true
+  attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
   defp row(%{row: {:full, line}} = assigns) do
@@ -283,7 +322,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :line, :map, default: nil
   attr :side, :string, required: true
   attr :path, :string, required: true
-  attr :open?, :boolean, required: true
+  attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
   defp cell(%{line: nil} = assigns) do
@@ -304,7 +343,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-gutter={cell_gutter(@line, @side)}
       data-search={@line.mark}
       class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
-    ><.hit :if={@open? and @number} path={@path} side={@side} number={@number} />{Phoenix.HTML.raw(
+    ><.hit :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} />{Phoenix.HTML.raw(
       @line.html
     )}</span>
     """
@@ -322,7 +361,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   # The buttons over the two numbers start a Thread on that side of the line.
   attr :line, :map, required: true
   attr :path, :string, required: true
-  attr :open?, :boolean, required: true
+  attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
   defp diff_line(assigns) do
@@ -337,8 +376,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-gutter={gutter(@line)}
       data-search={@line.mark}
       class={["viewer-line", @selected? && "viewer-line-selected"]}
-    ><.hit :if={@open? and @line.old} path={@path} side="old" number={@line.old} /><.hit
-      :if={@open? and @line.new}
+    ><.hit :if={hit?(@open?, "old") and @line.old} path={@path} side="old" number={@line.old} /><.hit
+      :if={hit?(@open?, "new") and @line.new}
       path={@path}
       side="new"
       number={@line.new}
@@ -366,6 +405,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     ></button>
     """
   end
+
+  # Where a line can be clicked to start a Thread: both sides, or in the changes since the
+  # last Round only the new one, since an old line there is the Round's code, which a Thread
+  # can't be anchored on.
+  defp hits(false, _view), do: false
+  defp hits(true, :since_last_round), do: :new_only
+  defp hits(true, _view), do: true
+
+  defp hit?(open, "new"), do: open != false
+  defp hit?(open, "old"), do: open == true
 
   # The side a line is on, for the Threads that start on it: a removed line is on the old side,
   # a context or added one on the new.
@@ -398,6 +447,11 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp after_numbers(threads, old, new) do
     Enum.filter(threads, &(&1.end_line == number_on(%{old: old, new: new}, &1.side)))
   end
+
+  # A Rendered view has no lines to put a Thread after, and is not drawn with Threads.
+  defp shown_above(_threads, _coloured, rendered) when rendered != nil, do: []
+  defp shown_above(threads, nil, _rendered), do: threads
+  defp shown_above(threads, coloured, _rendered), do: unplaced(threads, coloured)
 
   # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
   defp unplaced(threads, coloured) do

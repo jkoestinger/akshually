@@ -23,6 +23,41 @@ defmodule AkshuallyWeb.ConversationLiveTest do
 
   @t1 ~s([data-thread="T1"])
 
+  describe "a Comment in a local Thread" do
+    test "is drawn as markdown, with raw HTML dropped", %{view: view, session: session} do
+      {:ok, _} =
+        Reviewing.start_thread(
+          session,
+          %{kind: :review},
+          "Use **bold** here <script>alert(1)</script>, see [docs](https://example.com)."
+        )
+
+      render_async(view)
+
+      assert has_element?(view, "#general .markdown strong", "bold")
+      assert has_element?(view, ~s(#general .markdown a[href="https://example.com"]), "docs")
+      refute render(view) =~ "<script>alert"
+    end
+  end
+
+  describe "an id the page no longer has" do
+    test "says so instead of crashing, for a Comment and for a Thread", %{view: view} do
+      gone = Ash.UUID.generate()
+
+      for {event, params} <- [
+            {"discard_comment", %{"id" => gone}},
+            {"keep_comment", %{"id" => gone}},
+            {"save_comment", %{"_id" => gone, "body" => "x"}},
+            {"resolve", %{"id" => gone}},
+            {"reopen", %{"id" => gone}},
+            {"reply", %{"thread" => gone, "body" => "x"}}
+          ] do
+        assert render_hook(view, event, params) =~ "is no longer there"
+        assert Process.alive?(view.pid)
+      end
+    end
+  end
+
   describe "the human in a Thread" do
     test "replies, and the reply is a Draft that goes with the next Round", %{
       view: view,

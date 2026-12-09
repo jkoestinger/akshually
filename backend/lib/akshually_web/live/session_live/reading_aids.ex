@@ -34,7 +34,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
   def thread_to_visit([], _direction, _from, _visiting), do: nil
 
   def thread_to_visit(threads, direction, from, visiting) do
-    at = if from, do: Enum.find_index(threads, &("thread-" <> &1.id == from))
+    at = if from, do: Enum.find_index(threads, &(dom_id(&1) == from))
     last = length(threads) - 1
 
     index =
@@ -62,8 +62,13 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
       &(&1.kind == :lines and not &1.outdated and is_nil(&1.resolved_by) and
           Map.has_key?(order, &1.path))
     )
-    |> Enum.sort_by(&{order[&1.path], &1.start_line, &1.number})
+    |> Enum.sort_by(&{order[&1.path], &1.start_line, Map.get(&1, :number, 0)})
   end
+
+  @doc "The id of the element a Thread is drawn in, which the browser scrolls to."
+  @spec dom_id(map()) :: String.t()
+  def dom_id(%Akshually.Forge.RemoteThread{id: id}), do: "remote-thread-" <> id
+  def dom_id(%{id: id}), do: "thread-" <> id
 
   attr :changeset, :any, required: true, doc: "the page's Changeset, an async result"
 
@@ -84,11 +89,18 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
        {"Shift+Enter", "Previous match"},
        {"Escape", "Close Search"}
      ]},
-    {"Writing a Comment", [{"Escape", "Discard an empty Comment, or the selected lines"}]},
+    {"Writing a Comment",
+     [
+       {"Enter", "Send the Comment"},
+       {"Shift+Enter or Alt+Enter", "New line in the Comment"},
+       {"Escape", "Discard an empty Comment, or the selected lines"},
+       {"Ctrl+C or Cmd+C", "Copy the selected lines"}
+     ]},
     {"Help", [{"?", "Show these shortcuts"}]}
   ]
 
   @doc "The header's row of aids."
+  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     assigns = assign(assigns, totals: totals(assigns.changeset), shortcuts: @shortcuts)
 
@@ -148,11 +160,15 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
         // do is the server's (Threads) or the page's (scrolling); they are ignored while a
         // field has the keys, and with Ctrl, Cmd or Alt held.
         const TOP = 64 // where a jump puts the thing it went to: under the sticky search bar
+        const SETTLE_MS = 250 // how long after a jump to check that what drew above didn't move it
 
         export default {
           mounted() {
             this.onKey = (event) => this.key(event)
             window.addEventListener("keydown", this.onKey)
+            // Ctrl+C or Cmd+C with lines picked for a Comment and no text selected copies them.
+            this.onCopy = (event) => this.copyPicked(event)
+            window.addEventListener("keydown", this.onCopy)
             this.el.addEventListener("click", (event) => {
               const button = event.target.closest("[data-visit]")
               if (button) this.visit(button.dataset.visit)
@@ -162,8 +178,32 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
           },
           destroyed() {
             window.removeEventListener("keydown", this.onKey)
+            window.removeEventListener("keydown", this.onCopy)
+          },
+          // In a Comment, Enter sends it, and Shift+Enter or Alt+Enter starts a new line.
+          enter(event) {
+            const text = event.target
+            if (event.key !== "Enter" || event.isComposing || !text.matches || !text.matches("textarea[data-enter-sends]")) return false
+            if (event.ctrlKey || event.metaKey) return false
+            event.preventDefault()
+            if (event.shiftKey || event.altKey) {
+              text.setRangeText("\n", text.selectionStart, text.selectionEnd, "end")
+              text.dispatchEvent(new Event("input", {bubbles: true}))
+            } else if (text.value.trim() !== "") {
+              text.form.requestSubmit()
+            }
+            return true
+          },
+          copyPicked(event) {
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "c") return
+            if (String(window.getSelection()).length > 0) return
+            const picked = [...document.querySelectorAll("#diffs .viewer-line-selected")]
+            if (picked.length === 0 || !navigator.clipboard) return
+            event.preventDefault()
+            navigator.clipboard.writeText(picked.map((el) => el.textContent).join("\n"))
           },
           key(event) {
+            if (this.enter(event)) return
             if (event.ctrlKey || event.metaKey || event.altKey) return
             const target = event.target
             const field = target.closest && target.closest("input, textarea, select, [contenteditable]")
@@ -198,8 +238,9 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             return found ? found.id : null
           },
           unresolved() {
-            return [...document.querySelectorAll('#diffs article[id^="thread-"]')]
-              .filter((el) => !el.querySelector(":scope > details") && !el.querySelector("[data-outdated]"))
+            return [...document.querySelectorAll('#diffs article[id^="thread-"], #diffs article[id^="remote-thread-"]')]
+              .filter((el) => !el.querySelector(":scope > details") && !el.querySelector("[data-outdated]") &&
+                el.dataset.state !== "resolved" && el.dataset.state !== "outdated")
           },
           visit(direction) {
             this.pushEvent("visit_thread", {direction, from: this.firstInView()})
@@ -218,7 +259,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             el.focus({preventScroll: true})
             setTimeout(() => {
               if (Math.abs(el.getBoundingClientRect().top - TOP) > 4) el.scrollIntoView({block: "start"})
-            }, 250)
+            }, SETTLE_MS)
           },
           // The next (or previous) element of `selector` that starts below (above) the top of
           // the view, scrolled to.

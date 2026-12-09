@@ -5,9 +5,8 @@ defmodule AkshuallyWeb.SessionLive.Searching do
 
   The matches are found on the server, in the Changeset's lines, so a file that is not
   rendered yet, or is folded, still counts. Each file component is told only the marks of its
-  own lines (`:match` or `:current`), and only when they changed. While a file is shown as
-  Rendered, Search looks in the source lines of those files and nowhere else, as the diff is
-  covered.
+  own lines (`:match` or `:current`), and only when they changed. A file shown as Rendered is
+  searched in its source lines, as its diff is covered; the others in their diff.
   """
 
   import Phoenix.Component, only: [assign: 3]
@@ -15,7 +14,18 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   alias Akshually.Search
   alias AkshuallyWeb.SessionLive.FileDiff
 
+  @typedoc "What the page knows of a search: the query, its matches, the current one and the marks."
+  @type t :: %{
+          query: String.t(),
+          matches: [%{path: String.t(), index: non_neg_integer(), start: non_neg_integer()}],
+          current: non_neg_integer() | nil,
+          marks: %{String.t() => %{non_neg_integer() => :match | :current}}
+        }
+
+  @type socket :: Phoenix.LiveView.Socket.t()
+
   @doc "Opens the search field, with what was searched for last."
+  @spec open(socket()) :: socket()
   def open(socket) do
     case socket.assigns.search do
       nil -> socket |> assign(:search, new("")) |> refresh()
@@ -24,6 +34,7 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   end
 
   @doc "Closes the search field and clears every mark."
+  @spec close(socket()) :: socket()
   def close(socket) do
     search = socket.assigns.search
 
@@ -33,11 +44,13 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   end
 
   @doc "Searches for `query`, going to its first match."
+  @spec query(socket(), String.t()) :: socket()
   def query(socket, query) do
     socket |> assign(:search, %{(socket.assigns.search || new("")) | query: query}) |> refresh()
   end
 
   @doc "Goes to the next or previous match."
+  @spec step(socket(), :next | :previous) :: socket()
   def step(%{assigns: %{search: %{matches: matches} = search}} = socket, direction) do
     current = Search.step(length(matches), search.current, direction)
     update_marks(socket, %{search | current: current})
@@ -46,6 +59,7 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   def step(socket, _direction), do: socket
 
   @doc "Finds the matches again, after the query or what is searched changed."
+  @spec refresh(socket()) :: socket()
   def refresh(%{assigns: %{search: nil}} = socket), do: socket
 
   def refresh(%{assigns: %{search: search}} = socket) do
@@ -55,6 +69,7 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   end
 
   @doc "The path of the file the current match is in, if there is one."
+  @spec current_path(socket()) :: String.t() | nil
   def current_path(%{assigns: %{search: %{matches: matches, current: current}}})
       when is_integer(current),
       do: Enum.at(matches, current).path
@@ -62,6 +77,7 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   def current_path(_socket), do: nil
 
   @doc "What the search field says about the matches."
+  @spec count_label(t()) :: String.t() | nil
   def count_label(%{query: ""}), do: nil
   def count_label(%{matches: []}), do: "No matches"
 
@@ -102,13 +118,19 @@ defmodule AkshuallyWeb.SessionLive.Searching do
     socket
   end
 
-  # The files whose lines are searched, as `%{path, lines}`.
-  defp searched(%{assigns: %{rendered: rendered}}) when map_size(rendered) > 0 do
-    for {path, %{lines: lines}} <- Enum.sort(rendered) do
-      %{path: path, lines: Enum.map(lines, &%{kind: :context, text: &1})}
+  # The files whose lines are searched, as `%{path, lines}`: each in the order of the
+  # Changeset, a Rendered one by its source lines, the others by their diff.
+  defp searched(%{assigns: %{rendered: rendered, changeset: %{ok?: true, result: changeset}}}) do
+    for file <- changeset.files do
+      case Map.fetch(rendered, file.path) do
+        {:ok, %{lines: lines}} ->
+          %{path: file.path, lines: Enum.map(lines, &%{kind: :context, text: &1})}
+
+        :error ->
+          file
+      end
     end
   end
 
-  defp searched(%{assigns: %{changeset: %{ok?: true, result: changeset}}}), do: changeset.files
   defp searched(_socket), do: []
 end

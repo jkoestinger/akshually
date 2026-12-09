@@ -43,7 +43,6 @@ defmodule Akshually.ShellLinkTest do
              read(sock)
   end
 
-
   test "show asks the attached shell to raise its Window, with the launch's activation token", %{
     runtime_dir: dir
   } do
