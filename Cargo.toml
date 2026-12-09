@@ -40,6 +40,10 @@ sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+# The shell's webview window (ADR 0005); only akshually-shell may depend on it. No custom
+# protocols, bundled assets or IPC: the Window shows the backend's pages over loopback.
+tauri = { version = "2", default-features = false, features = ["wry", "x11"] }
+tauri-build = { version = "2", default-features = false }
 # Blocking HTTP for the Forge adapters: no async runtime in the core.
 ureq = { version = "3.5", features = ["json"] }
 url = "2.5"
