@@ -26,6 +26,10 @@ defmodule Akshually.Reviewing.Review do
       accept [:session_id, :base_ref, :range, :untracked]
     end
 
+    create :open_pull_request do
+      accept [:session_id, :head_sha, :base_sha]
+    end
+
     update :set_options do
       description "Takes the options of the agent's latest `review` call."
       accept [:base_ref, :range, :untracked]
@@ -54,6 +58,11 @@ defmodule Akshually.Reviewing.Review do
     attribute :base_ref, :string, public?: true
     attribute :range, :string, public?: true
     attribute :untracked, :boolean, public?: true
+
+    # A Pull Request's Review: the commits its Changeset was fetched at, which stay put
+    # until the human reloads (Publish sends its review against `head_sha`).
+    attribute :head_sha, :string, public?: true
+    attribute :base_sha, :string, public?: true
 
     create_timestamp :inserted_at
   end

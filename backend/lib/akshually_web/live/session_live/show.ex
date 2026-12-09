@@ -43,7 +43,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> assign(composer: nil, editing: nil)
          |> Reloading.init()
          |> load(session)
-         |> Reloading.load_changeset()}
+         |> Reloading.load_changeset()
+         |> assign_async(:remote_threads, fn -> load_remote_threads(session) end)}
 
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
@@ -54,6 +55,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
     socket
     |> assign(session: session, threads: Reviewing.threads(session))
     |> Reloading.settle()
+  end
+
+  # The Threads already on a Pull Request, from its Forge: the network, so off the process.
+  defp load_remote_threads(session) do
+    case Reviewing.remote_threads(session) do
+      {:ok, threads} -> {:ok, %{remote_threads: threads}}
+      {:error, message} -> {:error, message}
+    end
   end
 
   @impl true
@@ -316,6 +325,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp threads_of(threads, path),
     do: Enum.filter(threads, &(&1.kind == :lines and &1.path == path and not &1.outdated))
 
+  # The Threads the Forge already has on a Pull Request, once read: none while they are being
+  # read, or when they can't be (the page says so).
+  defp remote(%{ok?: true, result: threads}), do: threads
+  defp remote(_loading_or_failed), do: []
+
+  # Comments are written where the Session has a repository to read the code from and is
+  # open: a Pull Request is read-only until its Drafts come.
+  defp reviewable?(session), do: session.source == :local and Reviewing.outcome(session) == nil
+
   # The composer, for the file it is on.
   defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
   defp composer_in(_composer, _path), do: nil
@@ -334,29 +352,45 @@ defmodule AkshuallyWeb.SessionLive.Show do
       <div class="flex items-center justify-between gap-4">
         <div>
           <.link navigate={~p"/"} class="link text-sm">All Sessions</.link>
-          <h1 class="truncate text-xl font-semibold">{@session.branch}</h1>
-          <p class="truncate text-sm opacity-70">{@session.repo}</p>
+          <h1 class="truncate text-xl font-semibold">
+            {if @session.source == :pull_request, do: @session.title, else: @session.branch}
+          </h1>
+          <p class="truncate text-sm opacity-70">
+            {if @session.source == :pull_request,
+              do: Reviewing.name(@session),
+              else: @session.repo}
+          </p>
         </div>
         <div :if={Reviewing.outcome(@session) == nil} class="flex shrink-0 items-center gap-3">
-          <span data-turn={@session.turn} class="badge badge-outline">
+          <span
+            :if={@session.source == :local}
+            data-turn={@session.turn}
+            class="badge badge-outline"
+          >
             {if @session.turn == :human, do: "Your Turn", else: "Agent's Turn"}
           </span>
           <button
-            :if={@session.turn == :human and Reviewing.to_hand_over(@threads) > 0}
+            :if={
+              @session.source == :local and @session.turn == :human and
+                Reviewing.to_hand_over(@threads) > 0
+            }
             class="btn btn-secondary"
             phx-click="hand_over_round"
           >
             {hand_over_label(@threads)}
           </button>
           <button
-            :if={@session.turn == :agent}
+            :if={@session.source == :local and @session.turn == :agent}
             class="btn btn-outline"
             phx-click="take_turn_back"
           >
             Take the Turn back
           </button>
           <button class="btn" phx-click="close">Close</button>
-          <button class="btn btn-primary" phx-click="approve">Approve</button>
+          <%!-- A Pull Request's Verdict is given by Publishing, which comes with its Drafts. --%>
+          <button :if={@session.source == :local} class="btn btn-primary" phx-click="approve">
+            Approve
+          </button>
         </div>
         <span :if={Reviewing.outcome(@session) == :approved} class="badge badge-success badge-lg">
           Approved
@@ -367,7 +401,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
       </div>
 
       <p
-        :if={@session.turn == :agent and Reviewing.outcome(@session) == nil}
+        :if={
+          @session.source == :local and @session.turn == :agent and Reviewing.outcome(@session) == nil
+        }
         data-waiting
         class="alert alert-info alert-soft text-sm"
       >
@@ -379,21 +415,40 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
       <section id="general" class="flex flex-col gap-1">
         <h2 class="text-sm font-semibold opacity-70">General</h2>
-        <.thread :for={thread <- general_threads(@threads)} thread={thread} editing={@editing} />
+        <.thread
+          :for={thread <- general_threads(remote(@remote_threads) ++ @threads)}
+          thread={thread}
+          editing={@editing}
+        />
+        <.async_result :let={_threads} assign={@remote_threads}>
+          <:failed :let={{:error, message}}>
+            <div role="alert" class="alert alert-warning">
+              can't show the Threads already on the Pull Request: {message}
+            </div>
+          </:failed>
+        </.async_result>
         <.composer
           :if={@composer && @composer.anchor.kind in [:file, :review]}
           anchor={@composer.anchor}
         />
-        <div :if={Reviewing.outcome(@session) == nil}>
+        <div :if={reviewable?(@session)}>
           <button class="btn btn-ghost btn-sm" phx-click="comment_on_review">
             Comment on the Review
           </button>
         </div>
       </section>
 
-      <section :if={outdated_threads(@threads) != []} id="outdated" class="flex flex-col gap-1">
+      <section
+        :if={outdated_threads(remote(@remote_threads) ++ @threads) != []}
+        id="outdated"
+        class="flex flex-col gap-1"
+      >
         <h2 class="text-sm font-semibold opacity-70">Outdated</h2>
-        <.thread :for={thread <- outdated_threads(@threads)} thread={thread} editing={@editing} />
+        <.thread
+          :for={thread <- outdated_threads(remote(@remote_threads) ++ @threads)}
+          thread={thread}
+          editing={@editing}
+        />
       </section>
 
       <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
@@ -421,10 +476,12 @@ defmodule AkshuallyWeb.SessionLive.Show do
             id={"file-" <> file.path}
             file={file}
             layout={@diff_layout}
-            threads={threads_of(Reloading.placed(@threads, @view), file.path)}
+            threads={
+              threads_of(remote(@remote_threads) ++ Reloading.placed(@threads, @view), file.path)
+            }
             composer={composer_in(@composer, file.path)}
             editing={@editing}
-            open?={Reviewing.outcome(@session) == nil}
+            open?={reviewable?(@session)}
           />
         </.async_result>
       </div>

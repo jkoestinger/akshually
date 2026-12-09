@@ -11,6 +11,8 @@ defmodule Akshually.Reviewing do
   use Ash.Domain, otp_app: :akshually
 
   alias Akshually.Changeset
+  alias Akshually.Forge
+  alias Akshually.Forge.PullRequest
   alias Akshually.Git
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
@@ -38,6 +40,8 @@ defmodule Akshually.Reviewing do
 
       define :get_session, action: :get, args: [:id], get?: true
       define :list_sessions, action: :listed
+      define :pull_request_sessions, action: :for_pull_request, args: [:host, :number]
+      define :create_pull_request_session, action: :open_pull_request
       define :approve, action: :approve
       define :abandon, action: :abandon
       define :acknowledge, action: :acknowledge
@@ -145,7 +149,20 @@ defmodule Akshually.Reviewing do
   """
   @spec changeset(Session.t(), :full | :since_last_round) ::
           {:ok, Changeset.t()} | {:error, String.t()}
-  def changeset(%Session{repo: repo} = session, view \\ :full) do
+  def changeset(session, view \\ :full)
+
+  # A Pull Request's is the Forge's, at the head its Review was pinned to, and blocks on the
+  # network. There are no Rounds on it to show the changes since.
+  def changeset(%Session{source: :pull_request} = session, _view) do
+    with {:ok, host, pr} <- forge_pull_request(session),
+         {:ok, changeset} <- Forge.changeset(host, pr) do
+      {:ok, changeset}
+    else
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
+  def changeset(%Session{repo: repo} = session, view) do
     with {:ok, settings} <- settings(),
          {:ok, base} <- get_session_base(repo, session.branch),
          [review | _] <- reviews(session) do
@@ -157,6 +174,95 @@ defmodule Akshually.Reviewing do
       )
     end
   end
+
+  # --- Pull Requests ---
+
+  @doc """
+  Opens a Session on the Pull Request at `url`, or returns the one already open on it, which
+  any page of the same Pull Request names. The Pull Request is fetched from its Forge first
+  (nothing is stored when that fails), and the Session's Review is pinned to the head the
+  Forge had then. Blocks on the network.
+
+  The error says what to check: the URL, the credentials, the network.
+  """
+  @spec open_pull_request(String.t()) :: {:ok, Session.t()} | {:error, String.t()}
+  def open_pull_request(url) do
+    with {:ok, {host, place}} <- Forge.locate(url) do
+      case open_on(host, place) do
+        {:ok, session} -> {:ok, session}
+        {:error, reason} -> {:error, forge_message(reason)}
+      end
+    end
+  end
+
+  defp open_on(host, place) do
+    hostname = String.downcase(host.host)
+    found = pull_request_sessions!(hostname, place.number)
+
+    case Enum.find(found, &(String.downcase(&1.repo) == String.downcase(place.repo))) do
+      %Session{} = session ->
+        {:ok, session}
+
+      nil ->
+        # The network comes before the transaction: SQLite has one writer.
+        with {:ok, pr} <- Forge.pull_request(host, place) do
+          create_pull_request_session(%{
+            repo: pr.repo,
+            branch: pr.head_branch || "",
+            title: pr.title,
+            forge_host: hostname,
+            number: pr.number,
+            url: pr.url,
+            head_sha: pr.head_sha,
+            base_sha: pr.base_sha
+          })
+        end
+    end
+  end
+
+  @doc "How `session` is named: its branch for local work, `acme/web #482` for a Pull Request."
+  @spec name(Session.t()) :: String.t()
+  def name(%Session{source: :pull_request, repo: repo, number: number}), do: "#{repo} ##{number}"
+  def name(%Session{branch: branch}), do: branch
+
+  @doc """
+  The Threads already on the Pull Request of `session`, from anyone, as the Forge has them
+  now, with their Resolved and Outdated states. Blocks on the network, so it is not part of
+  `threads/1`; call it from a task.
+  """
+  @spec remote_threads(Session.t()) :: {:ok, [Forge.RemoteThread.t()]} | {:error, String.t()}
+  def remote_threads(%Session{source: :pull_request} = session) do
+    with {:ok, host, pr} <- forge_pull_request(session),
+         {:ok, threads} <- Forge.threads(host, pr) do
+      {:ok, threads}
+    else
+      {:error, reason} -> {:error, forge_message(reason)}
+    end
+  end
+
+  def remote_threads(%Session{}), do: {:ok, []}
+
+  # The Pull Request as the Session's Review pinned it.
+  defp forge_pull_request(session) do
+    [review | _] = reviews(session)
+
+    with {:ok, host} <- Forge.host(session.forge_host) do
+      {:ok, host,
+       %PullRequest{
+         host: session.forge_host,
+         repo: session.repo,
+         number: session.number,
+         url: session.url,
+         title: session.title,
+         head_branch: session.branch,
+         head_sha: review.head_sha,
+         base_sha: review.base_sha
+       }}
+    end
+  end
+
+  defp forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
+  defp forge_message(error), do: message(error)
 
   # What the Changeset shows the changes since: the Changeset the last Round was handed over
   # with in that view, else the Session base, if there is one.
@@ -467,7 +573,8 @@ defmodule Akshually.Reviewing do
 
     # The agent has worked since the last Round: Threads follow their code, and the Window
     # shows the new Changeset, before the Turn is the human's.
-    if session.ending == nil, do: _ = reanchor(session, :agent)
+    # A Pull Request has no work of the agent's to read again.
+    if session.ending == nil and session.source == :local, do: _ = reanchor(session, :agent)
 
     if session.ending == nil and pending_round(session) == nil,
       do: {:ok, _} = give_turn_to_human(session)

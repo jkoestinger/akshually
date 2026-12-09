@@ -170,7 +170,9 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   # Only a Session waiting on the human is looked at: during the agent's Turn nothing is
   # offered, because its next `review` brings the new Changeset.
-  defp checking?(session), do: session.ending == nil and session.turn == :human
+  # A Pull Request has no disk to look at (its pushes are looked for from the Forge).
+  defp checking?(session),
+    do: session.source == :local and session.ending == nil and session.turn == :human
 
   defp schedule do
     Process.send_after(self(), :tick_disk, Application.get_env(:akshually, :disk_check_ms, 3000))
