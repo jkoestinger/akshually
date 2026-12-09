@@ -9,8 +9,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use akshually_core::Paths;
-use akshually_testkit::wait_until;
+#[path = "../../../akshually/tests/support/fixtures.rs"]
+pub(crate) mod fixtures;
+
+use akshually::Paths;
+use fixtures::wait_until;
 use serde_json::Value;
 
 pub(crate) struct FakeBackend {

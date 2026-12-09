@@ -13,28 +13,16 @@ repository = "https://github.com/jkoestinger/akshually"
 publish = false
 
 [workspace.dependencies]
-akshually-core = { path = "crates/akshually-core" }
-akshually-testkit = { path = "crates/akshually-testkit" }
-
-# Rune is pre-release: pin one `dev` revision and upgrade it deliberately (ADR 0001).
-# Only akshually-ui may depend on it.
-rune = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f", features = ["markdown"] }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f" }
+akshually = { path = "crates/akshually" }
 
 anyhow = "1"
-# The system monospace family's faces with fontconfig's slants, in process (#71). Rune's own
-# version and features, so it adds no crate: fontconfig is dlopened as Rune does.
-fontique = { version = "0.12", default-features = false, features = ["std", "system", "fontconfig-dlopen"] }
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
 mockito = "1.7"
-# Desktop notifications on Linux, where rune-notify does nothing.
+# Desktop notifications on Linux, from the shell.
 notify-rust = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# GitLab line codes name a file by the SHA-1 of its path.
-sha1 = "0.11"
 # Self-update checks each downloaded release asset against its `SHA256SUMS` (ADR 0003).
 sha2 = "0.11"
 tempfile = "3"
@@ -44,9 +32,8 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 # protocols, bundled assets or IPC: the Window shows the backend's pages over loopback.
 tauri = { version = "2", default-features = false, features = ["wry", "x11"] }
 tauri-build = { version = "2", default-features = false }
-# Blocking HTTP for the Forge adapters: no async runtime in the core.
+# Blocking HTTP for the updater: no async runtime in the CLI.
 ureq = { version = "3.5", features = ["json"] }
-url = "2.5"
 
 # CODING_STANDARDS.md, "Enforced by tooling". CI denies every warning.
 [workspace.lints.rust]
@@ -57,21 +44,6 @@ unreachable_pub = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
-
-# Cargo ignores a dependency's [patch], so Rune's are repeated here, all at the pinned rev.
-# Re-check `[patch.crates-io]` in Rune's root Cargo.toml whenever the rev is bumped.
-[patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "71fcd21d677c96bfbba52cb92b4ceb9de55a0b2f" }
-
-# Rune builds are heavy: full debug info made a Rune test build use 18-23 GB of RAM.
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false
 
 [profile.release]
 codegen-units = 16

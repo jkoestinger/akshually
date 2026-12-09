@@ -19,7 +19,7 @@ name = "akshually-shell"
 path = "src/main.rs"
 
 [dependencies]
-akshually-core.workspace = true
+akshually.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 notify-rust.workspace = true
@@ -31,7 +31,8 @@ tauri.workspace = true
 gtk = "0.19"
 
 [dev-dependencies]
-akshually-testkit.workspace = true
+mockito.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 
 [build-dependencies]

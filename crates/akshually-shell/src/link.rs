@@ -6,8 +6,8 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use akshually_core::Paths;
-use akshually_core::ipc::proto::VERSION as PROTOCOL;
+use akshually::Paths;
+use akshually::ipc::proto::VERSION as PROTOCOL;
 use serde_json::{Value, json};
 use thiserror::Error;
 

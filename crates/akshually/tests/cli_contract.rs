@@ -1,438 +1,357 @@
-//! Seam B: the CLI contract. Only what seam A can't cover: blocking, stdout, exit codes, and
-//! launching or attaching to the single app instance.
+//! The CLI contract the Rust side owns, against a fake app: the request each command and flag
+//! sends, what the CLI does with each kind of reply, the hints and exit codes. What the app does
+//! with a request is the backend's (`backend/test/e2e/cli_test.exs` runs this binary against it).
 
 mod support;
 
-use akshually_core::Settings;
-use akshually_core::ipc::{self, ClientError, ErrorCode};
-use akshually_core::{Anchor, Party, Side, ThreadRef};
-use akshually_testkit::{TestDirs, TestRepo, wait_until};
-use support::{HostedApp, PR_URL, TIMEOUT, finish, finish_with_stdin, still_running};
+use std::path::PathBuf;
+use std::process::Output;
+
+use serde_json::{Value, json};
+
+use support::fixtures::TestDirs;
+use support::{Answer, FakeApp, PR_URL, PROTOCOL, finish_with_stdin, stderr_of, stdout_of};
 
 const EXIT_ERROR: i32 = 1;
+const EXIT_USAGE: i32 = 2;
 
-fn repo_with_work() -> TestRepo {
-    let repo = TestRepo::new();
-    repo.write("lib.rs", "fn a() {}\n").commit_all("base");
-    repo.branch("agent").write("lib.rs", "fn a() {}\nfn b() {}\n").commit_all("add b");
-    repo.write("lib.rs", "fn a() {}\nfn b() {}\nfn c() {}\n");
-    repo
+/// A directory to run the CLI in, whose path is what the CLI reads back as its `cwd`.
+fn working_dir() -> (TestDirs, PathBuf) {
+    let dir = TestDirs::new();
+    let cwd = dir.path().canonicalize().expect("canonicalize the working dir");
+    (dir, cwd)
+}
+
+fn approved() -> Answer {
+    Answer::Ok(json!({ "outcome": "approved" }))
+}
+
+/// The request line the CLI sends for `op`, with the protocol version, plus `fields`.
+fn request(op: &str, fields: Value) -> Value {
+    let mut request = json!({ "v": PROTOCOL, "op": op });
+    request.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+    request
 }
 
 #[test]
-fn review_blocks_until_the_human_approves_then_exits_0() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let mut child = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
+fn start_sends_the_working_directory_and_says_the_session_base_is_recorded() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
 
-    assert!(still_running(&mut child), "review returned before the human acted");
-    app.service.approve(&session.id).unwrap();
+    let out = app.run(&cwd, &["start"]);
 
-    let out = finish(child);
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "Approved.\n");
-}
-
-#[test]
-fn review_exits_0_and_says_abandoned_when_the_human_abandons() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let child = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-
-    app.service.abandon(&session.id).unwrap();
-
-    let out = finish(child);
-    assert_eq!(out.status.code(), Some(0));
     assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "Abandoned: the human closed this Session without a Verdict. Stop working on this change.\n"
+        stdout_of(&out),
+        "Session base recorded: `akshually review` will show only the changes made from now on.\n"
     );
+    assert_eq!(app.only_request(), request("start", json!({ "cwd": cwd })));
 }
 
 #[test]
-fn review_prints_the_handed_over_round_as_markdown_and_exits_0() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let mut child = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    app.service.comment(&session.id, Anchor::lines(Side::New, "lib.rs", 2..=3), "Why two?\n\n- one is enough").unwrap();
-    app.service.comment(&session.id, Anchor::lines(Side::Old, "lib.rs", 1..=1), "Keep `a`.").unwrap();
+fn review_sends_the_working_directory_and_no_options_by_default() {
+    let app = FakeApp::answering(vec![("review", approved())]);
+    let (_dir, cwd) = working_dir();
 
-    assert!(still_running(&mut child), "a Draft reached the agent before the handover");
-    app.service.hand_over_round(&session.id).unwrap();
+    let out = app.run(&cwd, &["review"]);
 
-    let out = finish(child);
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "# Round 1\n\
-         \n\
-         The human handed over 2 Threads. Address each one, answer it with `akshually reply <thread> \"…\"` \
-         or `akshually resolve <thread>`, then run `akshually review` again.\n\
-         \n\
-         ## T1 · lib.rs, new lines 2-3\n\
-         \n\
-         ```\n\
-         fn b() {}\n\
-         fn c() {}\n\
-         ```\n\
-         \n\
-         Why two?\n\
-         \n\
-         - one is enough\n\
-         \n\
-         ## T2 · lib.rs, old line 1\n\
-         \n\
-         ```\n\
-         fn a() {}\n\
-         ```\n\
-         \n\
-         Keep `a`.\n"
-    );
+    assert_eq!(stdout_of(&out), "Approved.\n");
+    app.wait_for_connections(1);
+    assert_eq!(app.requests(), [request("review", json!({ "cwd": cwd })), request("ack", json!({}))]);
 }
 
 #[test]
-fn review_format_json_prints_the_round_as_json() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let child = app.akshually(repo.path(), &["review", "--format", "json"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    app.service.comment(&session.id, Anchor::lines(Side::New, "lib.rs", 2..=3), "Why two?").unwrap();
+fn review_sends_its_options_when_the_agent_gave_them() {
+    let cases: [(&[&str], Value); 5] = [
+        (&["--base", "topic"], json!({ "base": "topic" })),
+        (&["--untracked"], json!({ "untracked": true })),
+        (&["--no-untracked"], json!({ "untracked": false })),
+        (&["--base", "topic", "--no-untracked"], json!({ "base": "topic", "untracked": false })),
+        (&["main..topic"], json!({ "range": "main..topic" })),
+    ];
+    for (args, options) in cases {
+        let app = FakeApp::answering(vec![("review", approved())]);
+        let (_dir, cwd) = working_dir();
 
-    app.service.hand_over_round(&session.id).unwrap();
+        stdout_of(&app.run(&cwd, &[&["review"], args].concat()));
 
-    let out = finish(child);
-    assert_eq!(out.status.code(), Some(0));
-    let printed: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
-    assert_eq!(
-        printed,
-        serde_json::json!({
-            "outcome": "round",
-            "number": 1,
-            "threads": [{
-                "id": "T1",
-                "anchor": {"kind": "lines", "path": "lib.rs", "side": "new", "start": 2, "end": 3},
-                "excerpt": "fn b() {}\nfn c() {}\n",
-                "comments": [{"author": "human", "body": "Why two?", "round": 1}],
-                "resolved": null,
-                "outdated": false,
-                "reopened": false,
-            }],
-        })
-    );
-}
-
-#[test]
-fn review_format_json_prints_the_verdict_as_json() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let child = app.akshually(repo.path(), &["review", "--format", "json"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-
-    app.service.approve(&session.id).unwrap();
-
-    let out = finish(child);
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "{\"outcome\":\"approved\"}\n");
-}
-
-#[test]
-fn review_format_json_prints_who_resolved_a_thread_in_the_round() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let first = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    app.service.comment(&session.id, Anchor::lines(Side::New, "lib.rs", 2..=3), "Why two?").unwrap();
-    app.service.hand_over_round(&session.id).unwrap();
-    assert_eq!(finish(first).status.code(), Some(0));
-    let second = app.akshually(repo.path(), &["review", "--format", "json"]).spawn().unwrap();
-    app.wait_for_review(&session.id);
-    let t1 = ThreadRef::new(&session.id, &akshually_core::ThreadId::new("T1"));
-    app.service.reply_in_thread(&t1, "Fine as it is.").unwrap();
-    app.service.resolve_thread(&t1).unwrap();
-
-    app.service.hand_over_round(&session.id).unwrap();
-
-    let out = finish(second);
-    assert_eq!(out.status.code(), Some(0));
-    let printed: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
-    assert_eq!(printed["threads"][0]["id"], "T1");
-    assert_eq!(printed["threads"][0]["resolved"], "human", "{printed:#}");
-}
-
-/// Hands the `review` call in `repo` a Round with Thread T1, on new line 3.
-fn round_1_handed_over(app: &HostedApp, repo: &TestRepo) -> akshually_core::SessionId {
-    let call = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    app.service.comment(&session.id, Anchor::lines(Side::New, "lib.rs", 3..=3), "Drop c").unwrap();
-    app.service.hand_over_round(&session.id).unwrap();
-    assert_eq!(finish(call).status.code(), Some(0));
-    session.id
-}
-
-#[test]
-fn reply_and_resolve_act_on_the_session_for_this_branch_and_return_at_once() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let session = round_1_handed_over(&app, &repo);
-
-    let replied = finish(app.akshually(repo.path(), &["reply", "T1", "Dropped it."]).spawn().unwrap());
-    let resolved = finish(app.akshually(repo.path(), &["resolve", "T1"]).spawn().unwrap());
-
-    assert_eq!(replied.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&replied.stderr));
-    assert_eq!(resolved.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&resolved.stderr));
-    let thread = &app.service.session(&session).unwrap().threads[0];
-    assert_eq!(
-        thread.comments.last().map(|c| (c.author.clone(), c.body.as_str())),
-        Some((Party::Agent, "Dropped it."))
-    );
-    assert_eq!(thread.resolved, Some(Party::Agent));
-}
-
-#[test]
-fn reply_reads_its_body_from_stdin_when_given_a_dash() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let session = round_1_handed_over(&app, &repo);
-
-    let out =
-        finish_with_stdin(app.akshually(repo.path(), &["reply", "T1", "-"]), b"Dropped it.\n\n- `c` was unused.\n");
-
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    let thread = &app.service.session(&session).unwrap().threads[0];
-    assert_eq!(thread.comments.last().map(|c| c.body.as_str()), Some("Dropped it.\n\n- `c` was unused.\n"));
-}
-
-#[test]
-fn reply_exits_1_when_it_cannot_read_its_body_from_stdin() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    round_1_handed_over(&app, &repo);
-
-    let out = finish_with_stdin(app.akshually(repo.path(), &["reply", "T1", "-"]), b"not UTF-8: \xff\n");
-
-    assert_eq!(out.status.code(), Some(EXIT_ERROR));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).starts_with("akshually: can't read the Comment from stdin"),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-#[test]
-fn reply_and_resolve_on_an_unknown_thread_exit_1_naming_it() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    round_1_handed_over(&app, &repo);
-
-    for args in [&["reply", "T7", "Done."][..], &["resolve", "T7"]] {
-        let out = finish(app.akshually(repo.path(), args).spawn().unwrap());
-
-        assert_eq!(out.status.code(), Some(EXIT_ERROR), "{args:?}");
-        assert!(String::from_utf8_lossy(&out.stderr).contains("no Thread T7"), "{args:?}");
+        app.wait_for_connections(1);
+        let mut expected = json!({ "cwd": cwd });
+        expected.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        assert_eq!(app.requests()[0], request("review", expected), "{args:?}");
     }
 }
 
 #[test]
-fn reply_with_no_session_on_the_branch_says_so_and_to_run_review_first() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
+fn review_refuses_a_base_together_with_a_range_and_sends_nothing() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
 
-    let out = finish(app.akshually(repo.path(), &["reply", "T1", "Done."]).spawn().unwrap());
+    let out = app.run(&cwd, &["review", "--base", "main", "main..topic"]);
+
+    assert_eq!(out.status.code(), Some(EXIT_USAGE));
+    assert!(app.requests().is_empty(), "a refused review reached the app");
+}
+
+#[test]
+fn review_pr_asks_for_the_pull_request_and_takes_no_local_options() {
+    let app = FakeApp::answering(vec![("review", approved())]);
+    let (_dir, cwd) = working_dir();
+
+    stdout_of(&app.run(&cwd, &["review", "--pr", PR_URL]));
+
+    app.wait_for_connections(1);
+    assert_eq!(app.requests()[0], request("review", json!({ "cwd": "", "pr": PR_URL })));
+    let refused = app.run(&cwd, &["review", "--pr", PR_URL, "--base", "main"]);
+    assert_eq!(refused.status.code(), Some(EXIT_USAGE));
+}
+
+/// What `akshually draft args` sends, and prints.
+fn drafted(args: &[&str]) -> (Value, String) {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
+    let out = app.run(&cwd, &[&["draft"], args].concat());
+    let mut sent = app.only_request();
+    assert_eq!(sent["cwd"], json!(cwd));
+    sent["cwd"] = json!("cwd");
+    (sent, stdout_of(&out))
+}
+
+#[test]
+fn draft_sends_each_kind_of_anchor_and_prints_the_thread() {
+    let lines = json!({ "kind": "lines", "path": "src/lib.rs", "side": "new", "start": 2, "end": 3 });
+    let cases: [(&[&str], Value); 5] = [
+        (&["--lines", "src/lib.rs:2-3", "Name it."], lines),
+        (
+            &["--lines", "src/lib.rs:2", "Name it."],
+            json!({ "kind": "lines", "path": "src/lib.rs", "side": "new", "start": 2, "end": 2 }),
+        ),
+        (
+            &["--lines", "src/lib.rs:1-2", "--old", "Name it."],
+            json!({ "kind": "lines", "path": "src/lib.rs", "side": "old", "start": 1, "end": 2 }),
+        ),
+        (&["--file", "src/lib.rs", "Name it."], json!({ "kind": "file", "path": "src/lib.rs" })),
+        (&["--review", "Name it."], json!({ "kind": "review" })),
+    ];
+    for (args, anchor) in cases {
+        let (sent, printed) = drafted(args);
+
+        assert_eq!(sent, request("draft", json!({ "cwd": "cwd", "anchor": anchor, "body": "Name it." })), "{args:?}");
+        assert_eq!(printed, "T1\n", "{args:?}");
+    }
+}
+
+#[test]
+fn draft_takes_a_suggestion_fence_out_of_the_body() {
+    let (sent, _) = drafted(&["--lines", "src/lib.rs:2", "Name it.\n\n```suggestion\n    okta();\n```\n"]);
+
+    assert_eq!(sent["body"], "Name it.");
+    assert_eq!(sent["suggestion"], "    okta();\n");
+}
+
+#[test]
+fn draft_with_pr_names_the_pull_request() {
+    let (sent, _) = drafted(&["--pr", PR_URL, "--file", "README.md", "Link the docs."]);
+
+    assert_eq!(sent["pr"], PR_URL);
+    assert_eq!(sent["anchor"], json!({ "kind": "file", "path": "README.md" }));
+}
+
+#[test]
+fn draft_without_an_anchor_is_a_usage_error() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
+
+    let out = app.run(&cwd, &["draft", "Name it."]);
+
+    assert_eq!(out.status.code(), Some(EXIT_USAGE));
+    assert!(app.requests().is_empty());
+}
+
+#[test]
+fn draft_and_reply_read_their_body_from_stdin_when_given_a_dash() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
+    let body = "Line one.\n\nLine `two`.\n";
+
+    stdout_of(&finish_with_stdin(app.akshually(&cwd, &["draft", "--review", "-"]), body.as_bytes()));
+    stdout_of(&finish_with_stdin(app.akshually(&cwd, &["reply", "T1", "-"]), body.as_bytes()));
+
+    let sent: Vec<Value> = app.requests().iter().map(|r| r["body"].clone()).collect();
+    assert_eq!(sent, [body, body]);
+}
+
+#[test]
+fn a_body_that_cannot_be_read_from_stdin_exits_1_before_asking_the_app() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
+
+    let out = finish_with_stdin(app.akshually(&cwd, &["reply", "T1", "-"]), b"not UTF-8: \xff\n");
 
     assert_eq!(out.status.code(), Some(EXIT_ERROR));
+    assert!(stderr_of(&out).starts_with("akshually: can't read the Comment from stdin"), "{}", stderr_of(&out));
+    assert!(app.requests().is_empty());
+}
+
+#[test]
+fn reply_and_resolve_send_the_thread_and_return_at_once() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
+
+    let replied = app.run(&cwd, &["reply", "T1", "Dropped it."]);
+    let resolved = app.run(&cwd, &["resolve", "T1"]);
+
+    assert_eq!((stdout_of(&replied), stdout_of(&resolved)), (String::new(), String::new()));
     assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        format!("akshually: no Session for {} on branch agent; run `akshually review` first\n", repo.path().display())
+        app.requests(),
+        [
+            request("reply", json!({ "cwd": cwd, "thread": "T1", "body": "Dropped it." })),
+            request("resolve", json!({ "cwd": cwd, "thread": "T1" })),
+        ]
     );
 }
 
 #[test]
-fn reply_with_no_session_for_the_pull_request_says_so_and_to_run_review_pr_first() {
-    let app = HostedApp::with_pull_request();
+fn reply_and_resolve_with_pr_name_the_pull_request() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
 
-    let out = finish(app.akshually(&std::env::temp_dir(), &["reply", "--pr", PR_URL, "T1", "Done."]).spawn().unwrap());
+    stdout_of(&app.run(&cwd, &["reply", "--pr", PR_URL, "T1", "Done."]));
+    stdout_of(&app.run(&cwd, &["resolve", "--pr", PR_URL, "T1"]));
 
-    assert_eq!(out.status.code(), Some(EXIT_ERROR));
     assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        format!("akshually: no Session for {PR_URL}; run `akshually review --pr {PR_URL}` first\n")
+        app.requests(),
+        [
+            request("reply", json!({ "cwd": cwd, "pr": PR_URL, "thread": "T1", "body": "Done." })),
+            request("resolve", json!({ "cwd": cwd, "pr": PR_URL, "thread": "T1" })),
+        ]
+    );
+}
+
+/// What `akshually args` prints on stderr when the app answers every request with an error.
+fn refused(code: &'static str, message: &'static str, args: &[&str]) -> Output {
+    let app = FakeApp::answering(
+        ["start", "review", "reply", "resolve", "draft"].map(|op| (op, Answer::Err(code, message))).into(),
+    );
+    let (_dir, cwd) = working_dir();
+    app.run(&cwd, args)
+}
+
+fn error_line(out: &Output) -> String {
+    assert_eq!(out.status.code(), Some(EXIT_ERROR), "stderr: {}", stderr_of(out));
+    assert!(out.stdout.is_empty(), "stdout: {}", String::from_utf8_lossy(&out.stdout));
+    stderr_of(out)
+}
+
+#[test]
+fn a_call_with_no_session_says_what_to_run_first() {
+    let message = "no Session on branch agent";
+    let local = refused("no_session", message, &["reply", "T1", "Done."]);
+    let pr = refused("no_session", message, &["resolve", "--pr", PR_URL, "T1"]);
+
+    assert_eq!(error_line(&local), "akshually: no Session on branch agent; run `akshually review` first\n");
+    assert_eq!(
+        error_line(&pr),
+        format!("akshually: no Session on branch agent; run `akshually review --pr {PR_URL}` first\n")
     );
 }
 
 #[test]
-fn draft_on_an_ended_session_says_so_and_that_the_next_review_collects_its_outcome() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let session = round_1_handed_over(&app, &repo);
-    app.service.abandon(&session).unwrap();
+fn a_call_on_an_ended_session_says_the_next_review_collects_its_outcome_but_review_itself_adds_nothing() {
+    let message = "this Session has ended";
+    let draft = refused("ended", message, &["draft", "--file", "lib.rs", "Split this."]);
+    let draft_pr = refused("ended", message, &["draft", "--pr", PR_URL, "--review", "Hm."]);
+    let review = refused("ended", message, &["review"]);
 
-    let out = finish(app.akshually(repo.path(), &["draft", "--file", "lib.rs", "Split this."]).spawn().unwrap());
-
-    assert_eq!(out.status.code(), Some(EXIT_ERROR));
     assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
+        error_line(&draft),
         "akshually: this Session has ended; your next `akshually review` collects its outcome\n"
     );
-}
-
-#[test]
-fn review_outside_a_repository_exits_1_with_an_error() {
-    let app = HostedApp::start();
-    let not_a_repo = TestDirs::new();
-
-    let out = finish(app.akshually(not_a_repo.path(), &["review"]).spawn().unwrap());
-
-    assert_eq!(out.status.code(), Some(EXIT_ERROR));
-    assert!(out.stdout.is_empty());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("not a git repository"), "stderr: {stderr}");
-}
-
-#[test]
-fn review_fails_when_no_app_runs_and_launching_is_off() {
-    let app = HostedApp::start();
-    let elsewhere = TestDirs::new();
-    let repo = repo_with_work();
-
-    let out = finish(
-        app.akshually(repo.path(), &["review"]).env("AKSHUALLY_RUNTIME_DIR", elsewhere.runtime()).spawn().unwrap(),
-    );
-
-    assert_eq!(out.status.code(), Some(EXIT_ERROR));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("the akshually app isn't running"), "stderr: {stderr}");
-    assert!(app.service.sessions().is_empty(), "the call reached an app on another runtime dir");
-}
-
-#[test]
-fn test_control_is_refused_by_an_app_not_started_for_tests() {
-    let app = HostedApp::start();
-
-    let refused = ipc::connect(&app.paths()).unwrap().test_state();
-
-    assert!(matches!(refused, Err(ClientError::App(ref e)) if e.code == ErrorCode::Forbidden), "{refused:?}");
-}
-
-/// `topic` forks from `main`, and `agent` from `topic`. Each branch adds the file named after
-/// it, and `forgot.txt` is untracked.
-fn stacked_branches() -> TestRepo {
-    let repo = TestRepo::new();
-    repo.write("main.txt", "main\n").commit_all("main");
-    repo.branch("topic").write("topic.txt", "topic\n").commit_all("topic");
-    repo.branch("agent").write("agent.txt", "agent\n").commit_all("agent");
-    repo.write("forgot.txt", "forgot\n");
-    repo
-}
-
-/// Runs `review args` until its Session opens, abandons it, and returns the Session's paths.
-fn reviewed_paths(app: &HostedApp, repo: &TestRepo, args: &[&str]) -> Vec<String> {
-    let call = app.akshually(repo.path(), &[&["review"], args].concat()).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    app.service.abandon(&session.id).unwrap();
-    assert_eq!(finish(call).status.code(), Some(0));
-    session.shown().files.iter().map(|f| f.path.clone()).collect()
-}
-
-#[test]
-fn review_takes_a_base_and_the_untracked_override() {
-    let app = HostedApp::start();
-    let repo = stacked_branches();
-
-    assert_eq!(reviewed_paths(&app, &repo, &[]), ["agent.txt", "forgot.txt", "topic.txt"]);
-    assert_eq!(reviewed_paths(&app, &repo, &["--base", "topic", "--no-untracked"]), ["agent.txt"]);
-    app.service.set_settings(Settings { untracked: false, ..Settings::default() });
-    assert_eq!(reviewed_paths(&app, &repo, &["--base", "topic", "--untracked"]), ["agent.txt", "forgot.txt"]);
-}
-
-#[test]
-fn review_takes_a_commit_range() {
-    let app = HostedApp::start();
-    let repo = stacked_branches();
-
-    assert_eq!(reviewed_paths(&app, &repo, &["main..topic"]), ["topic.txt"]);
-}
-
-#[test]
-fn review_refuses_a_base_together_with_a_range() {
-    let app = HostedApp::start();
-    let repo = stacked_branches();
-
-    let out = finish(app.akshually(repo.path(), &["review", "--base", "main", "main..topic"]).spawn().unwrap());
-
-    assert_eq!(out.status.code(), Some(2), "a usage error");
-    assert!(app.service.sessions().is_empty(), "a refused review opened a Session");
-}
-
-#[test]
-fn start_records_the_session_base_and_returns_at_once() {
-    let app = HostedApp::start();
-    let repo = stacked_branches();
-
-    let started = finish(app.akshually(repo.path(), &["start"]).spawn().unwrap());
-    repo.write("later.txt", "after start\n");
-
-    assert_eq!(started.status.code(), Some(0));
     assert_eq!(
-        String::from_utf8_lossy(&started.stdout),
-        "Session base recorded: `akshually review` will show only the changes made from now on.\n"
+        error_line(&draft_pr),
+        format!("akshually: this Session has ended; your next `akshually review --pr {PR_URL}` collects its outcome\n")
     );
-    assert_eq!(reviewed_paths(&app, &repo, &[]), ["later.txt"]);
+    assert_eq!(error_line(&review), "akshually: this Session has ended\n");
+}
+
+#[test]
+fn every_other_error_the_app_sends_is_printed_as_it_is_with_exit_1() {
+    for code in ["version", "bad_request", "failed", "busy", "forbidden"] {
+        let out = refused(code, "the app's reason", &["review"]);
+
+        assert_eq!(error_line(&out), "akshually: the app's reason\n", "{code}");
+    }
+}
+
+#[test]
+fn an_app_that_speaks_another_protocol_version_is_told_to_restart() {
+    let other = format!(r#"{{"v":{},"ok":{{}}}}"#, PROTOCOL + 1);
+    let app = FakeApp::answering(vec![("start", Answer::Raw(other))]);
+    let (_dir, cwd) = working_dir();
+
+    let out = app.run(&cwd, &["start"]);
+
+    assert_eq!(
+        error_line(&out),
+        format!(
+            "akshually: the running akshually speaks protocol {}, this CLI {PROTOCOL}; restart akshually\n",
+            PROTOCOL + 1
+        )
+    );
+}
+
+#[test]
+fn a_reply_the_cli_cannot_read_exits_1() {
+    let app = FakeApp::answering(vec![("start", Answer::Raw("not json".into()))]);
+    let (_dir, cwd) = working_dir();
+
+    let out = app.run(&cwd, &["start"]);
+
+    assert!(error_line(&out).starts_with("akshually: akshually sent a reply this CLI doesn't understand"));
+}
+
+#[test]
+fn an_app_that_closes_the_connection_unanswered_is_reported_as_gone() {
+    let app = FakeApp::answering(vec![("review", Answer::Hangup)]);
+    let (_dir, cwd) = working_dir();
+
+    let out = app.run(&cwd, &["review"]);
+
+    assert_eq!(
+        error_line(&out),
+        "akshually: the akshually app restarted (or quit) before it answered; run the command again\n"
+    );
+}
+
+#[test]
+fn with_no_app_running_and_launching_off_the_call_exits_1_saying_so() {
+    let app = FakeApp::start();
+    let elsewhere = TestDirs::new();
+    let (_dir, cwd) = working_dir();
+
+    let out = app.akshually(&cwd, &["review"]).env("AKSHUALLY_RUNTIME_DIR", elsewhere.runtime()).output().unwrap();
+
+    assert!(error_line(&out).contains("the akshually app isn't running"), "{}", stderr_of(&out));
+    assert!(app.requests().is_empty(), "the call reached an app on another runtime dir");
 }
 
 #[test]
 fn version_prints_the_package_version() {
-    let app = HostedApp::start();
+    let app = FakeApp::start();
 
-    let out = app.akshually(&std::env::temp_dir(), &["--version"]).output().unwrap();
+    let out = app.run(&std::env::temp_dir(), &["--version"]);
 
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("akshually {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(stdout_of(&out), format!("akshually {}\n", env!("CARGO_PKG_VERSION")));
 }
 
 #[test]
-fn a_second_review_while_one_waits_exits_1_with_a_clear_message() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let mut first = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
+fn a_usage_error_exits_2_without_asking_the_app() {
+    let app = FakeApp::start();
+    let (_dir, cwd) = working_dir();
 
-    let second = finish(app.akshually(repo.path(), &["review"]).spawn().unwrap());
+    for args in [&["bogus"][..], &["review", "--bogus"], &["reply", "T1"], &["draft", "--lines", "lib.rs", "Hm."]] {
+        let out = app.run(&cwd, args);
 
-    assert_eq!(second.status.code(), Some(EXIT_ERROR));
-    assert!(second.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8_lossy(&second.stderr),
-        "akshually: another agent's `review` call is already waiting on this Session\n"
-    );
-    assert!(still_running(&mut first), "the first call stopped waiting");
-    app.service.approve(&session.id).unwrap();
-    assert_eq!(finish(first).status.code(), Some(0));
-}
-
-#[test]
-fn a_round_handed_over_after_the_agent_was_killed_goes_to_the_next_review() {
-    let app = HostedApp::start();
-    let repo = repo_with_work();
-    let mut first = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-
-    first.kill().unwrap();
-    first.wait().unwrap();
-    wait_until(TIMEOUT, "the app to notice", || app.service.session(&session.id).filter(|s| !s.agent_waiting));
-    app.service.comment(&session.id, Anchor::lines(Side::New, "lib.rs", 3..=3), "Drop c").unwrap();
-    app.service.hand_over_round(&session.id).unwrap();
-
-    let out = finish(app.akshually(repo.path(), &["review"]).spawn().unwrap());
-
-    assert_eq!(out.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.starts_with("# Round 1\n"), "{stdout}");
-    let mut third = app.akshually(repo.path(), &["review"]).spawn().unwrap();
-    assert!(still_running(&mut third), "the Round was delivered twice");
-    app.wait_for_review(&session.id);
-    app.service.approve(&session.id).unwrap();
-    assert_eq!(finish(third).status.code(), Some(0));
+        assert_eq!(out.status.code(), Some(EXIT_USAGE), "{args:?}");
+    }
+    assert!(app.requests().is_empty());
 }

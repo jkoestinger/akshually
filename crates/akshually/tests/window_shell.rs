@@ -8,8 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use akshually_testkit::{TestDirs, TestRepo, fake_cli, wait_for_file};
-use support::{HostedApp, finish};
+use serde_json::json;
+use support::fixtures::{TestDirs, fake_cli, wait_for_file};
+use support::{FakeApp, PROTOCOL, finish};
 
 /// What the dynamic loader says when the shell can't be started for lack of WebKitGTK.
 const NO_WEBKIT: &str = r#"
@@ -75,14 +76,21 @@ fn no_command_opens_the_app_too() {
 }
 
 #[test]
-fn the_app_that_is_already_running_gets_no_second_window() {
-    let app = HostedApp::start();
+fn the_app_that_is_already_running_gets_no_second_window_and_is_asked_to_show_its_own() {
+    let app = FakeApp::start();
     let (shell, record) = shell_that_records(app.dirs.path());
 
-    let out = finish(app.akshually(app.dirs.path(), &["app"]).env("AKSHUALLY_SHELL", &shell).spawn().unwrap());
+    let out = finish(
+        app.akshually(app.dirs.path(), &["app"])
+            .env("AKSHUALLY_SHELL", &shell)
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .spawn()
+            .unwrap(),
+    );
 
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     assert!(!record.exists(), "a second shell was started");
+    assert_eq!(app.only_request(), json!({ "v": PROTOCOL, "op": "show" }));
 }
 
 #[test]
@@ -124,10 +132,9 @@ fn without_webkit_and_no_terminal_the_human_is_shown_what_to_install() {
 #[test]
 fn without_webkit_a_cli_call_fails_with_that_error_instead_of_hanging() {
     let dirs = TestDirs::new();
-    let repo = TestRepo::new();
     let shell = fake_cli(&dirs.path().join("akshually-shell"), NO_WEBKIT);
 
-    let out = finish(akshually(&dirs, repo.path(), &["review"], &shell).spawn().unwrap());
+    let out = finish(akshually(&dirs, dirs.path(), &["review"], &shell).spawn().unwrap());
 
     assert_eq!(out.status.code(), Some(1));
     let said = stderr(&out);
@@ -148,11 +155,7 @@ fn a_headless_app_needs_no_shell_and_so_no_webkit() {
 
 #[test]
 fn launching_the_app_that_is_running_raises_its_window_with_the_launchs_activation_token() {
-    let app = HostedApp::start();
-    let (shown, tokens) = std::sync::mpsc::channel();
-    app.service.on_show_window(move |token| {
-        let _ = shown.send(token);
-    });
+    let app = FakeApp::start();
     let (shell, _record) = shell_that_records(app.dirs.path());
 
     let out = finish(
@@ -164,6 +167,6 @@ fn launching_the_app_that_is_running_raises_its_window_with_the_launchs_activati
     );
 
     assert!(out.status.success(), "stderr: {}", stderr(&out));
-    let token = tokens.recv_timeout(std::time::Duration::from_secs(10)).expect("the window was not raised");
-    assert_eq!(token.as_deref(), Some("token-1"));
+    let expected = json!({ "v": PROTOCOL, "op": "show", "activation_token": "token-1" });
+    assert_eq!(app.only_request(), expected, "the window was not raised");
 }

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use akshually_core::backend::CLI_ENV;
-use akshually_core::{Paths, ipc};
+use akshually::backend_start::CLI_ENV;
+use akshually::{Paths, ipc};
 use thiserror::Error;
 
 use crate::Backend;

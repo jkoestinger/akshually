@@ -107,7 +107,7 @@ fn keeps_the_copy_of_another_version_while_a_process_runs_from_it() {
     // The old backend, still shutting down after a Restart: a program running from its directory.
     let running = old.release().join("bin/running");
     fs::copy("/bin/sleep", &running).unwrap();
-    let mut backend = Command::new(&running).arg("60").spawn().unwrap();
+    let mut backend = spawn_once_runnable(&running);
 
     unpack(&payload("new"), "new-key", root.path()).unwrap();
     let kept = entries(root.path());
@@ -130,7 +130,7 @@ fn keeps_a_copy_in_use_when_the_state_directory_is_behind_a_symlink() {
     let old = unpack(&payload("old"), "old-key", &root).unwrap();
     let running = old.release().join("bin/running");
     fs::copy("/bin/sleep", &running).unwrap();
-    let mut backend = Command::new(&running).arg("60").spawn().unwrap();
+    let mut backend = spawn_once_runnable(&running);
 
     unpack(&payload("new"), "new-key", &root).unwrap();
     let kept = entries(&root);
@@ -193,4 +193,22 @@ fn unpacking_files_stamped_in_the_future_does_not_hang() {
     let result = finished.recv_timeout(Duration::from_secs(20)).expect("unpacking hung on tar's warnings");
 
     assert_eq!(result.unwrap(), root.path().join("key1"));
+}
+
+/// How long a copied program may stay unrunnable.
+#[cfg(target_os = "linux")]
+const RUNNABLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Runs the copy of `sleep` at `program`. A child forked by another test thread while the copy was
+/// open for writing keeps it "busy" (ETXTBSY, 26) until that child execs, so the spawn is tried again.
+#[cfg(target_os = "linux")]
+fn spawn_once_runnable(program: &Path) -> std::process::Child {
+    let deadline = std::time::Instant::now() + RUNNABLE_TIMEOUT;
+    loop {
+        match Command::new(program).arg("60").spawn() {
+            Ok(child) => return child,
+            Err(e) if e.raw_os_error() == Some(26) && std::time::Instant::now() < deadline => std::thread::yield_now(),
+            Err(e) => panic!("can't run {}: {e}", program.display()),
+        }
+    }
 }

@@ -15,9 +15,9 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
-use akshually_core::{
+use akshually::{
     Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId,
-    backend::current_exe,
+    backend_start::current_exe,
     ipc::{self, ClientError, Connection, ErrorCode},
     update::{Releases, Updater},
 };

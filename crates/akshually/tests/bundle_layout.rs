@@ -2,12 +2,14 @@
 //! beside it in `Contents/MacOS`: `akshually app` finds both there, with nothing set in the
 //! environment. The tests lay a bundle out on any system and run a copy of the binary in it.
 
+mod support;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use akshually_testkit::{TestDirs, fake_cli};
+use support::fixtures::{TestDirs, fake_cli};
 
 /// A bundle with a copy of `akshually` in it and a fake release that records its arguments and
 /// the state directory it was given.

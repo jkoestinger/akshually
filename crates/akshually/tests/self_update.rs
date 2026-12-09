@@ -1,4 +1,4 @@
-//! Seam B: `akshually update` replacing its own install from a fake GitHub, telling the running
+//! `akshually update` replacing its own install from a fake GitHub, telling the running
 //! app, and what agents' calls see of updates: no release lookups, and a clear error when the
 //! app restarts under them.
 
@@ -11,9 +11,9 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use akshually_core::{Anchor, Side};
-use akshually_testkit::{FakeRelease, FakeReleases, TestDirs, TestRepo, tar_gz, wait_until};
-use support::{HostedApp, TIMEOUT, finish};
+use serde_json::json;
+use support::fixtures::{FakeRelease, FakeReleases, TestDirs, tar_gz, wait_until};
+use support::{Answer, FakeApp, TIMEOUT, finish};
 
 const EXIT_ERROR: i32 = 1;
 /// A tag newer than any version akshually will be built as.
@@ -44,7 +44,7 @@ fn install() -> (TestDirs, PathBuf) {
 }
 
 /// `akshually update` from the copy at `exe`, against `github`.
-fn update(app: &HostedApp, exe: &Path, github: &FakeReleases) -> std::process::Output {
+fn update(app: &FakeApp, exe: &Path, github: &FakeReleases) -> std::process::Output {
     let child = app
         .akshually_at(exe, &std::env::temp_dir(), &["update"])
         .env("AKSHUALLY_RELEASES_API", github.api())
@@ -60,7 +60,7 @@ fn newer_release(binary: &str) -> FakeReleases {
 
 #[test]
 fn update_on_a_current_install_exits_0_and_says_it_is_current() {
-    let app = HostedApp::start();
+    let app = FakeApp::start();
     let github = FakeReleases::new(vec![FakeRelease::new(&format!("v{RUNNING}"))]);
     let (_dir, exe) = install();
 
@@ -73,8 +73,7 @@ fn update_on_a_current_install_exits_0_and_says_it_is_current() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn update_replaces_the_install_and_tells_the_running_app_to_offer_restart() {
-    use akshually_core::UpdateStage;
-    let app = HostedApp::start();
+    let app = FakeApp::start();
     let github = newer_release("new binary");
     let (_dir, exe) = install();
 
@@ -86,8 +85,7 @@ fn update_replaces_the_install_and_tells_the_running_app_to_offer_restart() {
         format!("updated akshually {RUNNING} → 99.0.0; restart the app to use it\n")
     );
     assert_eq!(fs::read_to_string(&exe).unwrap(), "new binary");
-    let notice = app.service.window().update.expect("the app shows no update notice");
-    assert_eq!((notice.version.to_string(), notice.stage), ("99.0.0".to_owned(), UpdateStage::Installed));
+    assert_eq!(app.only_request(), json!({ "v": support::PROTOCOL, "op": "update_installed", "version": "99.0.0" }));
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -118,7 +116,7 @@ fn update_works_with_no_app_running_and_launches_none() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn update_refuses_a_hash_mismatch_and_leaves_the_install_untouched() {
-    let app = HostedApp::start();
+    let app = FakeApp::start();
     let (name, archive) = linux_asset("tampered binary");
     let github = FakeReleases::new(vec![FakeRelease::new(NEWER).asset(&name, archive).wrong_hash_for(&name)]);
     let (_dir, exe) = install();
@@ -130,46 +128,35 @@ fn update_refuses_a_hash_mismatch_and_leaves_the_install_untouched() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("doesn't match its hash in SHA256SUMS"), "{stderr}");
     assert!(fs::read(&exe).unwrap() == before, "the install changed");
-    assert_eq!(app.service.window().update, None, "the app was told of an update");
+    assert!(app.requests().is_empty(), "the app was told of an update");
 }
 
 #[test]
 fn no_agent_facing_command_looks_up_releases() {
-    let app = HostedApp::start();
+    let app = FakeApp::answering(vec![("review", Answer::Ok(json!({ "outcome": "approved" })))]);
     let github = newer_release("new binary");
-    let repo = TestRepo::new();
-    repo.write("lib.rs", "fn a() {}\n").commit_all("base");
-    let co_review = repo.worktree("co-review");
-    co_review.write("lib.rs", "fn a() {}\nfn b() {}\n");
-    repo.branch("agent");
-    let run = |cwd: &Path, args: &[&str]| {
-        let child = app.akshually(cwd, args).env("AKSHUALLY_RELEASES_API", github.api()).spawn().unwrap();
+    let dir = TestDirs::new();
+    let run = |args: &[&str]| {
+        let child = app.akshually(dir.path(), args).env("AKSHUALLY_RELEASES_API", github.api()).spawn().unwrap();
         let out = finish(child);
         assert_eq!(out.status.code(), Some(0), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
     };
 
-    run(repo.path(), &["start"]);
-    // After `start`, so the change is in the Session's Changeset.
-    repo.write("lib.rs", "fn a() {}\nfn b() {}\n");
-    let review = app.akshually(repo.path(), &["review"]).env("AKSHUALLY_RELEASES_API", github.api()).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
-    // The agent answers only Threads a Round brought it.
-    app.service.comment(&session.id, Anchor::lines(Side::New, "lib.rs", 1..=1), "Why a?").unwrap();
-    app.service.hand_over_round(&session.id).unwrap();
-    assert_eq!(finish(review).status.code(), Some(0));
-    run(repo.path(), &["reply", "T1", "Because."]);
-    run(repo.path(), &["resolve", "T1"]);
-    // A Session can't have its Author as a co-Reviewer, so `draft` reviews another branch.
-    run(co_review.path(), &["draft", "--lines", "lib.rs:2", "Why b?"]);
-    run(repo.path(), &["agent-help"]);
+    run(&["start"]);
+    run(&["review"]);
+    run(&["reply", "T1", "Because."]);
+    run(&["resolve", "T1"]);
+    run(&["draft", "--lines", "lib.rs:2", "Why b?"]);
+    run(&["agent-help"]);
 
     assert!(!github.looked_up(), "an agent's command looked up releases");
 }
 
 /// A stdout no write can go through, and its other end, which nothing reads: a non-blocking
-/// socket whose buffer is already full, so writing fails with `WouldBlock` (`EAGAIN`). Closing a pipe's read end instead isn't enough, as a
-/// child spawned meanwhile on another test's thread can inherit it and keep the pipe open; nor
-/// is a read-only file, whose `EBADF` Rust's stdout takes for success (#91).
+/// socket whose buffer is already full, so writing fails with `WouldBlock` (`EAGAIN`). Closing a
+/// pipe's read end instead isn't enough, as a child spawned meanwhile on another test's thread
+/// can inherit it and keep the pipe open; nor is a read-only file, whose `EBADF` Rust's stdout
+/// takes for success (#91).
 fn full_stdout() -> (Stdio, UnixStream) {
     /// Any size fills the buffer; this one does it in a few writes.
     const FILL_CHUNK: usize = 4096;
@@ -187,19 +174,28 @@ fn full_stdout() -> (Stdio, UnixStream) {
 
 #[test]
 fn a_review_that_cannot_print_its_outcome_does_not_blame_a_restart() {
-    let app = HostedApp::start();
-    let repo = TestRepo::new();
-    repo.write("lib.rs", "fn a() {}\n").commit_all("base");
-    repo.branch("agent").write("lib.rs", "fn a() {}\nfn b() {}\n");
+    let app = FakeApp::answering(vec![("review", Answer::Ok(json!({ "outcome": "approved" })))]);
     let (stdout, _held_open) = full_stdout();
-    let review = app.akshually(repo.path(), &["review"]).stdout(stdout).spawn().unwrap();
-    let session = app.wait_for_session(repo.path());
 
-    app.service.approve(&session.id).unwrap();
+    let review = app.akshually(&std::env::temp_dir(), &["review"]).stdout(stdout).spawn().unwrap();
 
     let out = finish(review);
     assert_eq!(out.status.code(), Some(EXIT_ERROR));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("can't print the outcome"), "{stderr}");
     assert!(!stderr.contains("restarted"), "a failed print blamed a restart: {stderr}");
+}
+
+#[test]
+fn a_review_that_cannot_print_its_outcome_does_not_acknowledge_it() {
+    let app = FakeApp::answering(vec![("review", Answer::Ok(json!({ "outcome": "approved" })))]);
+    let (stdout, _held_open) = full_stdout();
+
+    let review = app.akshually(&std::env::temp_dir(), &["review"]).stdout(stdout).spawn().unwrap();
+
+    finish(review);
+    // The CLI is gone, so the app has seen the connection end without an acknowledgement.
+    app.wait_for_connections(1);
+    let ops: Vec<_> = app.requests().iter().map(|r| r["op"].clone()).collect();
+    assert_eq!(ops, ["review"], "an outcome the agent never saw was acknowledged");
 }

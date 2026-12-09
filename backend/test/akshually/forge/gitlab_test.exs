@@ -1,6 +1,5 @@
 defmodule Akshually.Forge.GitLabTest do
-  # The GitLab adapter's mapping and HTTP, against a mock server and never a real GitLab; the
-  # Rust adapter's tests (`crates/akshually-core/tests/gitlab_forge.rs`) are the reference.
+  # The GitLab adapter's mapping and HTTP, against a mock server and never a real GitLab.
   use ExUnit.Case, async: false
 
   alias Akshually.Forge

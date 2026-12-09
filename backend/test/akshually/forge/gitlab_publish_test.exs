@@ -1,7 +1,6 @@
 defmodule Akshually.Forge.GitLabPublishTest do
   # Publishing to GitLab: its Verdicts and the draft notes, resolved through bulk publish,
-  # against a mock server and never a real GitLab; the Rust adapter's tests
-  # (`crates/akshually-core/tests/gitlab_forge.rs`) are the reference.
+  # against a mock server and never a real GitLab.
   use ExUnit.Case, async: false
 
   alias Akshually.Forge.GitLab

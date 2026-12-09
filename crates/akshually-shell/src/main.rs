@@ -14,9 +14,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
-use akshually_core::backend::{CLI_ENV, current_exe};
-use akshually_core::update::{Releases, Updater, clear_replaced, installed_exe};
-use akshually_core::{Paths, Settings, ipc};
+use akshually::backend_start::{CLI_ENV, current_exe};
+use akshually::update::{Releases, Updater, clear_replaced, installed_exe};
+use akshually::{Paths, Settings, ipc};
 use akshually_shell::{Backend, CHECK_EVERY, Desktop, ReadyError, Updates, relaunch, serve, watch_updates};
 
 /// How long the backend has to start serving: it migrates its database first.

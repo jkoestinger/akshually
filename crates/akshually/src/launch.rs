@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-use akshually_core::Paths;
-use akshually_core::backend::current_exe;
-use akshually_core::ipc::{self, Connection};
+use akshually::Paths;
+use akshually::backend_start::current_exe;
+use akshually::ipc::{self, Connection};
 
 /// How long a CLI call waits for the app it launched to listen before giving up. The first start
 /// after an install unpacks the embedded backend (about 100 MB) and migrates the database, on a
