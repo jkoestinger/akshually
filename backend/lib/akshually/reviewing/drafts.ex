@@ -26,7 +26,9 @@ defmodule Akshually.Reviewing.Drafts do
   @doc "`:ok`, or that the Session `id` has ended and takes no more Drafts."
   @spec check_open(Ecto.UUID.t()) :: :ok | {:error, String.t()}
   def check_open(session_id) do
-    if Ash.get!(Session, session_id).ending == nil, do: :ok, else: {:error, "this Session has ended"}
+    if Ash.get!(Session, session_id).ending == nil,
+      do: :ok,
+      else: {:error, "this Session has ended"}
   end
 
   @doc "The Anchor of `thread`, as a map."

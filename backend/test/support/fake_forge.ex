@@ -19,7 +19,36 @@ defmodule Akshually.Forge.Fake do
   @doc false
   def start_link(_opts), do: Agent.start_link(fn -> initial() end, name: __MODULE__)
 
-  defp initial, do: %{pull_requests: %{}, failures: %{}, calls: []}
+  defp initial,
+    do: %{
+      pull_requests: %{},
+      failures: %{},
+      publish_failures: %{},
+      calls: [],
+      viewer: "reviewer",
+      published: [],
+      hold: nil
+    }
+
+  @doc "Makes the person reviewing known on the Forge as `login`."
+  @spec login_as(String.t()) :: :ok
+  def login_as(login), do: Agent.update(__MODULE__, &%{&1 | viewer: login})
+
+  @doc "Makes publishing to the Pull Request answer `{:error, reason}`; its other calls work."
+  @spec refuse_publish(PullRequest.t(), Akshually.Forge.reason()) :: :ok
+  def refuse_publish(pr, reason),
+    do: Agent.update(__MODULE__, &put_in(&1.publish_failures[key(pr)], reason))
+
+  @doc """
+  Makes a publish wait: it sends `{:publishing, pid}` to `test` and goes on once it is sent
+  `:go`, so a test can act while a Publish is under way.
+  """
+  @spec hold_publish(pid()) :: :ok
+  def hold_publish(test), do: Agent.update(__MODULE__, &%{&1 | hold: test})
+
+  @doc "The reviews published, oldest first, as `{pull_request, review}` pairs."
+  @spec published() :: [{PullRequest.t(), Akshually.Forge.Review.t()}]
+  def published, do: Agent.get(__MODULE__, &Enum.reverse(&1.published))
 
   @doc "Forgets every Pull Request, failure and call."
   @spec reset() :: :ok
@@ -70,6 +99,41 @@ defmodule Akshually.Forge.Fake do
 
   @impl Akshually.Forge
   def threads(_host, pr), do: answer(:threads, pr, fn {_pr, _cs, threads} -> threads end)
+
+  @impl Akshually.Forge
+  def viewer(_host), do: {:ok, Agent.get(__MODULE__, & &1.viewer)}
+
+  @impl Akshually.Forge
+  def verdicts(_host, _pr, own?),
+    do: if(own?, do: [:feedback], else: Akshually.Forge.Review.verdicts())
+
+  @impl Akshually.Forge
+  def publish(_host, pr, review) do
+    hold = Agent.get(__MODULE__, & &1.hold)
+
+    if hold do
+      send(hold, {:publishing, self()})
+
+      receive do
+        :go -> :ok
+      end
+    end
+
+    Agent.get_and_update(__MODULE__, fn state ->
+      case state.publish_failures[key(pr)] do
+        nil ->
+          published = [{pr, review} | state.published]
+
+          url =
+            "https://#{pr.host}/#{pr.repo}/pull/#{pr.number}#pullrequestreview-#{length(published)}"
+
+          {{:ok, url}, %{state | published: published}}
+
+        reason ->
+          {{:error, reason}, state}
+      end
+    end)
+  end
 
   defp answer(function, pr, pick) do
     Agent.get_and_update(__MODULE__, fn state ->

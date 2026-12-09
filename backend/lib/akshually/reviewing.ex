@@ -18,6 +18,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.CommentRules
   alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.Publishing
   alias Akshually.Reviewing.Reanchor
   alias Akshually.Reviewing.Review
   alias Akshually.Reviewing.Round
@@ -351,6 +352,146 @@ defmodule Akshually.Reviewing do
   # An Ash error wraps the one message the settings gave; the wrapper's own text is noise.
   defp message(%{errors: [first | _]}), do: Exception.message(first)
   defp message(error), do: Exception.message(error)
+
+  # --- Publish ---
+
+  @doc """
+  What Publish would do on the Pull Request of `session` now, for the Publish dialog: where
+  the review goes, the Verdicts the Forge takes, and the Drafts sent and left out. Blocks on
+  the Forge, which says who the human is and who wrote the Pull Request.
+  """
+  @spec publish_plan(Session.t()) :: {:ok, Publishing.Plan.t()} | {:error, String.t()}
+  def publish_plan(%Session{id: id}) do
+    session = Ash.get!(Session, id)
+
+    with :ok <- publishable(session),
+         {:ok, host, pr, own?} <- publishing_context(session),
+         {:ok, verdicts} <- forge_call(Forge.verdicts(host, pr, own?)) do
+      {:ok, plan(session, host, own?, verdicts)}
+    end
+  end
+
+  defp plan(session, host, own?, verdicts) do
+    %{kept: kept, discarded: discarded} = Publishing.sort(threads(session))
+
+    %Publishing.Plan{
+      host: host.host,
+      reference: name(session),
+      own?: own?,
+      verdicts: verdicts,
+      kept: kept,
+      discarded: discarded
+    }
+  end
+
+  @doc """
+  The human Publishes the Drafts that are kept (`publish_plan/1`) and the `summary` (markdown,
+  may be empty) with `verdict` to the Pull Request of `session`, as one review. The Session
+  then ends as Published, its Review has the Verdict, and the Drafts sent are Published
+  Comments that take no more edits.
+
+  Errors, saying why and changing nothing, when the Session is local work or has ended, a
+  Publish of it is under way, the Forge doesn't take the Verdict (your own Pull Request takes
+  feedback only), the review is empty and not an approval, or the Forge refuses it: new
+  commits on the Pull Request, say. Blocks on the Forge, outside any transaction.
+  """
+  @spec publish(Session.t(), Forge.Review.verdict(), String.t()) ::
+          {:ok, Session.t()} | {:error, String.t()}
+  def publish(%Session{id: id}, verdict, summary) do
+    # Held for the Forge's whole answer: the Window's double click, or two Windows.
+    result =
+      :global.trans(
+        {{__MODULE__, id}, self()},
+        fn -> do_publish(id, verdict, summary) end,
+        [node()],
+        0
+      )
+
+    if result == :aborted, do: {:error, "this Session is being published"}, else: result
+  end
+
+  defp do_publish(id, verdict, summary) do
+    session = Ash.get!(Session, id)
+
+    with :ok <- publishable(session),
+         {:ok, host, pr, own?} <- publishing_context(session),
+         {:ok, offered} <- forge_call(Forge.verdicts(host, pr, own?)),
+         :ok <- offered?(offered, verdict),
+         %{kept: kept} = plan = plan(session, host, own?, offered),
+         review = Publishing.review(verdict, summary, plan.kept),
+         :ok <- not_empty(review),
+         {:ok, url} <- forge_call(Forge.publish(host, pr, review)) do
+      record_publication(session, verdict, url, kept)
+    end
+  end
+
+  defp record_publication(session, verdict, url, kept) do
+    ids = for {_thread, comments} <- kept, comment <- comments, do: comment.id
+
+    session
+    |> Ash.Changeset.for_update(:publish, %{verdict: verdict, url: url, comment_ids: ids})
+    |> Ash.update()
+    |> case do
+      {:ok, session} -> {:ok, session}
+      {:error, error} -> {:error, message(error)}
+    end
+  end
+
+  defp publishable(%Session{source: :local}),
+    do: {:error, "only a Pull Request is published: local work ends with a Verdict"}
+
+  defp publishable(%Session{ending: :published}),
+    do: {:error, "this Pull Request is Published already: it takes no more Drafts or Publish"}
+
+  defp publishable(%Session{ending: nil}), do: :ok
+  defp publishable(%Session{}), do: {:error, "this Session has ended"}
+
+  defp offered?(offered, verdict) do
+    if verdict in offered,
+      do: :ok,
+      else: {:error, "the Forge doesn't accept the Verdict #{verdict_name(verdict)} here"}
+  end
+
+  defp verdict_name(verdict), do: verdict |> Atom.to_string() |> String.replace("_", " ")
+
+  defp not_empty(%Forge.Review{verdict: :approve}), do: :ok
+
+  defp not_empty(review) do
+    if Publishing.empty?(review),
+      do: {:error, "only an approval can be published without a summary or a Comment"},
+      else: :ok
+  end
+
+  # The host, the Pull Request as the Session pinned it (with its author, as the Forge has it
+  # now) and whether the human wrote it.
+  defp publishing_context(session) do
+    with {:ok, host, pinned} <- forge_pull_request(session),
+         {:ok, now} <- forge_call(Forge.pull_request(host, pinned)),
+         {:ok, viewer} <- forge_call(Forge.viewer(host)) do
+      own? = String.downcase(viewer) == String.downcase(now.author || "")
+      {:ok, host, %{pinned | author: now.author}, own?}
+    end
+  end
+
+  defp forge_call({:error, reason}) when is_tuple(reason), do: {:error, forge_message(reason)}
+  defp forge_call({:error, message}) when is_binary(message), do: {:error, message}
+  defp forge_call(ok), do: ok
+
+  @doc """
+  The Verdict and the Forge's page of the review `session` was Published with, or `nil` when
+  it wasn't.
+  """
+  @spec publication(Session.t()) :: %{verdict: Forge.Review.verdict(), url: String.t()} | nil
+  def publication(%Session{ending: :published} = session) do
+    [review | _] = reviews(session)
+    %{verdict: review.verdict, url: review.published_url}
+  end
+
+  def publication(%Session{}), do: nil
+
+  @doc "Whether `comment` is a Draft: no Round carried it and no Publish sent it."
+  @spec draft?(Comment.t()) :: boolean()
+  defdelegate draft?(comment), to: Drafts
 
   # --- Threads, Comments and Rounds ---
 

@@ -95,13 +95,13 @@ defmodule Akshually.Reviewing.Thread do
     create_timestamp :inserted_at
   end
 
-  identities do
-    # A Forge Thread has one row for the replies in it (nil ids are all distinct).
-    identity :forge_thread, [:session_id, :forge_id]
-  end
-
   relationships do
     belongs_to :session, Session, allow_nil?: false, public?: true
     has_many :comments, Comment, sort: [inserted_at: :asc, id: :asc]
+  end
+
+  identities do
+    # A Forge Thread has one row for the replies in it (nil ids are all distinct).
+    identity :forge_thread, [:session_id, :forge_id]
   end
 end

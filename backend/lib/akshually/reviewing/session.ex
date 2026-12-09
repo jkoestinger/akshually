@@ -209,7 +209,8 @@ defmodule Akshually.Reviewing.Session do
     attribute :url, :string, public?: true
 
     # Set by `approve`, `abandon` and `publish`, and by nothing else.
-    attribute :ending, :atom, constraints: [one_of: [:approved, :abandoned, :published]],
+    attribute :ending, :atom,
+      constraints: [one_of: [:approved, :abandoned, :published]],
       public?: true
 
     # Whose move the Session waits on. Set by `hand_over_round` and `give_turn_to_human`.
