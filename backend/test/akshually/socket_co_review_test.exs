@@ -136,7 +136,10 @@ defmodule Akshually.SocketCoReviewTest do
   test "reply --pr with no Session says so and opens none", %{dir: dir} do
     request = %{v: @version, op: "reply", cwd: "/x", pr: @url, thread: "T1", body: "Hi."}
 
-    assert %{"err" => %{"code" => "no_session"}} = call(dir, request)
+    assert %{"err" => %{"code" => "no_session", "message" => message}} = call(dir, request)
+
+    # The CLI adds what to run first, so the backend doesn't say it twice.
+    assert message == "no Session on #{@url}"
     assert Reviewing.list_sessions!() == []
   end
 end
