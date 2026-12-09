@@ -106,7 +106,8 @@ fn extract(payload: &[u8], into: &Path) -> Result<(), String> {
     written.map_err(|e| format!("can't write to tar: {e}"))
 }
 
-/// Removes everything in `root` but `keep` and the unpacks that may be in progress. Best-effort:
+/// Removes everything in `root` but `keep`, the unpacks that may be in progress and the copies a
+/// process runs from. Best-effort:
 /// a copy that can't be removed stays for the next start.
 fn prune(root: &Path, keep: &str) {
     let Ok(entries) = fs::read_dir(root) else { return };
@@ -114,11 +115,22 @@ fn prune(root: &Path, keep: &str) {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let path = entry.path();
-        if name == keep || (name.starts_with(TEMP_PREFIX) && !is_stale(&path)) {
+        if name == keep || (name.starts_with(TEMP_PREFIX) && !is_stale(&path)) || in_use(&path) {
             continue;
         }
         let _ = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
     }
+}
+
+/// Whether a process runs a program from `dir`: the shell of an earlier version, or the backend
+/// that is still shutting down after a Restart, which must not lose its files meanwhile. Looks at
+/// `/proc`, where this payload's Linux is.
+fn in_use(dir: &Path) -> bool {
+    let Ok(processes) = fs::read_dir("/proc") else { return false };
+    processes
+        .flatten()
+        .filter(|process| process.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
+        .any(|process| fs::read_link(process.path().join("exe")).is_ok_and(|exe| exe.starts_with(dir)))
 }
 
 fn is_stale(path: &Path) -> bool {

@@ -98,6 +98,27 @@ fn removes_a_crashed_unpack_but_not_one_in_progress() {
     assert_eq!(entries(root.path()), [".unpack-fresh", "key1"]);
 }
 
+// `in_use` reads /proc, and the embedded payload is only built for the Linux release.
+#[cfg(target_os = "linux")]
+#[test]
+fn keeps_the_copy_of_another_version_while_a_process_runs_from_it() {
+    let root = tempfile::tempdir().unwrap();
+    let old = unpack(&payload("old"), "old-key", root.path()).unwrap();
+    // The old backend, still shutting down after a Restart: a program running from its directory.
+    let running = old.release().join("bin/running");
+    fs::copy("/bin/sleep", &running).unwrap();
+    let mut backend = Command::new(&running).arg("60").spawn().unwrap();
+
+    unpack(&payload("new"), "new-key", root.path()).unwrap();
+    let kept = entries(root.path());
+    backend.kill().unwrap();
+    backend.wait().unwrap();
+    unpack(&payload("new"), "new-key", root.path()).unwrap();
+
+    assert_eq!(kept, ["new-key", "old-key"], "removed a copy that is in use");
+    assert_eq!(entries(root.path()), ["new-key"], "kept the copy once nothing ran from it");
+}
+
 #[test]
 fn says_what_failed_when_the_payload_is_not_an_archive() {
     let root = tempfile::tempdir().unwrap();
