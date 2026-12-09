@@ -26,7 +26,7 @@ defmodule Akshually.Reviewing.Session do
     table "sessions"
     repo Akshually.Repo
     # So the migration can add the columns to a table that already holds Sessions.
-    migration_defaults turn: "\"human\"", threads_opened: "0"
+    migration_defaults turn: "\"human\"", threads_opened: "0", source: "\"local\""
   end
 
   actions do
@@ -44,8 +44,26 @@ defmodule Akshually.Reviewing.Session do
       argument :repo, :string, allow_nil?: false
       argument :branch, :string, allow_nil?: false
       get? true
-      filter expr(repo == ^arg(:repo) and branch == ^arg(:branch) and is_nil(acknowledged_at))
+
+      filter expr(
+               source == :local and repo == ^arg(:repo) and branch == ^arg(:branch) and
+                 is_nil(acknowledged_at)
+             )
+
       prepare build(sort: [inserted_at: :desc, id: :desc], limit: 1)
+    end
+
+    read :for_pull_request do
+      description "The Sessions on Pull Request number `number` of `host` the agent hasn't acknowledged the end of, whatever their repository's case."
+      argument :host, :string, allow_nil?: false
+      argument :number, :integer, allow_nil?: false
+
+      filter expr(
+               source == :pull_request and forge_host == ^arg(:host) and number == ^arg(:number) and
+                 is_nil(acknowledged_at)
+             )
+
+      prepare build(sort: [inserted_at: :desc, id: :desc])
     end
 
     read :listed do
@@ -63,6 +81,15 @@ defmodule Akshually.Reviewing.Session do
       change Changes.OpenReview
     end
 
+    create :open_pull_request do
+      description "Opens the Session on a Pull Request, with its one Review pinned to the head the Forge had when it was opened."
+      accept [:repo, :branch, :title, :forge_host, :number, :url]
+      argument :head_sha, :string, allow_nil?: false
+      argument :base_sha, :string, allow_nil?: false
+      change set_attribute(:source, :pull_request)
+      change Changes.OpenPullRequestReview
+    end
+
     update :request_again do
       description "The agent's `review` call attaches to the open Session, with its own options."
       require_atomic? false
@@ -77,6 +104,10 @@ defmodule Akshually.Reviewing.Session do
       description "The human's Verdict on local work: gives the Review its Verdict and ends the Session as Approved."
       require_atomic? false
       validate attribute_equals(:ending, nil), message: "this Session has ended"
+
+      validate attribute_equals(:source, :local),
+        message: "a Pull Request's Verdict is given by Publishing, not by approving"
+
       change set_attribute(:ending, :approved)
       change Changes.GiveVerdict
     end
@@ -143,8 +174,23 @@ defmodule Akshually.Reviewing.Session do
   attributes do
     uuid_v7_primary_key :id
 
+    # The Review of local work, or of a Pull Request on a Forge. Set when the Session opens.
+    attribute :source, :atom,
+      allow_nil?: false,
+      default: :local,
+      public?: true,
+      constraints: [one_of: [:local, :pull_request]]
+
+    # Local work: the repository's root and the branch. A Pull Request: `owner/repo` on its
+    # Forge and its head branch.
     attribute :repo, :string, allow_nil?: false, public?: true
     attribute :branch, :string, allow_nil?: false, public?: true
+
+    # Only a Pull Request's: its title, the Forge host (lower case), its number and web page.
+    attribute :title, :string, public?: true
+    attribute :forge_host, :string, public?: true
+    attribute :number, :integer, public?: true
+    attribute :url, :string, public?: true
 
     # Set by `approve` and `abandon`, and by nothing else.
     attribute :ending, :atom, constraints: [one_of: [:approved, :abandoned]], public?: true

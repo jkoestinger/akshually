@@ -7,7 +7,9 @@ test_state_dir = Path.join(System.tmp_dir!(), "akshually-test-#{System.pid()}")
 config :akshually,
   state_dir: test_state_dir,
   config_file: Path.join(test_state_dir, "no-config.toml"),
-  serve_socket: false
+  serve_socket: false,
+  # Never a real Forge: the fake, which tests program (test/support/fake_forge.ex).
+  forges: %{github: Akshually.Forge.Fake, gitlab: Akshually.Forge.Fake}
 
 config :ash,
   policies: [show_policy_breakdowns?: true],

@@ -1,0 +1,128 @@
+defmodule Akshually.PullRequestTest do
+  # Sessions on a Pull Request, through the domain's code interface and a fake Forge. The
+  # behaviour is the Rust core's (`open_pull_request`, `pull_request_threads`).
+  use Akshually.DataCase
+
+  alias Akshually.Forge.Fake
+  alias Akshually.Forge.RemoteThread
+  alias Akshually.Reviewing
+
+  @url "https://github.com/acme/web/pull/482"
+
+  setup do
+    Fake.reset()
+
+    pr =
+      Fake.put(
+        repo: "acme/web",
+        number: 482,
+        title: "Add retries",
+        head_branch: "retries",
+        head_sha: "abc123",
+        base_sha: "def456"
+      )
+
+    {:ok, pr: pr}
+  end
+
+  defp attrs(pr, extra), do: pr |> Map.from_struct() |> Map.to_list() |> Keyword.merge(extra)
+
+  describe "opening a Pull Request" do
+    test "gives a Session named after the Pull Request, with its title" do
+      {:ok, session} = Reviewing.open_pull_request(@url)
+
+      assert Reviewing.name(session) == "acme/web #482"
+      assert session.title == "Add retries"
+      assert [listed] = Reviewing.list_sessions!()
+      assert listed.id == session.id
+    end
+
+    test "gives the same Session for any page of the same Pull Request" do
+      {:ok, first} = Reviewing.open_pull_request(@url)
+      {:ok, again} = Reviewing.open_pull_request(@url <> "/files#diff-1")
+      {:ok, shouted} = Reviewing.open_pull_request("https://GitHub.com/acme/web/pull/482")
+
+      assert [again.id, shouted.id] == [first.id, first.id]
+      assert length(Reviewing.list_sessions!()) == 1
+    end
+
+    test "fails on a URL that is no Pull Request of a known Forge" do
+      assert {:error, message} = Reviewing.open_pull_request("https://example.org/a/b/pull/1")
+
+      assert message =~ "isn't a Pull Request on a Forge akshually knows"
+      assert message =~ "github.com"
+    end
+
+    test "fails with what to check when the Forge can't be reached or read", %{pr: pr} do
+      Fake.fail(pr, {:not_found, "github.com/acme/web#482"})
+
+      assert {:error, message} = Reviewing.open_pull_request(@url)
+
+      assert message == "github.com/acme/web#482 doesn't exist, or the token can't see it"
+      assert Reviewing.list_sessions!() == []
+    end
+
+    test "fails with how to give a token when there is none", %{pr: pr} do
+      {:ok, [host | _]} = Akshually.Forge.hosts()
+      Fake.fail(pr, {:no_credentials, host, "/home/me/config.toml"})
+
+      assert {:error, message} = Reviewing.open_pull_request(@url)
+
+      assert message =~ "gh auth login --hostname github.com"
+      assert message =~ "[[hosts]]"
+    end
+  end
+
+  describe "a Pull Request Session" do
+    setup do
+      {:ok, session} = Reviewing.open_pull_request(@url)
+      {:ok, session: session}
+    end
+
+    test "has its Threads from the Forge, read when asked", %{pr: pr, session: session} do
+      thread = %RemoteThread{
+        id: "PRT_1",
+        kind: :lines,
+        path: "lib.rs",
+        side: :new,
+        start_line: 2,
+        end_line: 3,
+        resolved_by: "carol",
+        comments: [%RemoteThread.Comment{author: "bob", body: "Why?"}]
+      }
+
+      Fake.put(attrs(pr, threads: [thread]))
+
+      assert {:ok, [^thread]} = Reviewing.remote_threads(session)
+    end
+
+    test "has the Changeset the Forge answers, pinned to the head it was opened at", %{
+      pr: pr,
+      session: session
+    } do
+      changeset = %Akshually.Changeset{files: [%Akshually.Changeset.FileDiff{path: "lib.rs"}]}
+      Fake.put(attrs(%{pr | head_sha: "moved"}, changeset: changeset))
+
+      assert {:ok, ^changeset} = Reviewing.changeset(session)
+
+      assert {:changeset, %{head_sha: "abc123", base_sha: "def456"}} =
+               List.last(Fake.calls())
+    end
+
+    test "can't be approved: a Verdict on a Pull Request is Published", %{session: session} do
+      assert {:error, _error} = Reviewing.approve(session)
+      assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
+    end
+
+    test "can't be given a Thread yet", %{session: session} do
+      assert {:error, _error} =
+               Reviewing.start_thread(session, %{kind: :file, path: "lib.rs"}, "Hm.")
+    end
+
+    test "can be closed, which abandons it", %{session: session} do
+      {:ok, closed} = Reviewing.abandon(session)
+
+      assert Reviewing.outcome(closed) == :abandoned
+    end
+  end
+end

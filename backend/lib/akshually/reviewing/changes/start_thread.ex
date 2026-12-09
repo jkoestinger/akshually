@@ -25,6 +25,7 @@ defmodule Akshually.Reviewing.Changes.StartThread do
 
     with :ok <- CommentRules.check(anchor, body, suggestion),
          {:ok, session} <- Ash.get(Session, session_id),
+         :ok <- local_only(session),
          {:ok, excerpt} <- Anchor.excerpt(session.repo, anchor) do
       changeset
       |> Ash.Changeset.force_change_attribute(:session_id, session_id)
@@ -38,6 +39,11 @@ defmodule Akshually.Reviewing.Changes.StartThread do
       {:error, error} -> Ash.Changeset.add_error(changeset, error)
     end
   end
+
+  # A Pull Request's Changeset is not in a repository to read the anchored code from; Drafts on
+  # a Pull Request come with Publish.
+  defp local_only(%Session{source: :local}), do: :ok
+  defp local_only(_session), do: {:error, "Threads can't be started on a Pull Request yet"}
 
   # In the transaction, so two Threads started at once can't share a number.
   defp number(changeset) do
