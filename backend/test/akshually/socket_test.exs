@@ -2,13 +2,15 @@ defmodule Akshually.SocketTest do
   # Serves a real unix socket on a temp path and talks to it as the CLI does.
   use Akshually.DataCase
 
+  import Akshually.SocketClient
+
+  alias Akshually.Poll
   alias Akshually.Reviewing
   alias Akshually.Socket
   alias Akshually.TestRepo
 
   @version 3
-  # Long enough for a reply that is already on its way, short for one that must not come.
-  @reply_timeout 5_000
+  # Short, for a reply that must not come.
   @silence 200
 
   setup do
@@ -17,54 +19,20 @@ defmodule Akshually.SocketTest do
     {:ok, repo: TestRepo.init!(), runtime_dir: runtime_dir}
   end
 
-  defp connect(runtime_dir) do
-    {:ok, sock} =
-      :gen_tcp.connect(
-        {:local, String.to_charlist(Path.join(runtime_dir, "akshually.sock"))},
-        0,
-        [
-          :binary,
-          active: false,
-          packet: :line
-        ]
-      )
-
-    sock
-  end
-
-  defp send_line(sock, map), do: :ok = :gen_tcp.send(sock, [Jason.encode!(map), "\n"])
-
-  defp read(sock, timeout \\ @reply_timeout) do
-    {:ok, line} = :gen_tcp.recv(sock, 0, timeout)
-    Jason.decode!(line)
-  end
-
-  defp call(runtime_dir, map) do
-    sock = connect(runtime_dir)
-    send_line(sock, map)
-    reply = read(sock)
-    :gen_tcp.close(sock)
-    reply
-  end
-
   defp review(runtime_dir, repo) do
     sock = connect(runtime_dir)
-    send_line(sock, %{v: @version, op: "review", cwd: repo})
+    :ok = send_line(sock, %{v: @version, op: "review", cwd: repo})
     sock
   end
 
   defp wait_for_session(repo) do
-    Enum.find_value(1..200, fn _ ->
-      case Reviewing.list_sessions!() do
-        [] ->
-          Process.sleep(10)
-          nil
+    session =
+      Poll.until("the review call to open a Session", fn ->
+        List.first(Reviewing.list_sessions!())
+      end)
 
-        [session] ->
-          assert session.repo == repo
-          session
-      end
-    end) || flunk("the review call never opened a Session")
+    assert session.repo == repo
+    session
   end
 
   test "a request with another protocol version gets the version error", %{runtime_dir: dir} do
@@ -106,7 +74,7 @@ defmodule Akshually.SocketTest do
     {:ok, _} = Reviewing.approve(session)
     read(sock)
 
-    send_line(sock, %{v: @version, op: "ack"})
+    :ok = send_line(sock, %{v: @version, op: "ack"})
 
     assert %{"ok" => %{}} = read(sock)
     {:ok, next} = Reviewing.request_review(repo)

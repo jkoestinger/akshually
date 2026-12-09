@@ -114,9 +114,6 @@ jobs:
       - name: Credo
         run: mix credo --strict
 
-      - name: Test
-        run: mix test --warnings-as-errors
-
       # Builds the release as it ships and starts it with no mix: proves the database is
       # created and migrated at startup and that nothing serves beyond loopback.
       - name: Build the release
@@ -131,3 +128,16 @@ jobs:
 
       - name: Smoke-test the release
         run: test/release_smoke.sh
+
+      # The end-to-end tests run the real binary against this release, built once above.
+      - name: Build the CLI
+        working-directory: .
+        run: |
+          rustup toolchain install
+          cargo build --locked -p akshually
+
+      - name: Test
+        env:
+          AKSHUALLY_BIN: ${{ github.workspace }}/target/debug/akshually
+          AKSHUALLY_RELEASE: ${{ github.workspace }}/backend/_build/prod/rel/akshually
+        run: mix test --warnings-as-errors
