@@ -8,6 +8,10 @@ use std::process::{Command, ExitCode, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use akshually_core::Paths;
+
+use crate::embedded;
+
 /// Names the shell's binary, when it isn't the `akshually-shell` beside this one.
 const SHELL_ENV: &str = "AKSHUALLY_SHELL";
 /// Tells the shell which binary serves the backend: this one.
@@ -21,8 +25,8 @@ const WEBKIT_MISSING: &str = "the Window needs WebKitGTK 4.1 (webkit2gtk-4.1), w
     `akshually app --headless` needs none of it";
 
 /// Becomes the shell, which opens the Window and runs the backend until the Window closes.
-pub(crate) fn open() -> Result<ExitCode> {
-    let shell = find_shell()?;
+pub(crate) fn open(paths: &Paths) -> Result<ExitCode> {
+    let shell = find_shell(paths)?;
     check_loads(&shell)?;
     let exe = std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually binary")?;
     // `exec` replaces this process, so the app is the shell for whoever launched it.
@@ -30,10 +34,14 @@ pub(crate) fn open() -> Result<ExitCode> {
     Err(error).with_context(|| format!("can't start the Window, {}", shell.display()))
 }
 
-/// The shell: the environment's, else the one installed beside this binary.
-fn find_shell() -> Result<PathBuf> {
+/// The shell: the environment's, else the one embedded in this binary (unpacked with the
+/// backend), else the one installed beside it, as in a macOS bundle.
+fn find_shell(paths: &Paths) -> Result<PathBuf> {
     if let Some(shell) = std::env::var_os(SHELL_ENV) {
         return Ok(PathBuf::from(shell));
+    }
+    if let Some(unpacked) = embedded::unpacked(paths)? {
+        return Ok(unpacked.shell());
     }
     let exe = std::env::current_exe().and_then(|p| p.canonicalize()).context("can't find the akshually binary")?;
     let shell = exe.with_file_name("akshually-shell");

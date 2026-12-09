@@ -16,6 +16,9 @@ autotests = false
 name = "agent_help"
 
 [[test]]
+name = "bundle_layout"
+
+[[test]]
 name = "cli_contract"
 
 [[test]]
