@@ -5,6 +5,7 @@
 mod backend;
 mod launch;
 mod render;
+mod window;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -87,8 +88,7 @@ enum Command {
     /// Run the app (launched by the first CLI call).
     #[command(hide = true)]
     App {
-        /// Serve the CLI without a window: the page is for a browser. Until the Tauri shell
-        /// (#124) there is no other way to run the app.
+        /// Serve the CLI without a window: the page is for a browser, and WebKitGTK is not needed.
         #[arg(long)]
         headless: bool,
     },

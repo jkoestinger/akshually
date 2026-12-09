@@ -207,6 +207,8 @@ defmodule Akshually.E2E.CliTest do
         {"AKSHUALLY_STATE_DIR", dir},
         {"AKSHUALLY_RUNTIME_DIR", dir},
         {"AKSHUALLY_BACKEND", release},
+        # No Window: the test serves the pages to nobody, and there may be no display.
+        {"AKSHUALLY_HEADLESS", "1"},
         {"AKSHUALLY_TEST_CONTROL", "1"}
       ]
 

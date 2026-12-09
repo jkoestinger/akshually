@@ -17,7 +17,7 @@ defmodule Akshually.DataCase do
   def empty_tables do
     # Straight to the tables: the domain has no way to delete, and tests must start clean.
     Enum.each(
-      ["comments", "threads", "rounds", "reviews", "sessions"],
+      ["comments", "threads", "rounds", "reviews", "sessions", "preferences"],
       &Akshually.Repo.query!("delete from #{&1}")
     )
   end

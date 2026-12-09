@@ -203,6 +203,18 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert has_element?(view, ~s([data-thread="T1"]), "lib.rs, new lines 1-3")
     end
 
+    test "starts and shows the same side by side", %{view: view} do
+      view |> element("button", "Side by side") |> render_click()
+
+      line(view, "README.md", "old", 1) |> render_click()
+      comment(view, "Keep it.")
+      line(view, "lib.rs", "new", 2) |> render_click()
+      comment(view, "Why `b`?")
+
+      assert has_element?(view, ~s([data-layout="side_by_side"] [data-thread="T1"]), "old line 1")
+      assert has_element?(view, ~s([data-layout="side_by_side"] [data-thread="T2"]), "new line 2")
+    end
+
     test "starts on a line of the old side", %{view: view} do
       line(view, "README.md", "old", 1) |> render_click()
       comment(view, "Keep it.")
@@ -272,6 +284,115 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
     test "shows the Turn", %{view: view} do
       assert has_element?(view, "[data-turn]", "Your")
+    end
+  end
+
+  describe "the Diff layout" do
+    defp shown(conn, session, path \\ "README.md") do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      render_hook(view, "near", %{"path" => path})
+      render_async(view)
+      view
+    end
+
+    test "is stacked at first, each line carrying its side and number", %{
+      conn: conn,
+      session: session
+    } do
+      view = shown(conn, session)
+
+      assert has_element?(view, ~s([data-layout="stacked"]))
+      assert has_element?(view, ~s([data-kind="removed"][data-side="old"][data-line="1"]))
+      assert has_element?(view, ~s([data-kind="added"][data-side="new"][data-line="1"]))
+      refute has_element?(view, "[data-row]")
+    end
+
+    test "side by side puts the removed line on the left and the added line across from it", %{
+      conn: conn,
+      session: session
+    } do
+      view = shown(conn, session)
+
+      view |> element("button", "Side by side") |> render_click()
+
+      assert has_element?(view, ~s([data-layout="side_by_side"]))
+
+      assert has_element?(
+               view,
+               ~s([data-row] [data-side="old"][data-kind="removed"]),
+               "hello"
+             )
+
+      assert has_element?(view, ~s([data-row] [data-side="new"][data-kind="added"]), "goodbye")
+      refute has_element?(view, ~s([data-side="old"][data-kind="added"]))
+      refute has_element?(view, ~s([data-side="new"][data-kind="removed"]))
+    end
+
+    test "side by side keeps line numbers and +/- out of the copied text", %{
+      conn: conn,
+      session: session
+    } do
+      view = shown(conn, session)
+      view |> element("button", "Side by side") |> render_click()
+
+      text =
+        view
+        |> element(~s([data-side="new"][data-kind="added"]))
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+
+      assert text == "goodbye"
+    end
+
+    test "leaves the old side empty for an added file", %{conn: conn, session: session} do
+      view = shown(conn, session, "notes.txt")
+      view |> element("button", "Side by side") |> render_click()
+
+      assert has_element?(view, ~s([data-side="new"][data-kind="added"]), "a new file")
+      refute has_element?(view, ~s([data-side="old"][data-kind="added"]))
+      assert has_element?(view, ~s([data-side="old"][data-kind="empty"]))
+    end
+
+    test "is kept across a restart, and every Session follows it", %{
+      conn: conn,
+      session: session
+    } do
+      view = shown(conn, session)
+      view |> element("button", "Side by side") |> render_click()
+      other = TestRepo.init!()
+      TestRepo.write!(other, "a.txt", "x\n")
+      {:ok, other_session} = Reviewing.request_review(other)
+
+      assert Akshually.Preferences.diff_layout() == :side_by_side
+
+      reopened = shown(conn, session)
+      assert has_element?(reopened, ~s([data-layout="side_by_side"]))
+      elsewhere = shown(conn, other_session, "a.txt")
+      assert has_element?(elsewhere, ~s([data-layout="side_by_side"]))
+    end
+
+    test "a Window open on another page follows a change of layout", %{
+      conn: conn,
+      session: session
+    } do
+      view = shown(conn, session)
+      assert has_element?(view, ~s([data-layout="stacked"]))
+
+      {:ok, _} = Akshually.Preferences.set_diff_layout(:side_by_side)
+
+      assert render(view) =~ ~s(data-layout="side_by_side")
+    end
+
+    test "switching back shows the stacked lines again", %{conn: conn, session: session} do
+      view = shown(conn, session)
+      view |> element("button", "Side by side") |> render_click()
+
+      view |> element("button", "Stacked") |> render_click()
+
+      assert has_element?(view, ~s([data-layout="stacked"]))
+      refute has_element?(view, "[data-row]")
     end
   end
 end
