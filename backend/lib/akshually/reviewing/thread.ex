@@ -161,6 +161,13 @@ defmodule Akshually.Reviewing.Thread do
       public? true
     end
 
+    calculate :co_review?,
+              :boolean,
+              expr(session.source == :pull_request or session.agent == :co_reviewer) do
+      description "Whether the agent co-reviews its Session (always on a Pull Request): only questions on the agent's Drafts go to it, and a reopened Thread is not told."
+      public? true
+    end
+
     calculate :on_pull_request?, :boolean, expr(session.source == :pull_request) do
       description "Whether its Session is on a Pull Request, where only questions on the agent's Drafts go to the agent."
       public? true

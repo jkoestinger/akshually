@@ -1,5 +1,9 @@
 defmodule Akshually.Reviewing.Changes.DiscardDraft do
-  @moduledoc "Lets the human discard their own Draft; the one that opened a Thread takes the Thread along."
+  @moduledoc """
+  Lets the human discard their own Draft, or a co-Reviewer's. The Draft that opens a Thread
+  takes the Thread along, with whatever Drafts follow it (a question on the co-Reviewer's
+  Draft, say); a Draft reply leaves the Thread as it was.
+  """
 
   use Ash.Resource.Change
 
@@ -16,12 +20,27 @@ defmodule Akshually.Reviewing.Changes.DiscardDraft do
       end
     end)
     |> Ash.Changeset.after_action(fn _changeset, comment ->
-      with :ok <- remove_empty_thread(comment.thread_id), do: {:ok, comment}
+      with :ok <- remove_thread_it_opened(comment), do: {:ok, comment}
     end)
   end
 
-  defp remove_empty_thread(thread_id) do
-    thread = Ash.get!(Thread, thread_id, load: :comments)
-    if thread.comments == [], do: Ash.destroy(thread, action: :discard), else: :ok
+  defp remove_thread_it_opened(comment) do
+    thread = Ash.get!(Thread, comment.thread_id, load: :comments)
+    opened? = Enum.all?(thread.comments, &(&1.inserted_at >= comment.inserted_at))
+
+    if opened? do
+      with :ok <- destroy_all(thread.comments), do: Ash.destroy(thread, action: :discard)
+    else
+      :ok
+    end
+  end
+
+  defp destroy_all(comments) do
+    Enum.reduce_while(comments, :ok, fn comment, :ok ->
+      case Ash.destroy(comment, action: :remove) do
+        :ok -> {:cont, :ok}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
   end
 end

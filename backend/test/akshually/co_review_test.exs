@@ -292,6 +292,17 @@ defmodule Akshually.CoReviewTest do
   end
 
   describe "the human's say over the agent's Drafts" do
+    test "discarding a Draft that has a question on it takes the Thread and the question" do
+      {:ok, questioned} = Reviewing.agent_draft(@url, lines(2, 2), "Validate the state.")
+      {:ok, _question} = Reviewing.reply_in_thread(questioned, "Which state?")
+      {:ok, kept} = Reviewing.agent_draft(@url, %{kind: :review}, "Small and clear.")
+
+      assert :ok = Reviewing.discard_draft(comment_of(questioned))
+
+      assert Reviewing.threads(session!()) |> Enum.map(& &1.id) == [kept.id]
+      assert Reviewing.to_hand_over(Reviewing.threads(session!())) == 0
+    end
+
     test "a kept Draft becomes the human's own, and only kept ones are Published" do
       {:ok, kept} = Reviewing.agent_draft(@url, lines(2, 2), "Name the provider.")
       {:ok, edited} = Reviewing.agent_draft(@url, %{kind: :file, path: "README.md"}, "Docs?")

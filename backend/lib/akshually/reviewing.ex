@@ -725,7 +725,7 @@ defmodule Akshually.Reviewing do
     Thread
     |> Ash.Query.filter(session_id == ^session.id)
     |> Ash.Query.sort(number: :asc)
-    |> Ash.Query.load([:comments, :open?, :on_pull_request?])
+    |> Ash.Query.load([:comments, :open?, :on_pull_request?, :co_review?])
     |> Ash.read!()
   end
 
@@ -806,7 +806,7 @@ defmodule Akshually.Reviewing do
   def to_hand_over(threads) do
     Enum.sum(
       for thread <- threads do
-        length(Drafts.to_carry(thread)) + if(thread.reopened, do: 1, else: 0)
+        length(Drafts.to_carry(thread)) + if(Drafts.reopening_to_carry?(thread), do: 1, else: 0)
       end
     )
   end

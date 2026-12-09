@@ -65,6 +65,8 @@ defmodule Akshually.Reviewing.Anchor do
     end
   end
 
+  def excerpt_in(_changeset, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}
+
   # A Forge takes line comments only within a hunk of its diff (GitHub refuses the rest). Local
   # work has no such limit, nor has a file whose diff came without hunks.
   defp takes_comment_at?(%{read: read}, file, side, first, last) when is_function(read, 2) do
@@ -90,8 +92,6 @@ defmodule Akshually.Reviewing.Anchor do
     {from, count} = if side == :old, do: {old, old_count}, else: {new, List.first(rest, "")}
     {String.to_integer(from), if(count == "", do: 1, else: String.to_integer(count))}
   end
-
-  def excerpt_in(_changeset, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}
 
   defp changed_file(changeset, path) do
     case Enum.find(changeset.files, &(&1.path == path)) do

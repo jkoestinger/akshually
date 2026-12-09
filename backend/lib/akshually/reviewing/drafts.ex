@@ -36,19 +36,30 @@ defmodule Akshually.Reviewing.Drafts do
 
   @doc """
   The Drafts the next Round carries to the agent from `thread` (Comments loaded, and
-  `on_pull_request?`). On local work every Draft of the human's. On a Pull Request the human's
-  Drafts are for Publish, and only what they ask the co-Reviewer goes to it: their replies in
-  a Thread the agent opened, not the Drafts that open their own, nor replies in a Thread the
-  Forge already has.
+  `co_review?`). For an Author, every Draft of the human's. In a co-review (a Pull Request, or
+  local work the agent co-reviews) the human's Drafts are theirs to keep or Publish, and only
+  what they ask the co-Reviewer goes to it: their replies in a Thread the agent's Draft
+  opened, not the Drafts that open their own, nor replies in a Thread the Forge already has.
   """
   @spec to_carry(Thread.t()) :: [Comment.t()]
-  def to_carry(%Thread{on_pull_request?: false, comments: comments}),
+  def to_carry(%Thread{co_review?: false, comments: comments}),
     do: Enum.filter(comments, &draft?/1)
 
   def to_carry(%Thread{forge_id: forge_id}) when is_binary(forge_id), do: []
 
-  def to_carry(%Thread{comments: comments}),
-    do: comments |> Enum.drop(1) |> Enum.filter(&draft?/1)
+  def to_carry(%Thread{comments: [first | replies]}) do
+    if agent_draft?(first), do: Enum.filter(replies, &draft?/1), else: []
+  end
+
+  def to_carry(%Thread{comments: []}), do: []
+
+  @doc """
+  Whether the next Round tells the agent that the human reopened `thread` (`co_review?`
+  loaded): not in a co-review, where it is the human's own business.
+  """
+  @spec reopening_to_carry?(Thread.t()) :: boolean()
+  def reopening_to_carry?(%Thread{reopened: reopened, co_review?: co_review?}),
+    do: reopened and not co_review?
 
   @doc "The Anchor of `thread`, as a map."
   @spec anchor(Thread.t()) :: map()
