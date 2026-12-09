@@ -42,6 +42,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
       base_available: false,
       forge_etag: nil,
       forge_seen: false,
+      disk_check_running: false,
       pull_request_state: :open
     )
   end
@@ -181,11 +182,13 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     )
   end
 
-  @doc "The timer ran: look at the disk, and again later."
+  # LiveView drops the result of an async started again under its key before it finished, so a
+  # check slower than the interval would never be heard: the timer waits for the one running.
+  @doc "The timer ran: look at the disk unless a check is still running, and again later."
   @spec tick(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def tick(socket) do
     schedule()
-    check(socket)
+    if socket.assigns.disk_check_running, do: socket, else: check(socket)
   end
 
   @doc "Looks at the disk off the page's process, when there is a change to offer."
@@ -197,7 +200,9 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     if checking?(session) and changeset.ok? do
       shown = changeset.result.tree
 
-      start_async(socket, :check_disk, fn -> disk_change(session, view, shown) end)
+      socket
+      |> assign(:disk_check_running, true)
+      |> start_async(:check_disk, fn -> disk_change(session, view, shown) end)
     else
       socket
     end
@@ -221,20 +226,20 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   @doc "What the disk check found: offers a reload when the files shown would change."
   @spec checked(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
-  def checked(socket, {:ok, {:ok, :unchanged}}), do: assign(socket, :offered, false)
+  def checked(socket, {:ok, {:ok, :unchanged}}),
+    do: assign(socket, offered: false, disk_check_running: false)
 
   def checked(socket, {:ok, {:ok, {:files, files}}}) do
     %{session: session, changeset: changeset} = socket.assigns
 
-    assign(
-      socket,
-      :offered,
-      checking?(session) and changeset.ok? and files != changeset.result.files
+    assign(socket,
+      offered: checking?(session) and changeset.ok? and files != changeset.result.files,
+      disk_check_running: false
     )
   end
 
   # A repository that went away or broke has nothing to offer.
-  def checked(socket, _failed), do: socket
+  def checked(socket, _failed), do: assign(socket, :disk_check_running, false)
 
   @doc "The human asked for the reload: Threads follow their code, and the page is told once done."
   @spec reload(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()

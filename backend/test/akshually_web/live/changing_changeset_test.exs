@@ -401,14 +401,15 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
   test "the page checks the disk by itself while it is the human's Turn",
        %{repo: repo} = context do
     TestRepo.write!(repo, "other.rs", "y\n")
-    Application.put_env(:akshually, :disk_check_ms, 20)
+    # Shorter than any check, which runs git: the timer must not restart a check that is still
+    # running, or LiveView drops its result and nothing is ever offered.
+    Application.put_env(:akshually, :disk_check_ms, 1)
     on_exit(fn -> Application.delete_env(:akshually, :disk_check_ms) end)
     {:ok, view, _html} = live(context.conn, ~p"/sessions/#{context.session.id}")
     render_async(view)
     TestRepo.write!(repo, "other.rs", "z\n")
 
     Akshually.Poll.until("the change on disk to be offered", fn ->
-      render_async(view)
       has_element?(view, "[data-reload-offer]")
     end)
   end
