@@ -83,7 +83,7 @@ The `akshually` binary is one Rust program: the Tauri shell, the CLI client agen
 
 ## Enforced by tooling
 
-CI (`.github/workflows/ci.yml`) runs these, and any warning fails the build.
+CI (`.github/workflows/ci.yml`) runs these, and any warning fails the build. It runs them on macOS for main, and for a Pull Request only when it has the `ci:macos` label: GitHub's macOS runners are few, and a job that waits too long for one is cancelled. Give the label to a Pull Request that touches what differs between the platforms (the socket, paths, packaging, the shell).
 
 In `backend/` (`mix precommit` runs the first five, in order):
 
