@@ -11,9 +11,12 @@ defmodule AkshuallyWeb.Endpoint do
     same_site: "Lax"
   ]
 
-  socket "/live", Phoenix.LiveView.Socket,
-    websocket: [connect_info: [session: @session_options]],
-    longpoll: [connect_info: [session: @session_options]]
+  @refuse {AkshuallyWeb.WindowToken, :refuse, []}
+
+  # No long-poll fallback: the Window's webview has WebSockets, and the long-poll transport
+  # can't answer a refused connect with a 401.
+  socket "/live", AkshuallyWeb.LiveSocket,
+    websocket: [connect_info: [session: @session_options], error_handler: @refuse]
 
   # Serve at "/" the static files from "priv/static" directory.
   #
@@ -48,5 +51,6 @@ defmodule AkshuallyWeb.Endpoint do
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
+  plug AkshuallyWeb.WindowToken
   plug AkshuallyWeb.Router
 end
