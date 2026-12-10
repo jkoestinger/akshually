@@ -203,6 +203,8 @@ shot("10-header-local-second-round", "local_second")
 // hand over, which ends at once. The Ending badge in the header is what shows it has ended.
 const end = async (page, label) => {
   await click(page, button(label))
+  // `.badge-lg` is the Ending badge (ending.ex), rendered only once the Session has ended; it has
+  // no id or data attribute. A restyle shows up as a timed-out shot in the `failed` list.
   await page.waitForSelector("#confirm-end, .badge-lg")
   if (await page.locator("#confirm-end").count()) await click(page, "#confirm-end")
   await page.waitForSelector(".badge-lg")
@@ -543,9 +545,12 @@ for (const theme of themes) {
     })
     const page = await context.newPage()
     page.setDefaultTimeout(8000)
-    // The Confirm's wrapper has a `data-confirm`, which phoenix_html takes for a native
-    // confirm("close") before the click reaches LiveView. A page that is not told to accept it
-    // dismisses it: the click goes nowhere and the Session stays open.
+    // The Confirm's wrapper is `data-confirm={@what}`, which phoenix_html takes for a native
+    // confirm("approve") or confirm("close") on every click inside it, Cancel included, before
+    // the click reaches LiveView. This is an app bug (https://github.com/jkoestinger/akshually/issues/185),
+    // not how the Window should behave. A page that is not told to accept the dialog dismisses it:
+    // the click goes nowhere and the Session stays open, so the ended shots show an open Session.
+    // This handler goes once #185 is fixed.
     page.on("dialog", (dialog) => dialog.accept())
     // A file is drawn when it is near the viewport: without the observer it stays a placeholder.
     if (options.neverNear)
