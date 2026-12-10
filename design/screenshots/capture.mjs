@@ -199,14 +199,17 @@ shot("10-header-pull-request-co-review-agent-turn", "pr_co_review", async (page)
 })
 shot("10-header-local-second-round", "local_second")
 
-const approve = async (page) => {
-  await click(page, button("Approve"))
+// Ends the Session: Approve and Close ask first (the Confirm), except an Approve with no Draft to
+// hand over, which ends at once. The Ending badge in the header is what shows it has ended.
+const end = async (page, label) => {
+  await click(page, button(label))
+  await page.waitForSelector("#confirm-end, .badge-lg")
   if (await page.locator("#confirm-end").count()) await click(page, "#confirm-end")
+  await page.waitForSelector(".badge-lg")
+  await settle(page)
 }
-const close = async (page) => {
-  await click(page, button("Close"))
-  await click(page, "#confirm-end")
-}
+const approve = (page) => end(page, "Approve")
+const close = (page) => end(page, "Close")
 shot("11-ended-approved", "local_second", async (page) => {
   await approve(page)
   await everything(page)
@@ -540,6 +543,10 @@ for (const theme of themes) {
     })
     const page = await context.newPage()
     page.setDefaultTimeout(8000)
+    // The Confirm's wrapper has a `data-confirm`, which phoenix_html takes for a native
+    // confirm("close") before the click reaches LiveView. A page that is not told to accept it
+    // dismisses it: the click goes nowhere and the Session stays open.
+    page.on("dialog", (dialog) => dialog.accept())
     // A file is drawn when it is near the viewport: without the observer it stays a placeholder.
     if (options.neverNear)
       await page.addInitScript(() => {
