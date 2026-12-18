@@ -499,7 +499,7 @@
       "importPath": "",
       "name": "LoadingBar",
       "source": "backend/assets/js/app.js",
-      "notes": "inline in backend/assets/js/app.js (topbar)\nNot a class: the topbar library (backend/assets/vendor/topbar.js) draws the bar, configured by topbar.config in app.js (#29d) and shown on phx:page-loading-start.",
+      "notes": "inline in backend/assets/js/app.js (topbar)\nNot a class: the topbar library (backend/assets/vendor/topbar.js) draws the bar, configured in app.js: no shadow, and the active theme's --color-primary, read each time the bar is shown on phx:page-loading-start.",
       "template": "<%!-- Loading bar: drawn by topbar, configured in backend/assets/js/app.js, no markup in a template --%>"
     },
     {

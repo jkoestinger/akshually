@@ -34,9 +34,16 @@ const liveSocket = new LiveSocket("/live", Socket, {
   metadata: {click: (event, _element) => ({shiftKey: event.shiftKey})},
 })
 
-// Show progress bar on live navigation and form submits
-topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
-window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
+// Show the Loading bar on live navigation and form submits, in the theme's primary colour and
+// with no shadow. topbar paints on a canvas, which can't resolve var(), so the colour is read
+// from the active theme, and each time the bar is shown: the theme follows the OS, which can
+// change while the Window is open.
+topbar.config({shadowBlur: 0})
+window.addEventListener("phx:page-loading-start", _info => {
+  const primary = getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim()
+  topbar.config({barColors: {0: primary}})
+  topbar.show(300)
+})
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
 // A link in a Rendered view or in a Comment (drawn from markdown, and Forge comments are

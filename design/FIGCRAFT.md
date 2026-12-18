@@ -110,9 +110,10 @@ FigCraft re-syncs instances when a main changes, and some changes drop the conte
 - changing `gridRow` on a Button main or `gridRows` on the Button set (the set keeps two empty grid rows on purpose: leave them);
 - deleting a main before all its instances are swapped (swap first, then delete);
 - changing the layout or structure of the Thread, the Forge's Thread, the Comment form or the Code excerpt: each such step resets about 30 filled Comment slots on the Window states page;
+- `variable.bind` of `cornerRadius` on the variants of the Rendered block (seen on 0.21): the paragraph's instances on the Organisms page lose their text ranges (the inline code and the link), without a change in any count;
 - `edit.delete` on a footer that was copied into slot content: it removes most copies and leaves hidden ones behind, as plain frames whose source no longer exists, which can't be deleted or moved.
 
-These are safe: plain property changes on a main (`node.set`, `style.apply`, `variable.bind`, text), `node.set` with `opacity: 1`, and adding a plain frame to a main.
+These were safe each time they were checked: plain property changes on a main (`node.set`, `style.apply`, `variable.bind`, text), `node.set` with `opacity: 1`, and adding a plain frame to a main. The Rendered block above is the exception, so the check below is not optional. `figcraft-cli diff` counts kinds and misses a lost text range: compare the two JSON forms node by node as well.
 
 **Check every change that touches a main.** Keep a copy of the file from before, outside the repo. Afterwards compare `figcraft-cli info` (the node count of each page) and `figcraft-cli diff before.figcraft design/design.figcraft`, and render the pages before and after and compare the images pixel by pixel. A page you did not mean to change must come out identical.
 
