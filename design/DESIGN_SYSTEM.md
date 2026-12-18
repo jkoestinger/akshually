@@ -226,7 +226,7 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 | Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.bar/1` |
 | Diff line | One line of a file in the stacked layout: Gutter, Line buttons and Code text; context, added, removed, hunk header and note. | private `AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
 | Side by side row | One row of a file in the side by side layout: two cells with a rule between them; an empty cell, a wrapped line, a hunk header. | private `AkshuallyWeb.SessionLive.FileDiff.row/1` |
-| Rendered block | One block of a markdown file's Rendered view: heading, paragraph, list, code, table or quote, tinted when it holds changed lines. | **pointer**: inline in `AkshuallyWeb.SessionLive.FileDiff.render/1`; its styles are `.rendered` in `backend/assets/css/app.css`, in the rules it shares with `.markdown` |
+| Rendered block | One block of a markdown file's Rendered view: heading, paragraph, list, code, table or quote, tinted when it holds changed lines. | **pointer**: inline in `AkshuallyWeb.SessionLive.FileDiff.render/1`; its styles are `.rendered` in `backend/assets/css/app.css` |
 ### Organisms
 
 Seen on [`renders/organisms.png`](renders/organisms.png).
