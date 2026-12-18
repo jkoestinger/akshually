@@ -92,11 +92,11 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     |> element("#reply-T1")
     |> render_submit(%{thread: thread_id("T1", session), body: "Why?"})
 
-    assert has_element?(view, "button", "Hand over 1 Draft")
+    assert has_element?(view, ~s(button[class="btn"]), "Hand over 1 Draft")
     view |> element("button", "Hand over 1 Draft") |> render_click()
 
     assert has_element?(view, "[data-turn=agent]")
-    assert has_element?(view, "button", "Take the Turn back")
+    assert has_element?(view, ~s(button[class="btn"]), "Take the Turn back")
     assert [%{turn: :agent}] = Reviewing.list_sessions!()
   end
 

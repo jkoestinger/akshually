@@ -460,14 +460,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
               agent_turns?(@session) and @session.turn == :human and
                 Reviewing.to_hand_over(@threads) > 0
             }
-            class="btn btn-secondary"
+            class="btn"
             phx-click="hand_over_round"
           >
             {hand_over_label(@threads)}
           </button>
           <button
             :if={agent_turns?(@session) and @session.turn == :agent}
-            class="btn btn-outline"
+            class="btn"
             phx-click="take_turn_back"
           >
             Take the Turn back
