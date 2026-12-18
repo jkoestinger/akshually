@@ -1,0 +1,780 @@
+{
+  "version": 1,
+  "links": [
+    {
+      "component": "Alert",
+      "language": "raw",
+      "importPath": "",
+      "name": "alert",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "variant": {
+          "error": " alert-error",
+          "info": " alert-info",
+          "info-soft": " alert-info alert-soft",
+          "warning": " alert-warning"
+        }
+      },
+      "notes": "class: alert (daisyUI)\ncontent is the slot of the alert's inner markup.",
+      "template": "<div role=\"alert\" class=\"alert{variant}\">{message}</div>"
+    },
+    {
+      "component": "Badge",
+      "language": "raw",
+      "importPath": "",
+      "name": "badge",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "variant": {
+          "default": "",
+          "info": " badge-info",
+          "neutral": " badge-neutral",
+          "outline": " badge-outline",
+          "primary": " badge-primary",
+          "success": " badge-success",
+          "warning": " badge-warning"
+        },
+        "size": {
+          "lg": " badge-lg",
+          "md": "",
+          "sm": " badge-sm"
+        }
+      },
+      "notes": "class: badge (daisyUI)\napp.css adds white-space: nowrap and flex-shrink: 0.",
+      "template": "<span class=\"badge{variant}{size}\">{label}</span>"
+    },
+    {
+      "component": "Button",
+      "language": "raw",
+      "importPath": "",
+      "name": "btn",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "variant": {
+          "neutral": "",
+          "primary": " btn-primary",
+          "ghost": " btn-ghost",
+          "error": " btn-error"
+        },
+        "size": {
+          "md": "",
+          "sm": " btn-sm",
+          "xs": " btn-xs"
+        },
+        "shape": {
+          "default": "",
+          "square": " btn-square"
+        }
+      },
+      "notes": "class: btn (daisyUI)\nhover and focus are the browser's and map to nothing; disabled is the disabled attribute; active is the class btn-active, on the pressed button of a Button group.\nshow label and icon: an icon is written before the label.",
+      "template": "<button class=\"btn{variant}{size}{shape}\">{label}</button>"
+    },
+    {
+      "component": "Button group",
+      "language": "raw",
+      "importPath": "",
+      "name": "join",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: join (daisyUI)\nkind choice is the Diff layout and the Changes shown (one pressed); steps is Previous Thread and Next Thread (none pressed).",
+      "template": "<div class=\"join\" role=\"group\">\n  <%!-- one <button class=\"btn btn-sm join-item\"> per button, with btn-active and aria-pressed=\"true\" on the pressed one --%>\n</div>"
+    },
+    {
+      "component": "Card",
+      "language": "raw",
+      "importPath": "",
+      "name": "rounded_box",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "border": {
+          "base-300": "border-base-300",
+          "primary": "border-primary"
+        },
+        "padding": {
+          "0": "",
+          "3": " p-3"
+        },
+        "fill": {
+          "base-100": " bg-base-100",
+          "none": ""
+        }
+      },
+      "notes": "class: rounded-box (Tailwind)\nUtility classes of the Thread, the Forge's Thread, the Draft card and the composer (primary border: p-3 bg-base-100); a file has the border without padding or fill.",
+      "template": "<div class=\"rounded-box border {border}{padding}{fill}\">\n  <%!-- content --%>\n</div>"
+    },
+    {
+      "component": "Changeset",
+      "language": "raw",
+      "importPath": "",
+      "name": "Changeset",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nAn .async_result over `changeset`: the loading state (Loading and the words Reading the changes), the failed Alert, no changes, or one File per file.",
+      "template": "<%!-- Changeset: inline in Show.render/1, no function component --%>"
+    },
+    {
+      "component": "Checkbox",
+      "language": "raw",
+      "importPath": "",
+      "name": "checkbox",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "checked": {
+          "true": " checked",
+          "false": ""
+        }
+      },
+      "notes": "class: checkbox (daisyUI)\nfocus is the browser's and maps to nothing.",
+      "template": "<input type=\"checkbox\" class=\"checkbox checkbox-xs\"{checked} />"
+    },
+    {
+      "component": "Code excerpt",
+      "language": "raw",
+      "importPath": "",
+      "name": "bg_base_200",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: bg-base-200 (Tailwind)\nUtility classes. It has no margin of its own: the place that uses it sets one (mb-1, my-1, mt-1).",
+      "template": "<pre class=\"overflow-x-auto bg-base-200 p-2 text-xs\">{code}</pre>"
+    },
+    {
+      "component": "Code text",
+      "language": "raw",
+      "importPath": "",
+      "name": "viewer_code",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "sample": {
+          "comment": "l-comment",
+          "constant": "l-constant",
+          "keyword and function": "l-keyword",
+          "string": "l-string",
+          "type": "l-type"
+        }
+      },
+      "notes": "class: viewer-code (app.css)\nInside .viewer (font-mono text-sm). The syntax colours are the l-* classes of app.css; keyword and function is l-keyword and l-function.",
+      "template": "<span class=\"viewer-code\"><span class=\"{sample}\">…</span></span>"
+    },
+    {
+      "component": "Comment",
+      "language": "raw",
+      "importPath": "",
+      "name": "ThreadComponents.conversation",
+      "source": "backend/lib/akshually_web/components/thread_components.ex",
+      "notes": "private: AkshuallyWeb.ThreadComponents.conversation/1\nThe Forge's Thread draws its Comments inline in AkshuallyWeb.RemoteThreadComponents.remote_thread/1, with no function component.\nin, author and status come from the data: the Thread kind, `comment.author` and the Comment's Draft, Agent's Draft and published state.",
+      "template": "<.conversation thread={@thread} editing={@editing} open?={@open?} />"
+    },
+    {
+      "component": "Comment form",
+      "language": "raw",
+      "importPath": "",
+      "name": "CommentForm",
+      "source": "backend/lib/akshually_web/components/thread_components.ex",
+      "notes": "inline in AkshuallyWeb.ThreadComponents.composer/1\nThe first of five places: the composer's form. The others are the edit form and the reply form in AkshuallyWeb.ThreadComponents.conversation/1, and the edit form and the reply form in AkshuallyWeb.RemoteThreadComponents.remote_thread/1. A textarea over two btn-sm Buttons; use picks the textarea's rows and placeholder and the Buttons' labels.",
+      "template": "<%!-- Comment form: inline in ThreadComponents.composer/1 (and four more places), no function component --%>"
+    },
+    {
+      "component": "Composer",
+      "language": "raw",
+      "importPath": "",
+      "name": "ThreadComponents.composer",
+      "source": "backend/lib/akshually_web/components/thread_components.ex",
+      "notes": "AkshuallyWeb.ThreadComponents.composer/1",
+      "template": "<.composer anchor={@composer.anchor} />"
+    },
+    {
+      "component": "Confirm",
+      "language": "raw",
+      "importPath": "",
+      "name": "Confirming.confirm",
+      "source": "backend/lib/akshually_web/live/session_live/confirming.ex",
+      "values": {
+        "what": {
+          "approve": ":approve",
+          "abandon": ":close",
+          "close co-review": ":close",
+          "close pull request": ":close"
+        }
+      },
+      "notes": "AkshuallyWeb.SessionLive.Confirming.confirm/1\nThe what attribute is :approve or :close. abandon, close co-review and close pull request are all :close; `session` (its agent and source) picks the question and the label.",
+      "template": "<Confirming.confirm what={{what}} session={@session} drafts={Reviewing.to_hand_over(@threads)} />"
+    },
+    {
+      "component": "Diff layout choice",
+      "language": "raw",
+      "importPath": "",
+      "name": "DiffLayoutChoice",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nA Button group (class join) of the two layouts, pressed one `diff_layout`; the Changeset's reading state sits beside it.",
+      "template": "<%!-- Diff layout choice: inline in Show.render/1, no function component --%>"
+    },
+    {
+      "component": "Diff line",
+      "language": "raw",
+      "importPath": "",
+      "name": "FileDiff.diff_line",
+      "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.diff_line/1\nkind is the line's `kind`; hovered and selected come from the pointer and `composer`; search match is `line.mark`.",
+      "template": "<.diff_line line={line} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />"
+    },
+    {
+      "component": "Draft card",
+      "language": "raw",
+      "importPath": "",
+      "name": "PublishDialog.draft_card",
+      "source": "backend/lib/akshually_web/live/session_live/publish_dialog.ex",
+      "values": {
+        "sent": {
+          "true": "sent",
+          "false": "sent={false}"
+        }
+      },
+      "notes": "private: AkshuallyWeb.SessionLive.PublishDialog.draft_card/1\nCalled in a :for over plan.kept (sent) and plan.discarded (not sent).",
+      "template": "<.draft_card thread={thread} comments={comments} {sent} />"
+    },
+    {
+      "component": "File",
+      "language": "raw",
+      "importPath": "",
+      "name": "FileDiff",
+      "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
+      "notes": "LiveComponent: AkshuallyWeb.SessionLive.FileDiff\nThe view variant is state held by the component: folded, rendered, waiting (until the file is near the viewport), binary; the layout is `layout` (stacked or side by side).",
+      "template": "<.live_component\n  module={FileDiff}\n  id={\"file-\" <> file.path}\n  file={file}\n  layout={@diff_layout}\n  generation={@generation}\n  view={@view}\n  threads={file_threads(assigns, file.path)}\n  composer={composer_in(@composer, file.path)}\n  editing={editing_in(@editing, file_threads(assigns, file.path))}\n  open?={reviewable?(@session)}\n  viewed?={Viewing.viewed?(@viewed, file.path)}\n/>"
+    },
+    {
+      "component": "File header",
+      "language": "raw",
+      "importPath": "",
+      "name": "FileHeader",
+      "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.FileDiff.render/1\nThe h2 of a file's section: fold toggle, path, status Badge, Generated file and Large file Badges (badge-outline in the design, badge-ghost in the code today), Rendered or Diff, Comment on file, Viewed.",
+      "template": "<%!-- File header: inline in FileDiff.render/1, no function component --%>"
+    },
+    {
+      "component": "Flash",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.flash",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "kind": {
+          "info": ":info",
+          "error": ":error",
+          "reconnecting": ":error"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.flash/1\nkind reconnecting is the client-error and the server-error Flash of AkshuallyWeb.Layouts.flash_group/1: id, title, phx-disconnected, phx-connected and hidden, with the message as the inner block.\ntitle: the title attribute (a string) is shown; message: the flash text or the inner block.",
+      "template": "<.flash kind={{kind}} flash={@flash} />"
+    },
+    {
+      "component": "Flash group",
+      "language": "raw",
+      "importPath": "",
+      "name": "Layouts.flash_group",
+      "source": "backend/lib/akshually_web/components/layouts.ex",
+      "notes": "AkshuallyWeb.Layouts.flash_group/1\nThe kinds are what the flash map and the connection state hold: info, error, and the two reconnect Flashes it always draws, hidden until the socket drops.",
+      "template": "<Layouts.flash_group flash={@flash} />"
+    },
+    {
+      "component": "Forge's Thread",
+      "language": "raw",
+      "importPath": "",
+      "name": "ThreadComponents.thread",
+      "source": "backend/lib/akshually_web/components/remote_thread_components.ex",
+      "notes": "AkshuallyWeb.RemoteThreadComponents.remote_thread/1\nReached through AkshuallyWeb.ThreadComponents.thread/1, the only entry: a thread that is an Akshually.Forge.RemoteThread is drawn by remote_thread/1.\nVariants come from the data: resolved is `thread.resolved_by` set, outdated `thread.outdated`, pending resolution `thread.resolution`, reply drafts `thread.drafts`.",
+      "template": "<.thread thread={@thread} editing={@editing} open?={@open?} />"
+    },
+    {
+      "component": "General",
+      "language": "raw",
+      "importPath": "",
+      "name": "General",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nsection#general: its heading, the Threads, the warning when the Forge's Threads can't be shown, the Composer and the Comment on the Review button.",
+      "template": "<%!-- General: inline in Show.render/1, no function component --%>"
+    },
+    {
+      "component": "Gutter",
+      "language": "raw",
+      "importPath": "",
+      "name": "viewer_line",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: viewer-line (app.css)\nThe gutter is the ::before of .viewer .viewer-line, drawn from the data-gutter attribute (the old and new number and the mark), so a copy leaves it behind.",
+      "template": "<span class=\"viewer-line\" data-gutter=\"{numbers}\">…</span>"
+    },
+    {
+      "component": "Icon/arrow-path",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "12": "size-3"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-arrow-path\nThe design's size variant is 12 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-arrow-path\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/arrow-turn-down-right",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-arrow-turn-down-right, 16 px. No template calls it today: the Wrapped-line arrow draws this icon as a CSS mask (--wrap-arrow in backend/assets/css/app.css).",
+      "template": "<.icon name=\"hero-arrow-turn-down-right\" class=\"size-4\" />"
+    },
+    {
+      "component": "Icon/bars-3",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "16": "size-4"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-bars-3\nThe design's size variant is 16 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-bars-3\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/chevron-down",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "16": "size-4"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-chevron-down\nThe design's size variant is 16 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-chevron-down\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/chevron-right",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "16": "size-4"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-chevron-right\nThe design's size variant is 16 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-chevron-right\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/chevron-up",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "16": "size-4"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-chevron-up\nThe design's size variant is 16 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-chevron-up\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/exclamation-circle",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "20": "size-5"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-exclamation-circle\nThe design's size variant is 20 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-exclamation-circle\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/information-circle",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "20": "size-5"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-information-circle\nThe design's size variant is 20 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-information-circle\" class=\"{size}\" />"
+    },
+    {
+      "component": "Icon/x-mark",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "20": "size-5"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-x-mark\nThe design's size variant is 20 px; it maps to the class: size-3 (12), size-4 (16), size-5 (20).",
+      "template": "<.icon name=\"hero-x-mark\" class=\"{size}\" />"
+    },
+    {
+      "component": "Input",
+      "language": "raw",
+      "importPath": "",
+      "name": "input",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: input (daisyUI)\nIn the filled state `text` is the value, not the placeholder; focus is the browser's.",
+      "template": "<input id=\"search-input\" type=\"search\" name=\"query\" class=\"input input-sm input-bordered w-72\" placeholder=\"{text}\" />"
+    },
+    {
+      "component": "Join",
+      "language": "raw",
+      "importPath": "",
+      "name": "join",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: join (daisyUI)",
+      "template": "<div class=\"join\">\n  <%!-- content --%>\n</div>"
+    },
+    {
+      "component": "Kbd",
+      "language": "raw",
+      "importPath": "",
+      "name": "kbd",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: kbd (daisyUI)",
+      "template": "<kbd class=\"kbd kbd-sm\">{key}</kbd>"
+    },
+    {
+      "component": "Labelled control",
+      "language": "raw",
+      "importPath": "",
+      "name": "label",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "control": {
+          "checkbox": "type=\"checkbox\" class=\"checkbox checkbox-xs\"",
+          "radio": "type=\"radio\" name=\"verdict\" class=\"radio radio-sm\""
+        },
+        "checked": {
+          "true": " checked",
+          "false": ""
+        }
+      },
+      "notes": "class: label (daisyUI)\ncheckbox is Viewed (checkbox-xs, text-xs, gap-1); radio is a Verdict (radio-sm, gap-2).",
+      "template": "<label class=\"label cursor-pointer gap-1\">\n  <input {control}{checked} /> {label}\n</label>"
+    },
+    {
+      "component": "Line button",
+      "language": "raw",
+      "importPath": "",
+      "name": "FileDiff.hit",
+      "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.hit/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover is that rule's, mapped to nothing.",
+      "template": "<.hit path={@path} side=\"new\" number={@line.new} />"
+    },
+    {
+      "component": "Link",
+      "language": "raw",
+      "importPath": "",
+      "name": "link",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: link (daisyUI)\nfocus is the browser's and maps to nothing.",
+      "template": "<button class=\"link\" phx-click=\"edit_comment\">{label}</button>"
+    },
+    {
+      "component": "Loading",
+      "language": "raw",
+      "importPath": "",
+      "name": "loading",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: loading (daisyUI)",
+      "template": "<span class=\"loading loading-spinner\"></span>"
+    },
+    {
+      "component": "Loading bar",
+      "language": "raw",
+      "importPath": "",
+      "name": "LoadingBar",
+      "source": "backend/assets/js/app.js",
+      "notes": "inline in backend/assets/js/app.js (topbar)\nNot a class: the topbar library (backend/assets/vendor/topbar.js) draws the bar, configured by topbar.config in app.js (#29d) and shown on phx:page-loading-start.",
+      "template": "<%!-- Loading bar: drawn by topbar, configured in backend/assets/js/app.js, no markup in a template --%>"
+    },
+    {
+      "component": "Markdown body",
+      "language": "raw",
+      "importPath": "",
+      "name": "MarkdownBody",
+      "source": "backend/lib/akshually_web/components/thread_components.ex",
+      "notes": "inline in AkshuallyWeb.ThreadComponents.conversation/1\nAlso inline in AkshuallyWeb.RemoteThreadComponents.remote_thread/1: div.markdown holding Phoenix.HTML.raw(Akshually.Markdown.to_html(comment.body)). The class .markdown has no rules in backend/assets/css/app.css yet.",
+      "template": "<%!-- Markdown body: inline in ThreadComponents.conversation/1, no function component --%>"
+    },
+    {
+      "component": "Menu row",
+      "language": "raw",
+      "importPath": "",
+      "name": "menu",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "state": {
+          "active": "menu-active",
+          "default": "",
+          "hover": ""
+        }
+      },
+      "notes": "class: menu (daisyUI)\nhover is the browser's and maps to nothing; active is the shown Session's row.",
+      "template": "<ul class=\"menu w-full\">\n  <li>\n    <.link navigate={~p\"/sessions/#{row.session.id}\"} class=\"{state}\">\n      <%!-- content --%>\n    </.link>\n  </li>\n</ul>"
+    },
+    {
+      "component": "Menu title",
+      "language": "raw",
+      "importPath": "",
+      "name": "menu_title",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: menu-title (daisyUI)",
+      "template": "<li class=\"menu-title\">Sessions</li>"
+    },
+    {
+      "component": "Modal box",
+      "language": "raw",
+      "importPath": "",
+      "name": "modal_box",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "width": {
+          "default": "",
+          "2xl": " max-w-2xl"
+        }
+      },
+      "notes": "class: modal-box (daisyUI)\nInside a dialog.modal (the Shortcuts dialog) or a div.modal.modal-open (the Publish dialog).",
+      "template": "<div class=\"modal-box{width}\">\n  <%!-- content --%>\n</div>"
+    },
+    {
+      "component": "No Session",
+      "language": "raw",
+      "importPath": "",
+      "name": "Layouts.app",
+      "source": "backend/lib/akshually_web/live/session_live/index.ex",
+      "notes": "AkshuallyWeb.Layouts.app/1\nThe page of the LiveView AkshuallyWeb.SessionLive.Index, rendered in Index.render/1.",
+      "template": "<Layouts.app flash={@flash}>\n  <%!-- No-Session text --%>\n</Layouts.app>"
+    },
+    {
+      "component": "No-Session text",
+      "language": "raw",
+      "importPath": "",
+      "name": "NoSessionText",
+      "source": "backend/lib/akshually_web/live/session_live/index.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Index.render/1\nThe title, the sentence and the two commands in Kbd (code.kbd).",
+      "template": "<%!-- No-Session text: inline in Index.render/1, no function component --%>"
+    },
+    {
+      "component": "Outdated",
+      "language": "raw",
+      "importPath": "",
+      "name": "Outdated",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nsection#outdated, drawn only when a Thread is outdated.",
+      "template": "<%!-- Outdated: inline in Show.render/1, no function component --%>"
+    },
+    {
+      "component": "Publish dialog",
+      "language": "raw",
+      "importPath": "",
+      "name": "PublishDialog",
+      "source": "backend/lib/akshually_web/live/session_live/publish_dialog.ex",
+      "notes": "LiveComponent: AkshuallyWeb.SessionLive.PublishDialog\nThe state variant is the async plan: loading (asking the Forge), failed, or ok.",
+      "template": "<.live_component module={PublishDialog} id=\"publish\" session={@session} />"
+    },
+    {
+      "component": "Radio",
+      "language": "raw",
+      "importPath": "",
+      "name": "radio",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "checked": {
+          "true": " checked",
+          "false": ""
+        }
+      },
+      "notes": "class: radio (daisyUI)\nfocus is the browser's and maps to nothing.",
+      "template": "<input type=\"radio\" name=\"verdict\" class=\"radio radio-sm\"{checked} />"
+    },
+    {
+      "component": "Reading aids",
+      "language": "raw",
+      "importPath": "",
+      "name": "ReadingAids.bar",
+      "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
+      "notes": "AkshuallyWeb.SessionLive.ReadingAids.bar/1\nThe Shortcuts dialog is inside this component (see its pointer link).",
+      "template": "<ReadingAids.bar changeset={@changeset} />"
+    },
+    {
+      "component": "Reload bar",
+      "language": "raw",
+      "importPath": "",
+      "name": "Reloading.bar",
+      "source": "backend/lib/akshually_web/live/session_live/reloading.ex",
+      "notes": "AkshuallyWeb.SessionLive.Reloading.bar/1\nThe booleans are the data: reload offer is `offered`, pull request state is shown when `pull_request_state` is not :open, changes shown when `since_available` or `base_available`.",
+      "template": "<Reloading.bar offered={@offered} view={@view} since_available={@since_available} base_available={@base_available} source={@session.source} pull_request_state={@pull_request_state} />"
+    },
+    {
+      "component": "Rendered block",
+      "language": "raw",
+      "importPath": "",
+      "name": "RenderedBlock",
+      "source": "backend/assets/css/app.css",
+      "notes": "inline in AkshuallyWeb.SessionLive.FileDiff.render/1\nThe HTML of a block of the markdown file, made by Akshually.Markdown.to_html/1 and drawn in div.rendered-block (data-changed when it holds changed lines). Its styles are the .rendered rules in backend/assets/css/app.css.",
+      "template": "<%!-- Rendered block: HTML from markdown in div.rendered-block in FileDiff.render/1, styled by the .rendered rules of backend/assets/css/app.css, no function component --%>"
+    },
+    {
+      "component": "Search bar",
+      "language": "raw",
+      "importPath": "",
+      "name": "SearchBar.bar",
+      "source": "backend/lib/akshually_web/live/session_live/search_bar.ex",
+      "notes": "AkshuallyWeb.SessionLive.SearchBar.bar/1\nThe bar is drawn while `search` is not nil.",
+      "template": "<SearchBar.bar search={@search} />"
+    },
+    {
+      "component": "Search match",
+      "language": "raw",
+      "importPath": "",
+      "name": "data_search",
+      "source": "backend/assets/css/app.css",
+      "values": {
+        "state": {
+          "current": "current",
+          "match": "match"
+        }
+      },
+      "notes": "class: data-search (app.css)\nAn attribute, not a class: [data-search=match] and [data-search=current] are the rules in app.css; the current one is filled.",
+      "template": "<span data-search=\"{state}\">…</span>"
+    },
+    {
+      "component": "Session",
+      "language": "raw",
+      "importPath": "",
+      "name": "Layouts.app",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "AkshuallyWeb.Layouts.app/1\nThe page of the LiveView AkshuallyWeb.SessionLive.Show, rendered in Show.render/1, with `wide`.",
+      "template": "<Layouts.app flash={@flash} wide>\n  <%!-- Session header, Confirm, Reading aids, Reload bar, Waiting for the agent, Search bar, General, Outdated, Diff layout choice, Changeset --%>\n</Layouts.app>"
+    },
+    {
+      "component": "Session header",
+      "language": "raw",
+      "importPath": "",
+      "name": "SessionHeader",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nThe ended variants name AkshuallyWeb.SessionLive.Ending.badge/1: the Ending badge replaces the actions once the Session has ended.",
+      "template": "<%!-- Session header: inline in Show.render/1, no function component --%>"
+    },
+    {
+      "component": "Shortcut row",
+      "language": "raw",
+      "importPath": "",
+      "name": "ShortcutRow",
+      "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.bar/1\nA dt with a Kbd and a dd, in the dl of each group of the Shortcuts dialog.",
+      "template": "<%!-- Shortcut row: inline in ReadingAids.bar/1, no function component --%>"
+    },
+    {
+      "component": "Shortcuts dialog",
+      "language": "raw",
+      "importPath": "",
+      "name": "ShortcutsDialog",
+      "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.bar/1\nA dialog.modal with a Modal box inside the Reading aids bar, opened by its Shortcuts button or the ? key.",
+      "template": "<%!-- Shortcuts dialog: inline in ReadingAids.bar/1, no function component --%>"
+    },
+    {
+      "component": "Side by side row",
+      "language": "raw",
+      "importPath": "",
+      "name": "FileDiff.row",
+      "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.row/1\nDraws each side with the private AkshuallyWeb.SessionLive.FileDiff.cell/1; a hunk header or note across both is a diff_line.",
+      "template": "<.row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />"
+    },
+    {
+      "component": "Sidebar",
+      "language": "raw",
+      "importPath": "",
+      "name": "Sidebar.window",
+      "source": "backend/lib/akshually_web/live/session_live/sidebar.ex",
+      "values": {
+        "collapsed": {
+          "false": "false",
+          "true": "true"
+        }
+      },
+      "notes": "AkshuallyWeb.SessionLive.Sidebar.window/1\nThe rows are made by the component from `sessions`; the Sidebar row is not a function component.",
+      "template": "<Sidebar.window sessions={@sidebar_sessions} collapsed={{collapsed}} shown={@shown_session}>\n  <%!-- the page --%>\n</Sidebar.window>"
+    },
+    {
+      "component": "Sidebar row",
+      "language": "raw",
+      "importPath": "",
+      "name": "SidebarRow",
+      "source": "backend/lib/akshually_web/live/session_live/sidebar.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Sidebar.window/1\nA Menu row (.link in ul.menu): the Session name over its repo or title, the Needs you Badge and the Badge of its Turn or ending. The shown Session's row is menu-active.",
+      "template": "<%!-- Sidebar row: inline in Sidebar.window/1, no function component --%>"
+    },
+    {
+      "component": "Textarea",
+      "language": "raw",
+      "importPath": "",
+      "name": "textarea",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: textarea (daisyUI)\nIn the filled state `text` is the content, not the placeholder; focus is the browser's.",
+      "template": "<textarea data-enter-sends name=\"body\" class=\"textarea textarea-bordered w-full\" rows=\"3\" placeholder=\"{text}\"></textarea>"
+    },
+    {
+      "component": "Thread",
+      "language": "raw",
+      "importPath": "",
+      "name": "ThreadComponents.thread",
+      "source": "backend/lib/akshually_web/components/thread_components.ex",
+      "notes": "AkshuallyWeb.ThreadComponents.thread/1\nVariants come from the data: resolved is `thread.resolved_by` set, outdated `thread.outdated`, reopened `thread.reopened`; opened is the browser's own open state of the details element (JS.ignore_attributes(\"open\")); reply form is shown while `open?` and the Thread is sent.",
+      "template": "<.thread thread={@thread} editing={@editing} open?={@open?} />"
+    },
+    {
+      "component": "Update notice",
+      "language": "raw",
+      "importPath": "",
+      "name": "UpdateNotice.notice",
+      "source": "backend/lib/akshually_web/live/update_notice.ex",
+      "notes": "AkshuallyWeb.UpdateNotice.notice/1\nThe stage variant is `notice.stage`; the lines and buttons a stage shows come from the notice.",
+      "template": "<UpdateNotice.notice notice={@update_notice} error={@update_error} />"
+    },
+    {
+      "component": "Waiting for the agent",
+      "language": "raw",
+      "importPath": "",
+      "name": "WaitingForTheAgent",
+      "source": "backend/lib/akshually_web/live/session_live/show.ex",
+      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\np.alert.alert-info.alert-soft shown while it is the agent's Turn; its text differs for local work and for a Pull Request.",
+      "template": "<%!-- Waiting for the agent: inline in Show.render/1, no function component --%>"
+    },
+    {
+      "component": "Window",
+      "language": "raw",
+      "importPath": "",
+      "name": "Layouts.window",
+      "source": "backend/lib/akshually_web/components/layouts.ex",
+      "notes": "AkshuallyWeb.Layouts.window/1\nNot called in a template: it is the layout of the live_session :window in backend/lib/akshually_web/router.ex, which passes the assigns. It wraps AkshuallyWeb.SessionLive.Sidebar.window/1; the sidebar variant is `sidebar_collapsed`.",
+      "template": "<Layouts.window\n  sidebar_sessions={@sidebar_sessions}\n  sidebar_collapsed={@sidebar_collapsed}\n  shown_session={@shown_session}\n  update_notice={@update_notice}\n  update_error={@update_error}\n>\n  <%!-- the page --%>\n</Layouts.window>"
+    },
+    {
+      "component": "Wrapped-line arrow",
+      "language": "raw",
+      "importPath": "",
+      "name": "viewer_sbs",
+      "source": "backend/assets/css/app.css",
+      "notes": "class: viewer-sbs (app.css)\n--wrap-arrow is the heroicons arrow-turn-down-right (micro) inlined in app.css.",
+      "template": "<div class=\"viewer viewer-sbs\">\n  <%!-- a wrapped line's arrow is the ::after of .viewer-line > .viewer-code, a mask of --wrap-arrow repeated per further visual line --%>\n</div>"
+    }
+  ]
+}

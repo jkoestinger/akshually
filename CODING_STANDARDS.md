@@ -70,6 +70,14 @@ Plus, for the pieces under them, the plain public function that owns the behavio
 - **Don't sleep to synchronise.** Wait on a message or a condition with a timeout (`assert_receive`, a polling helper). A short sleep is fine only to prove that something does _not_ happen.
 - **A bug fix starts with a failing test** at the seam where the bug shows.
 
+## The UI (`backend/lib/akshually_web`)
+
+The UI follows [`design/DESIGN_SYSTEM.md`](design/DESIGN_SYSTEM.md), which describes the design in `design/design.figcraft`.
+
+- **Read `design/DESIGN_SYSTEM.md` before you write a template or CSS.** It holds the tokens, the rules for colour, text, spacing and components, and the table of every component with the function component or class that draws it.
+- **Use the theme's tokens and the components the document lists**, not new one-off markup or a literal colour or size. A new component is placed by the document's three tests, and a new domain term goes into `GLOSSARY.md` first.
+- **A change to the UI's looks changes `design/design.figcraft` in the same Pull Request**, with the render of each page that changed and, where it applies, the Components table and the component's link. The document says what counts as a change to looks. The reviewer checks it.
+
 ## Rust (the shell)
 
 The `akshually` binary is one Rust program: the Tauri shell, the CLI client agents call, and the updater. It holds no review logic; it starts the backend, opens the Window, speaks the line-JSON protocol to the backend's socket and installs Updates.
