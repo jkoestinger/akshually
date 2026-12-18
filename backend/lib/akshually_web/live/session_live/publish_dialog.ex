@@ -191,7 +191,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
 
             <textarea
               name="summary"
-              class="textarea textarea-bordered w-full"
+              class="textarea w-full"
               rows="3"
               placeholder="Summary (optional, markdown): the review body"
             >{@summary}</textarea>
