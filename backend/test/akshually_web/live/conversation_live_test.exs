@@ -98,7 +98,12 @@ defmodule AkshuallyWeb.ConversationLiveTest do
 
       view |> element("#{@t1} button", "Resolve") |> render_click()
 
-      assert has_element?(view, "details#resolved-T1:not([open])", "Resolved")
+      assert has_element?(
+               view,
+               "details#resolved-T1:not([open]) summary .badge-success",
+               "Resolved by you"
+             )
+
       assert has_element?(view, "details#resolved-T1 p", "Add a changelog entry.")
       assert Reviewing.threads(session) |> hd() |> Map.fetch!(:resolved_by) == :human
     end
@@ -131,7 +136,11 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     test "resolving shows at once, the Thread collapsed", %{view: view, repo: repo} do
       {:ok, _} = Reviewing.agent_resolve(repo, "T1")
 
-      assert has_element?(view, "details#resolved-T1:not([open])", "Resolved by the agent")
+      assert has_element?(
+               view,
+               "details#resolved-T1:not([open]) summary .badge-success",
+               "Resolved by the agent"
+             )
     end
   end
 

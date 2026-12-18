@@ -50,7 +50,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       data-thread={Reviewing.thread_id(@thread)}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
-      <header class="mb-1 flex gap-2 text-xs opacity-70">
+      <header class="mb-1 flex flex-wrap items-center gap-2 text-xs opacity-70">
         <span class="font-semibold">{Reviewing.thread_id(@thread)}</span>
         <span>{describe(Reviewing.anchor(@thread))}</span>
         <span :if={@thread.outdated} data-outdated class="badge badge-sm badge-warning">Outdated</span>
@@ -62,7 +62,9 @@ defmodule AkshuallyWeb.ThreadComponents do
         phx-mounted={JS.ignore_attributes("open")}
       >
         <summary class="cursor-pointer text-xs">
-          Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
+          <span class="badge badge-success badge-sm">
+            Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
+          </span>
         </summary>
         <.conversation thread={@thread} editing={@editing} open?={@open?} />
       </details>
@@ -159,7 +161,7 @@ defmodule AkshuallyWeb.ThreadComponents do
           }
         ></textarea>
         <div class="flex gap-2">
-          <button type="submit" class="btn btn-sm">
+          <button type="submit" class="btn btn-primary btn-sm">
             {if @thread.on_pull_request?, do: "Ask", else: "Reply"}
           </button>
           <button

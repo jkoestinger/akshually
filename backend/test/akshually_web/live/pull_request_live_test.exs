@@ -101,17 +101,45 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       assert has_element?(view, ~s([data-remote-thread="PRT_1"]), "bob")
     end
 
-    test "shows a Resolved Thread as Resolved and an Outdated one as Outdated, with its code",
-         %{conn: conn, session: session} do
+    test "shows a Resolved Thread collapsed under who resolved it, its Comments inside", %{
+      conn: conn,
+      session: session
+    } do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       render_async(view)
       render_hook(view, "near", %{"path" => "lib.rs"})
       render_async(view)
 
-      assert has_element?(view, ~s([data-remote-thread="PRT_2"]), "Resolved by carol")
-      refute has_element?(view, ~s([data-remote-thread="PRT_1"]), "Resolved")
+      resolved = ~s([data-remote-thread="PRT_2"])
+
+      assert has_element?(
+               view,
+               "#{resolved} details:not([open]) summary .badge-success",
+               "Resolved by carol"
+             )
+
+      assert has_element?(view, "#{resolved} details strong", "not")
+      refute has_element?(view, "#{resolved} header", "Resolved")
+    end
+
+    test "shows an Outdated Thread open, with its code", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      render_hook(view, "near", %{"path" => "lib.rs"})
+      render_async(view)
+
       assert has_element?(view, ~s([data-remote-thread="PRT_3"]), "Outdated")
       assert has_element?(view, ~s([data-remote-thread="PRT_3"]), "fn long_gone")
+      refute has_element?(view, ~s([data-remote-thread="PRT_3"] details))
+    end
+
+    test "shows a Thread that is not Resolved open", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      render_hook(view, "near", %{"path" => "lib.rs"})
+      render_async(view)
+
+      refute has_element?(view, ~s([data-remote-thread="PRT_1"] details))
     end
 
     test "shows a Thread on a whole file among the General ones", %{conn: conn, session: session} do

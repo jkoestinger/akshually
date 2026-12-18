@@ -48,6 +48,34 @@ defmodule AkshuallyWeb.PublishLiveTest do
   defp line(view, side, number),
     do: element(view, ~s(button[data-anchor="lib.rs:#{side}:#{number}"]))
 
+  # The Forge now has PRT_1 as Resolved by carol, and the Window has read it again.
+  defp resolved_on_the_forge(view, pr, overrides \\ []) do
+    thread =
+      struct!(
+        %RemoteThread{
+          id: "PRT_1",
+          kind: :lines,
+          path: "lib.rs",
+          side: :new,
+          start_line: 2,
+          end_line: 2,
+          resolved_by: "carol",
+          comments: [%RemoteThread.Comment{author: "bob", body: "Why?"}]
+        },
+        overrides
+      )
+
+    Fake.push(pr, threads: [thread])
+
+    send(view.pid, %Phoenix.Socket.Broadcast{
+      topic: "x",
+      event: "changeset",
+      payload: %{by: :human}
+    })
+
+    render_async(view)
+  end
+
   describe "going from Thread to Thread" do
     test "includes the Threads already on the Forge, with the human's own", %{view: view} do
       render_hook(view, "visit_thread", %{"direction" => "next", "from" => nil})
@@ -130,6 +158,26 @@ defmodule AkshuallyWeb.PublishLiveTest do
              )
     end
 
+    test "shows a reply Draft's body as markdown", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "**Agreed.**"})
+
+      assert has_element?(view, "[data-reply-draft] strong", "Agreed.")
+    end
+
+    test "drops the raw HTML of a reply Draft's body", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+
+      view
+      |> element(~s(form[id="reply-PRT_1"]))
+      |> render_submit(%{body: "Agreed. <u>really</u>"})
+
+      draft = view |> element("[data-reply-draft]") |> render()
+      refute draft =~ "<u>"
+      refute draft =~ "&lt;u&gt;"
+    end
+
     test "has the human's reply Draft discarded", %{view: view} do
       view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
       view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
@@ -162,36 +210,56 @@ defmodule AkshuallyWeb.PublishLiveTest do
       refute has_element?(view, "[data-pending-resolution]")
     end
 
-    test "reopens a Resolved Thread", %{view: view, pr: pr} do
-      Fake.push(pr,
-        threads: [
-          %RemoteThread{
-            id: "PRT_1",
-            kind: :lines,
-            path: "lib.rs",
-            side: :new,
-            start_line: 2,
-            end_line: 2,
-            resolved_by: "carol",
-            comments: [%RemoteThread.Comment{author: "bob", body: "Why?"}]
-          }
-        ]
-      )
+    test "leaves the Thread open until Publish", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Resolve") |> render_click()
 
-      send(view.pid, %Phoenix.Socket.Broadcast{
-        topic: "x",
-        event: "changeset",
-        payload: %{by: :human}
-      })
+      refute has_element?(view, ~s([data-remote-thread="PRT_1"] details))
+    end
 
-      render_async(view)
-      view |> element(~s([data-remote-thread="PRT_1"] button), "Reopen") |> render_click()
+    test "reopens a Resolved Thread, from inside its collapsed part", %{view: view, pr: pr} do
+      resolved_on_the_forge(view, pr)
+
+      view |> element(~s([data-remote-thread="PRT_1"] details button), "Reopen") |> render_click()
 
       assert has_element?(
                view,
-               ~s([data-remote-thread="PRT_1"] [data-pending-resolution]),
+               ~s([data-remote-thread="PRT_1"] details [data-pending-resolution]),
                "Reopen"
              )
+    end
+  end
+
+  describe "a Resolved Thread of the Forge" do
+    test "is answered from inside its collapsed part, where the reply Draft is shown", %{
+      view: view,
+      pr: pr
+    } do
+      resolved_on_the_forge(view, pr)
+
+      view |> element(~s([data-remote-thread="PRT_1"] details button), "Reply") |> render_click()
+      view |> element(~s(details form[id="reply-PRT_1"])) |> render_submit(%{body: "Agreed."})
+
+      assert has_element?(
+               view,
+               ~s([data-remote-thread="PRT_1"] details [data-reply-draft]),
+               "Agreed."
+             )
+    end
+
+    test "that is Outdated too says so in its header", %{view: view, pr: pr} do
+      resolved_on_the_forge(view, pr, outdated: true)
+
+      assert has_element?(view, ~s([data-remote-thread="PRT_1"] header), "Outdated")
+    end
+
+    test "that is Outdated too has its code in the collapsed part", %{view: view, pr: pr} do
+      resolved_on_the_forge(view, pr,
+        outdated: true,
+        diff_hunk: "@@ -2 +2 @@\n fn long_gone() {}"
+      )
+
+      assert has_element?(view, ~s([data-remote-thread="PRT_1"] details pre), "fn long_gone")
+      refute has_element?(view, ~s([data-remote-thread="PRT_1"] > pre))
     end
   end
 
