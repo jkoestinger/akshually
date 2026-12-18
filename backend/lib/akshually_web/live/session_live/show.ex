@@ -441,7 +441,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <h1 class="truncate text-xl font-semibold">
             {if @session.source == :pull_request, do: @session.title, else: @session.branch}
           </h1>
-          <p class="truncate text-sm opacity-70">
+          <p class="truncate text-sm text-base-content/70">
             {if @session.source == :pull_request,
               do: Reviewing.name(@session),
               else: @session.repo}
@@ -533,7 +533,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">
-        <h2 class="text-sm font-semibold opacity-70">General</h2>
+        <h2 class="text-sm font-semibold text-base-content/70">General</h2>
         <.thread
           :for={
             thread <-
@@ -571,7 +571,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         id="outdated"
         class="flex flex-col gap-1"
       >
-        <h2 class="text-sm font-semibold opacity-70">Outdated</h2>
+        <h2 class="text-sm font-semibold text-base-content/70">Outdated</h2>
         <.thread
           :for={
             thread <-
@@ -601,7 +601,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <:failed :let={{:error, message}}>
             <div role="alert" class="alert alert-error">{message}</div>
           </:failed>
-          <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
+          <p :if={changeset.files == []} class="text-base-content/70">
+            There are no changes to review.
+          </p>
           <.live_component
             :for={file <- changeset.files}
             module={FileDiff}

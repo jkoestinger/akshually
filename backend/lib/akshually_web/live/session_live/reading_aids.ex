@@ -141,7 +141,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
         <div class="modal-box">
           <h2 class="text-lg font-semibold">Keyboard shortcuts</h2>
           <section :for={{group, keys} <- @shortcuts} class="mt-3">
-            <h3 class="text-sm font-semibold opacity-70">{group}</h3>
+            <h3 class="text-sm font-semibold text-base-content/70">{group}</h3>
             <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <%= for {key, what} <- keys do %>
                 <dt><kbd class="kbd kbd-sm">{key}</kbd></dt>

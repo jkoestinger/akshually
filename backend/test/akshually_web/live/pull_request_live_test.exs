@@ -133,6 +133,23 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       refute has_element?(view, ~s([data-remote-thread="PRT_3"] details))
     end
 
+    test "leaves the Outdated Badge at its full colour in the Thread's muted header", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+      render_hook(view, "near", %{"path" => "lib.rs"})
+      render_async(view)
+
+      header = ~s([data-remote-thread="PRT_3"] header)
+      assert has_element?(view, ~s(#{header} > span[class~="text-base-content/70"]), "lib.rs")
+      assert has_element?(view, "#{header} > .badge", "Outdated")
+      refute has_element?(view, ~s(.badge[class~="text-base-content/70"]))
+      refute has_element?(view, ~s([class~="text-base-content/70"] .badge))
+      refute has_element?(view, ~s([class*="opacity-"] .badge))
+    end
+
     test "shows a Thread that is not Resolved open", %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       render_async(view)

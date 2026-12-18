@@ -121,6 +121,62 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
            )
   end
 
+  test "the Publish dialog mutes the text of a Draft left out, the suggestion included, not its card",
+       %{view: view} do
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    left_out = "#publish [data-left-out]"
+    assert has_element?(view, ~s(#{left_out} p[class~="text-base-content/70"]), "Name it.")
+    assert has_element?(view, ~s(#{left_out} pre[class~="text-base-content/70"]), "fn named() {}")
+    refute has_element?(view, ~s(#{left_out}[class*="opacity-"]))
+    refute has_element?(view, ~s(#{left_out}[class~="text-base-content/70"]))
+    refute has_element?(view, ~s([class*="opacity-"] [data-left-out]))
+  end
+
+  test "the Publish dialog shows the text of a Draft sent at its full colour", %{view: view} do
+    view |> element("[data-thread=T1] button", "Keep") |> render_click()
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    sent = "#publish [data-sent]"
+    assert has_element?(view, ~s|#{sent} p:not([class~="text-base-content/70"])|, "Name it.")
+
+    assert has_element?(
+             view,
+             ~s|#{sent} pre:not([class~="text-base-content/70"])|,
+             "fn named() {}"
+           )
+
+    refute has_element?(view, ~s(#{sent}[class*="opacity-"]))
+  end
+
+  test "the Publish dialog anchors a Draft with a label, sent or left out", %{view: view} do
+    view |> element("[data-thread=T1] button", "Keep") |> render_click()
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    label = ~s(p.text-xs.font-semibold[class~="text-base-content/70"])
+    assert has_element?(view, "#publish [data-sent] > #{label}", "lib.rs")
+    assert has_element?(view, "#publish [data-left-out] > #{label}", "(not sent)")
+  end
+
+  test "the Publish dialog's title is a dialog title", %{view: view} do
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    assert has_element?(view, "#publish h3.text-lg.font-semibold", "Publish review")
+  end
+
+  test "the Publish dialog's headings are section headings", %{view: view} do
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    heading = ~s|.text-sm.font-semibold[class~="text-base-content/70"]:not(.uppercase)|
+    assert has_element?(view, "#publish h3#{heading}", "Left out: not sent")
+    assert has_element?(view, "#publish legend#{heading}", "Verdict")
+  end
+
   defp thread_id(name, session) do
     session
     |> Reviewing.threads()

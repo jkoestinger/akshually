@@ -38,7 +38,7 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
         phx-debounce={debounce_ms()}
         class="input input-sm w-72"
       />
-      <span id="search-count" class="text-sm opacity-70">{Searching.count_label(@search)}</span>
+      <span id="search-count" class="text-sm text-base-content/70">{Searching.count_label(@search)}</span>
       <button
         type="button"
         class="btn btn-sm btn-ghost"

@@ -13,7 +13,7 @@ defmodule AkshuallyWeb.SessionLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
-      <h1 class="text-2xl font-semibold">Akshually</h1>
+      <h1 class="text-xl font-semibold">Akshually</h1>
       <p>There is nothing to review.</p>
       <p>
         An agent starts a Review with <code class="kbd">akshually review</code>. To teach an agent

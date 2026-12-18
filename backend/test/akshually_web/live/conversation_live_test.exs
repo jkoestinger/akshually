@@ -121,6 +121,22 @@ defmodule AkshuallyWeb.ConversationLiveTest do
       assert has_element?(view, "#{@t1} button", "Resolve")
       assert has_element?(view, "button", "Hand over 1")
     end
+
+    test "sees the Reopened Badge at its full colour in the Thread's muted header", %{
+      view: view,
+      session: session
+    } do
+      agent_turn_over(session)
+      view |> element("#{@t1} button", "Resolve") |> render_click()
+
+      view |> element("#{@t1} button", "Reopen") |> render_click()
+
+      assert has_element?(view, ~s(#{@t1} header > span[class~="text-base-content/70"]), "T1")
+      assert has_element?(view, "#{@t1} header > .badge", "Reopened")
+      refute has_element?(view, ~s(.badge[class~="text-base-content/70"]))
+      refute has_element?(view, ~s([class~="text-base-content/70"] .badge))
+      refute has_element?(view, ~s([class*="opacity-"] .badge))
+    end
   end
 
   describe "the agent in a Thread" do

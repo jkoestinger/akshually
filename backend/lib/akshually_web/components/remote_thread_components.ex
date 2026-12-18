@@ -28,8 +28,8 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
       data-state={state(@thread)}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
-      <header class="mb-1 flex flex-wrap items-center gap-2 text-xs opacity-70">
-        <span>{ThreadComponents.describe(anchor(@thread))}</span>
+      <header class="mb-1 flex flex-wrap items-center gap-2 text-xs">
+        <span class="text-base-content/70">{ThreadComponents.describe(anchor(@thread))}</span>
         <span :if={@thread.outdated} class="badge badge-warning badge-sm">Outdated</span>
       </header>
       <.collapsed_when_resolved thread={@thread}>
@@ -39,7 +39,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
           class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
         >{@thread.diff_hunk}</pre>
         <div :for={comment <- @thread.comments} class="mt-1">
-          <p class="text-xs font-semibold opacity-70">{comment.author}</p>
+          <p class="text-xs font-semibold text-base-content/70">{comment.author}</p>
           <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(comment.body))}</div>
         </div>
         <%!-- The human's replies in it: Drafts until a Publish sends them. --%>
@@ -63,7 +63,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
             </div>
           </form>
           <div :if={@editing != draft.id}>
-            <p class="text-xs font-semibold opacity-70">You</p>
+            <p class="text-xs font-semibold text-base-content/70">You</p>
             <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(draft.body))}</div>
             <div class="mt-1 flex items-center gap-2 text-xs">
               <span :if={Reviewing.draft?(draft)} class="badge badge-sm badge-outline">Draft</span>

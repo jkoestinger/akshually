@@ -44,6 +44,26 @@ defmodule AkshuallyWeb.SidebarTest do
 
       assert has_element?(view, row(one), "Agent's Turn")
     end
+
+    test "mute the detail line of a Session that is not shown", %{conn: conn} do
+      one = open_session!()
+      two = open_session!()
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
+
+      assert has_element?(view, ~s(#{row(two)} span[class~="text-base-content/70"]), two.repo)
+      refute has_element?(view, ~s(#{row(two)} [class*="opacity-"]))
+    end
+
+    test "dim the detail line of the shown Session, whose fill the muted colour does not read on",
+         %{conn: conn} do
+      one = open_session!()
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
+
+      assert has_element?(view, ~s(#{row(one)}.menu-active span.opacity-70), one.repo)
+      refute has_element?(view, ~s(#{row(one)} [class~="text-base-content/70"]))
+    end
   end
 
   describe "attention" do
@@ -126,6 +146,13 @@ defmodule AkshuallyWeb.SidebarTest do
 
       assert html =~ "akshually review"
       assert html =~ "akshually agent-help"
+    end
+
+    test "has the page title of a Session's page", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "h1.text-xl.font-semibold", "Akshually")
+      refute has_element?(view, ".text-2xl")
     end
 
     test "shows the Session that opens", %{conn: conn} do

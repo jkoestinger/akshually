@@ -314,6 +314,20 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       end
     end
 
+    test "are under a dialog title", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts h2.text-lg.font-semibold", "Keyboard shortcuts")
+    end
+
+    test "are in groups under section headings", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      heading = ~s(h3.text-sm.font-semibold[class~="text-base-content/70"])
+      assert has_element?(view, "#shortcuts #{heading}")
+      refute has_element?(view, "#shortcuts h3:not(.text-sm)")
+    end
+
     test "Enter sends a Comment: the composer's field is marked for the page's keys",
          %{conn: conn, session: session} do
       view = open(conn, session)
