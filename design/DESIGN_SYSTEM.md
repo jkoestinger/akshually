@@ -106,7 +106,7 @@ A text role is a use of a style, not a style of its own. The Tokens page names t
 
 **Icons** are heroicons, the 24 px outline set, drawn smaller (`size-3`, `size-4` and `size-5` are 12, 16 and 20 px), so their stroke is thinner. Each is a component `Icon/<name>` with a `size` variant for each size the app uses it at, and a stroke bound to `color/base-content`. The wrapped-line arrow is a solid 16 px icon filled with `diff/gutter`. The app's code draws an icon with `<.icon name="hero-x-mark" class="size-5" />`.
 
-**Plain values** are the few that sit on no scale and are drawn as they are: the Rendered view's quote at opacity 0.8, its changed block's 4 px radius, the Loading bar's `#29d` (which theme colour it takes is not decided), button heights of 35, 28 and 21 px (`size/field` times 10, 8 and 6), and the shadows that come from `depth`. A CSS length that sits on a step binds to that step.
+**Plain values** are the few that sit on no scale and are drawn as they are: the Rendered view's quote at opacity 0.8, button heights of 35, 28 and 21 px (`size/field` times 10, 8 and 6), and the shadows that come from `depth`. A CSS length that sits on a step binds to that step.
 
 ## 5. Rules for UI code
 
