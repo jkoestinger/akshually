@@ -56,7 +56,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
           id={"edit-#{draft.id}"}
         >
           <input type="hidden" name="_id" value={draft.id} />
-          <textarea data-enter-sends name="body" class="textarea textarea-bordered w-full" rows="3">{draft.body}</textarea>
+          <textarea data-enter-sends name="body" class="textarea w-full" rows="3">{draft.body}</textarea>
           <div class="flex gap-2">
             <button type="submit" class="btn btn-primary btn-sm">Save</button>
             <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
@@ -97,7 +97,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
         <textarea
           data-enter-sends
           name="body"
-          class="textarea textarea-bordered w-full"
+          class="textarea w-full"
           rows="3"
           placeholder="Reply (markdown)"
           phx-mounted={Phoenix.LiveView.JS.focus()}

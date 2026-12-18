@@ -36,7 +36,7 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
         placeholder="Search the code…"
         autocomplete="off"
         phx-debounce={debounce_ms()}
-        class="input input-sm input-bordered w-72"
+        class="input input-sm w-72"
       />
       <span id="search-count" class="text-sm opacity-70">{Searching.count_label(@search)}</span>
       <button

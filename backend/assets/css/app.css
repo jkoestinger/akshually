@@ -106,7 +106,7 @@
 
 /* The diff has its own small set of colours, for the light and the dark theme: the gutter,
    the added and removed lines, and the syntax. Everything else is stock daisyUI. They follow
-   the active theme (data-theme, which follows the OS unless the human chose one). */
+   the active theme (data-theme, which follows the OS). */
 :root, [data-theme=light] {
   --diff-added: oklch(0.85 0.1 150 / 0.3);
   --diff-removed: oklch(0.8 0.12 20 / 0.3);

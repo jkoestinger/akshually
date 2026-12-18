@@ -100,7 +100,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         id={"edit-#{comment.id}"}
       >
         <input type="hidden" name="_id" value={comment.id} />
-        <textarea data-enter-sends name="body" class="textarea textarea-bordered w-full" rows="3">{Reviewing.write_suggestion(comment.body, comment.suggestion)}</textarea>
+        <textarea data-enter-sends name="body" class="textarea w-full" rows="3">{Reviewing.write_suggestion(comment.body, comment.suggestion)}</textarea>
         <div class="flex gap-2">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
           <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
@@ -152,7 +152,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         <textarea
           data-enter-sends
           name="body"
-          class="textarea textarea-bordered w-full"
+          class="textarea w-full"
           rows="2"
           placeholder={
             if @thread.on_pull_request?, do: "Ask the agent (markdown)", else: "Reply (markdown)"
@@ -201,7 +201,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       <textarea
         data-enter-sends
         name="body"
-        class="textarea textarea-bordered w-full"
+        class="textarea w-full"
         rows="3"
         placeholder="Write a Comment (markdown)"
         phx-mounted={Phoenix.LiveView.JS.focus()}
