@@ -574,12 +574,21 @@ defmodule AkshuallyWeb.PublishLiveTest do
              )
     end
 
-    test "has its box as the dialog's only child, wide, with no backdrop to click away on",
-         %{view: view} do
+    test "has a wide box", %{view: view} do
       open_dialog(view)
 
       assert has_element?(view, "#publish > .modal-box.max-w-2xl")
+    end
+
+    test "has nothing in the dialog but the box", %{view: view} do
+      open_dialog(view)
+
       refute has_element?(view, "#publish > :not(.modal-box)")
+    end
+
+    test "has no backdrop, so that a click outside does not lose it", %{view: view} do
+      open_dialog(view)
+
       refute has_element?(view, "#publish .modal-backdrop")
     end
 
@@ -650,23 +659,40 @@ defmodule AkshuallyWeb.PublishLiveTest do
              )
     end
 
-    test "holds Publish back until a Verdict is picked", %{view: view} do
+    test "holds Publish back while no Verdict is picked", %{view: view} do
       open_dialog(view)
 
       assert has_element?(view, ~s(#publish-form button[type="submit"][disabled]))
+    end
+
+    test "lets Publish go once a Verdict is picked", %{view: view} do
+      open_dialog(view)
 
       view |> element("#publish-form") |> render_change(%{verdict: "feedback"})
 
       refute has_element?(view, ~s(#publish-form button[type="submit"][disabled]))
     end
 
-    test "offers only Close when the Forge can't be asked, which cancels", %{view: view, pr: pr} do
+    test "says in an Alert in the box why the Forge can't be asked", %{view: view, pr: pr} do
       Fake.fail(pr, {:http, %Host{host: "github.com"}, "timeout"})
 
       open_dialog(view)
 
       assert has_element?(view, "#publish .modal-box > div[role=alert].alert.alert-error")
+    end
+
+    test "draws no form when the Forge can't be asked", %{view: view, pr: pr} do
+      Fake.fail(pr, {:http, %Host{host: "github.com"}, "timeout"})
+
+      open_dialog(view)
+
       refute has_element?(view, "#publish-form")
+    end
+
+    test "has a Close button in the box when the Forge can't be asked, which cancels",
+         %{view: view, pr: pr} do
+      Fake.fail(pr, {:http, %Host{host: "github.com"}, "timeout"})
+      open_dialog(view)
 
       view
       |> element(~s(#publish .modal-box > button.btn[phx-click="cancel"]), "Close")

@@ -369,10 +369,15 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       assert has_element?(view, "#shortcuts .modal-box > section.mt-3 > h3 + dl.grid")
     end
 
-    test "have each key's words next to it in the list", %{conn: conn, session: session} do
+    test "have each key in a kbd in a dt of the list", %{conn: conn, session: session} do
       view = open(conn, session)
 
-      assert has_element?(view, "#shortcuts dl > dt > kbd.kbd")
+      assert has_element?(view, "#shortcuts dl > dt > kbd.kbd", "n")
+    end
+
+    test "have each key's words in the dd next to its dt", %{conn: conn, session: session} do
+      view = open(conn, session)
+
       assert has_element?(view, "#shortcuts dl > dt + dd", "Next unresolved Thread")
     end
 
