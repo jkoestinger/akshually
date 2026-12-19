@@ -443,7 +443,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         session={@session}
         drafts={Reviewing.to_hand_over(@threads)}
       />
-      <ReadingAids.bar changeset={@changeset} />
+      <ReadingAids.reading_aids changeset={@changeset} />
       <.live_component
         :if={@publishing and Reviewing.outcome(@session) == nil}
         module={PublishDialog}
@@ -451,7 +451,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         session={@session}
       />
 
-      <Reloading.bar
+      <Reloading.reload_bar
         offered={@offered}
         view={@view}
         since_available={@since_available}
@@ -461,7 +461,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
       <.waiting_for_the_agent session={@session} />
 
-      <SearchBar.bar search={@search} />
+      <SearchBar.search_bar search={@search} />
 
       <.general
         threads={all_threads(@remote_threads, @replies, @replying, @session, @threads)}

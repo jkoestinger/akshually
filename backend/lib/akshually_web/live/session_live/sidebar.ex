@@ -104,14 +104,14 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
     |> assign(:sidebar_collapsed, WindowState.collapsed?())
   end
 
-  @doc "The Window's layout: the sidebar beside the page."
   attr :sessions, :list, required: true
   attr :collapsed, :boolean, required: true
   attr :shown, :string, default: nil
   slot :inner_block, required: true
 
-  @spec window(map()) :: Phoenix.LiveView.Rendered.t()
-  def window(assigns) do
+  @doc "The Sidebar: one row per Session, and the button that collapses it, beside the page."
+  @spec sidebar(map()) :: Phoenix.LiveView.Rendered.t()
+  def sidebar(assigns) do
     ~H"""
     <div class={["drawer", !@collapsed && "drawer-open"]}>
       <input id="sidebar-toggle" type="checkbox" class="drawer-toggle" />
@@ -131,33 +131,52 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
         <aside id="sidebar" class="bg-base-200 min-h-full w-72" aria-label="Sessions">
           <ul class="menu w-full">
             <li class="menu-title">Sessions</li>
-            <li :for={row <- @sessions}>
-              <.link
-                navigate={~p"/sessions/#{row.session.id}"}
-                data-session={row.session.id}
-                data-attention={to_string(row.attention)}
-                class={row.session.id == @shown && "menu-active"}
-              >
-                <span class="flex min-w-0 flex-col">
-                  <span class="truncate font-medium">{Reviewing.name(row.session)}</span>
-                  <%!-- The muted colour does not read on the shown row's neutral fill: dim its own text. --%>
-                  <span class={[
-                    "truncate text-xs",
-                    if(row.session.id == @shown, do: "opacity-70", else: "text-base-content/70")
-                  ]}>
-                    {if row.session.source == :pull_request,
-                      do: row.session.title,
-                      else: row.session.repo}
-                  </span>
-                </span>
-                <span :if={row.attention} class="badge badge-primary badge-sm">Needs you</span>
-                <span class="badge badge-outline badge-sm">{label(row.session)}</span>
-              </.link>
-            </li>
+            <.sidebar_row
+              :for={row <- @sessions}
+              session={row.session}
+              attention={row.attention}
+              shown={@shown}
+            />
           </ul>
         </aside>
       </div>
     </div>
+    """
+  end
+
+  attr :session, Akshually.Reviewing.Session, required: true
+
+  attr :attention, :boolean,
+    required: true,
+    doc: "the Session needs the human, who has not opened it since"
+
+  attr :shown, :string, default: nil
+
+  defp sidebar_row(assigns) do
+    ~H"""
+    <li>
+      <.link
+        navigate={~p"/sessions/#{@session.id}"}
+        data-session={@session.id}
+        data-attention={to_string(@attention)}
+        class={@session.id == @shown && "menu-active"}
+      >
+        <span class="flex min-w-0 flex-col">
+          <span class="truncate font-medium">{Reviewing.name(@session)}</span>
+          <%!-- The muted colour does not read on the shown row's neutral fill: dim its own text. --%>
+          <span class={[
+            "truncate text-xs",
+            if(@session.id == @shown, do: "opacity-70", else: "text-base-content/70")
+          ]}>
+            {if @session.source == :pull_request,
+              do: @session.title,
+              else: @session.repo}
+          </span>
+        </span>
+        <span :if={@attention} class="badge badge-primary badge-sm">Needs you</span>
+        <span class="badge badge-outline badge-sm">{label(@session)}</span>
+      </.link>
+    </li>
     """
   end
 

@@ -375,9 +375,9 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   attr :source, :atom, default: :local
   attr :pull_request_state, :atom, default: :open
 
-  @doc "The banner offering a reload, and the choice of which changes to see."
-  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
-  def bar(assigns) do
+  @doc "The Reload bar: the Pull Request's state on its Forge, the reload offer, and the choice of which changes to see."
+  @spec reload_bar(map()) :: Phoenix.LiveView.Rendered.t()
+  def reload_bar(assigns) do
     ~H"""
     <div
       :if={@pull_request_state != :open}
