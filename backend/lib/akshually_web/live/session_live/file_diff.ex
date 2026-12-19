@@ -84,58 +84,14 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       phx-hook=".SearchScroll"
       class="rounded-box border border-base-300"
     >
-      <h2 class="flex items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
-        <button
-          type="button"
-          class="btn btn-ghost btn-xs btn-square"
-          phx-click="toggle_fold"
-          phx-target={@myself}
-          data-fold-toggle={@file.path}
-          aria-expanded={to_string(!@folded)}
-          aria-label={if @folded, do: "Expand #{@file.path}", else: "Collapse #{@file.path}"}
-        >
-          <.icon
-            name={if @folded, do: "hero-chevron-right", else: "hero-chevron-down"}
-            class="size-4"
-          />
-        </button>
-        {@file.path}
-        <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
-        <span :if={@file.generated?} class="badge badge-sm badge-outline">Generated file</span>
-        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-outline">
-          Large file
-        </span>
-        <span class="ml-auto flex items-center gap-2 font-sans">
-          <button
-            :if={markdown?(@file)}
-            type="button"
-            phx-click="toggle_rendered"
-            phx-value-path={@file.path}
-            class="btn btn-xs btn-ghost"
-          >
-            {if @rendered, do: "Diff", else: "Rendered"}
-          </button>
-          <button
-            :if={@open?}
-            class="btn btn-ghost btn-xs"
-            phx-click="comment_on_file"
-            phx-value-path={@file.path}
-            data-file-comment={@file.path}
-          >
-            Comment on file
-          </button>
-          <label class="label cursor-pointer gap-1 text-xs">
-            <input
-              type="checkbox"
-              class="checkbox checkbox-xs"
-              checked={@viewed?}
-              phx-click="toggle_viewed"
-              phx-value-path={@file.path}
-              data-viewed-toggle={@file.path}
-            /> Viewed
-          </label>
-        </span>
-      </h2>
+      <.file_header
+        file={@file}
+        folded={@folded}
+        rendered?={@rendered != nil}
+        open?={@open?}
+        viewed?={@viewed?}
+        target={@myself}
+      />
       <div :if={!@folded} class="contents">
         <p :if={@file.binary?} class="px-3 py-2 text-sm text-base-content/70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
@@ -179,7 +135,12 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         >
           <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
             <div data-row class="viewer-row">
-              <.row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />
+              <.side_by_side_row
+                row={row}
+                path={@file.path}
+                open?={hits(@open?, @view)}
+                composer={@composer}
+              />
             </div>
             <.annotations
               threads={after_numbers(@threads, row_old(row), row_new(row))}
@@ -195,15 +156,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           <p :if={@rendered.removed > 0} class="text-sm text-base-content/70">
             {@rendered.removed} {if @rendered.removed == 1, do: "line", else: "lines"} removed, see the diff
           </p>
-          <div
-            :for={block <- @rendered.blocks}
-            data-block
-            data-changed={block.changed? || nil}
-            data-search={block_mark(block, @marks)}
-            class="rendered-block"
-          >
-            {Phoenix.HTML.raw(block.html)}
-          </div>
+          <.rendered_block :for={block <- @rendered.blocks} block={block} marks={@marks} />
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".SearchScroll">
@@ -228,6 +181,86 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         }
       </script>
     </section>
+    """
+  end
+
+  attr :file, Changeset.FileDiff, required: true
+  attr :folded, :boolean, required: true
+  attr :rendered?, :boolean, required: true, doc: "the Rendered view is shown"
+  attr :open?, :boolean, required: true
+  attr :viewed?, :boolean, required: true
+  attr :target, :any, required: true, doc: "the File, which folds itself"
+
+  defp file_header(assigns) do
+    ~H"""
+    <h2 class="flex items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs btn-square"
+        phx-click="toggle_fold"
+        phx-target={@target}
+        data-fold-toggle={@file.path}
+        aria-expanded={to_string(!@folded)}
+        aria-label={if @folded, do: "Expand #{@file.path}", else: "Collapse #{@file.path}"}
+      >
+        <.icon
+          name={if @folded, do: "hero-chevron-right", else: "hero-chevron-down"}
+          class="size-4"
+        />
+      </button>
+      {@file.path}
+      <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
+      <span :if={@file.generated?} class="badge badge-sm badge-outline">Generated file</span>
+      <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-outline">
+        Large file
+      </span>
+      <span class="ml-auto flex items-center gap-2 font-sans">
+        <button
+          :if={markdown?(@file)}
+          type="button"
+          phx-click="toggle_rendered"
+          phx-value-path={@file.path}
+          class="btn btn-xs btn-ghost"
+        >
+          {if @rendered?, do: "Diff", else: "Rendered"}
+        </button>
+        <button
+          :if={@open?}
+          class="btn btn-ghost btn-xs"
+          phx-click="comment_on_file"
+          phx-value-path={@file.path}
+          data-file-comment={@file.path}
+        >
+          Comment on file
+        </button>
+        <.labelled_control
+          type="checkbox"
+          class="gap-1 text-xs"
+          checked={@viewed?}
+          phx-click="toggle_viewed"
+          phx-value-path={@file.path}
+          data-viewed-toggle={@file.path}
+        >
+          Viewed
+        </.labelled_control>
+      </span>
+    </h2>
+    """
+  end
+
+  attr :block, :map, required: true
+  attr :marks, :map, required: true, doc: "the Search marks of the file's lines"
+
+  defp rendered_block(assigns) do
+    ~H"""
+    <div
+      data-block
+      data-changed={@block.changed? || nil}
+      data-search={block_mark(@block, @marks)}
+      class="rendered-block"
+    >
+      {Phoenix.HTML.raw(@block.html)}
+    </div>
     """
   end
 
@@ -295,14 +328,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     """
   end
 
-  # A row of the side-by-side layout: the old line on the left and the new on the right, or a
-  # hunk header or note across both.
-  attr :row, :any, required: true
+  attr :row, :any,
+    required: true,
+    doc: "`{:full, line}`, or `{left, right}` with `nil` for an empty side"
+
   attr :path, :string, required: true
   attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
   attr :composer, :map, default: nil
 
-  defp row(%{row: {:full, line}} = assigns) do
+  # The old line on the left and the new on the right, or a hunk header or note across both.
+  defp side_by_side_row(%{row: {:full, line}} = assigns) do
     assigns = assign(assigns, :line, line)
 
     ~H"""
@@ -310,7 +345,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     """
   end
 
-  defp row(%{row: {left, right}} = assigns) do
+  defp side_by_side_row(%{row: {left, right}} = assigns) do
     assigns = assign(assigns, left: left, right: right)
 
     ~H"""
@@ -344,7 +379,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       style={"--gutter-ch: #{String.length(cell_gutter(@line, @side))}"}
       data-search={@line.mark}
       class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
-    ><.hit :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} /><span class="viewer-code">{Phoenix.HTML.raw(
+    ><.line_button :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} /><span class="viewer-code">{Phoenix.HTML.raw(
       @line.html
     )}</span></span>
     """
@@ -377,7 +412,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-gutter={gutter(@line)}
       data-search={@line.mark}
       class={["viewer-line", @selected? && "viewer-line-selected"]}
-    ><.hit :if={hit?(@open?, "old") and @line.old} path={@path} side="old" number={@line.old} /><.hit
+    ><.line_button :if={hit?(@open?, "old") and @line.old} path={@path} side="old" number={@line.old} /><.line_button
       :if={hit?(@open?, "new") and @line.new}
       path={@path}
       side="new"
@@ -391,7 +426,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :number, :integer, required: true
 
   # Holds no text, so a copy leaves it behind.
-  defp hit(assigns) do
+  defp line_button(assigns) do
     ~H"""
     <button
       type="button"

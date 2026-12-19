@@ -1,13 +1,22 @@
 defmodule AkshuallyWeb.CoreComponents do
   @moduledoc """
-  The Window's smallest building blocks: the Flash (`flash/1`), a Heroicon (`icon/1`), and the
-  transitions that show and hide an element (`show/2`, `hide/2`).
+  The Window's smallest building blocks: the Flash (`flash/1`), a Heroicon (`icon/1`), the
+  Labelled control (`labelled_control/1`), and the transitions that show and hide an element
+  (`show/2`, `hide/2`).
 
   Styled with Tailwind CSS and daisyUI.
   """
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
+
+  attr :id, :string, doc: "the optional id of flash container"
+  attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
+  attr :title, :string, default: nil
+  attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
+  attr :rest, :global, doc: "the arbitrary HTML attributes to add to the flash container"
+
+  slot :inner_block, doc: "the optional inner block that renders the flash message"
 
   @doc """
   Renders a flash notice. It sits in the toast container of `Layouts.flash_group/1`, which stacks them.
@@ -24,14 +33,6 @@ defmodule AkshuallyWeb.CoreComponents do
         Welcome Back!
       </.flash>
   """
-  attr :id, :string, doc: "the optional id of flash container"
-  attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
-  attr :title, :string, default: nil
-  attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
-  attr :rest, :global, doc: "the arbitrary HTML attributes to add to the flash container"
-
-  slot :inner_block, doc: "the optional inner block that renders the flash message"
-
   @spec flash(map()) :: Phoenix.LiveView.Rendered.t()
   def flash(assigns) do
     assigns = assign_new(assigns, :id, fn -> "flash-#{assigns.kind}" end)
@@ -64,6 +65,9 @@ defmodule AkshuallyWeb.CoreComponents do
     """
   end
 
+  attr :name, :string, required: true
+  attr :class, :any, default: "size-4"
+
   @doc """
   Renders a [Heroicon](https://heroicons.com).
 
@@ -82,15 +86,44 @@ defmodule AkshuallyWeb.CoreComponents do
       <.icon name="hero-x-mark" />
       <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
   """
-  attr :name, :string, required: true
-  attr :class, :any, default: "size-4"
-
   @spec icon(map()) :: Phoenix.LiveView.Rendered.t()
   def icon(%{name: "hero-" <> _} = assigns) do
     ~H"""
     <span class={[@name, @class]} />
     """
   end
+
+  attr :type, :string, values: ~w(checkbox radio), required: true
+  attr :class, :string, default: nil, doc: "the label's gap and text size"
+
+  attr :rest, :global,
+    include: ~w(name value checked),
+    doc: "onto the input: its state, events and data attributes"
+
+  slot :inner_block, required: true, doc: "the label's words"
+
+  @doc """
+  The Labelled control: a Checkbox or a Radio inside its label, so that a click on the words
+  ticks it.
+
+  ## Examples
+
+      <.labelled_control type="checkbox" class="gap-1 text-xs" checked={@viewed?} phx-click="toggle_viewed">
+        Viewed
+      </.labelled_control>
+  """
+  @spec labelled_control(map()) :: Phoenix.LiveView.Rendered.t()
+  def labelled_control(assigns) do
+    ~H"""
+    <label class={["label cursor-pointer", @class]}>
+      <input type={@type} class={control_class(@type)} {@rest} />
+      {render_slot(@inner_block)}
+    </label>
+    """
+  end
+
+  defp control_class("checkbox"), do: "checkbox checkbox-xs"
+  defp control_class("radio"), do: "radio radio-sm"
 
   ## JS Commands
 
