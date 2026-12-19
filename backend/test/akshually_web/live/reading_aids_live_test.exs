@@ -294,6 +294,15 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       refute_push_event(view, "visit_thread", %{})
     end
 
+    test "runs its keys through the hook of its own module", %{conn: conn, session: session} do
+      view = open_all(conn, session)
+
+      assert has_element?(
+               view,
+               ~s(#reading-aids[phx-hook="AkshuallyWeb.SessionLive.ReadingAids.ReadingKeys"])
+             )
+    end
+
     test "has buttons for it in the header", %{conn: conn, session: session} do
       view = open_all(conn, session)
 

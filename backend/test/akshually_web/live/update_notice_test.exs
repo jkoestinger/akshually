@@ -37,6 +37,23 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
     assert has_element?(view, "#{@notice} button", "Update")
   end
 
+  test "the notice is a status Alert, text left and buttons right", %{conn: conn} do
+    :ok = Updates.available("0.2.0")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(
+             view,
+             "#{@notice}[role=status].alert.alert-info.justify-between > div.flex-col"
+           )
+
+    assert has_element?(
+             view,
+             "#{@notice} > div.flex.gap-2 > button.btn.btn-primary.btn-sm[phx-click=install_update]",
+             "Update"
+           )
+  end
+
   test "the notice is on a Session's page too", %{conn: conn} do
     {:ok, session} = Reviewing.request_review(TestRepo.init!())
     :ok = Updates.available("0.2.0")

@@ -47,6 +47,65 @@ defmodule AkshuallyWeb.SearchLiveTest do
       assert has_element?(view, "#search-keys.hidden[phx-hook]")
     end
 
+    test "runs its keys through the hook of its own module", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(
+               view,
+               ~s(#search-keys[phx-hook="AkshuallyWeb.SessionLive.SearchBar.SearchKeys"])
+             )
+    end
+
+    test "searches what is typed in its field, after a short wait", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+      render_click(view, "search_open", %{})
+
+      assert has_element?(
+               view,
+               ~s(#search-bar #search-input[type=search][name=query][autocomplete=off][phx-debounce="150"])
+             )
+
+      view |> form("#search-bar") |> render_change(%{query: "needle"})
+      render_async(view)
+
+      assert count(view) == "1 of 3"
+    end
+
+    test "steps to the next match when its field is submitted", %{conn: conn, session: session} do
+      view = open(conn, session)
+      search(view, "needle")
+
+      view |> form("#search-bar") |> render_submit()
+      render_async(view)
+
+      assert count(view) == "2 of 3"
+    end
+
+    test "steps through the matches and closes with its buttons", %{conn: conn, session: session} do
+      view = open(conn, session)
+      search(view, "needle")
+
+      view |> element(~s(#search-bar button[aria-label="Next match"]), "Next") |> render_click()
+      render_async(view)
+      assert count(view) == "2 of 3"
+
+      view
+      |> element(~s(#search-bar button[aria-label="Previous match"]), "Previous")
+      |> render_click()
+
+      render_async(view)
+      assert count(view) == "1 of 3"
+
+      view
+      |> element(~s(#search-bar button[aria-label="Close search"]), "Close")
+      |> render_click()
+
+      refute has_element?(view, "#search-bar")
+    end
+
     test "counts the matches in the code and goes to the first", %{conn: conn, session: session} do
       view = open(conn, session)
       search(view, "needle")

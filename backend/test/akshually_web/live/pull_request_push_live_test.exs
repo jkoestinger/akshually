@@ -84,6 +84,25 @@ defmodule AkshuallyWeb.PullRequestPushLiveTest do
       refute code(view) =~ "fnpushed(){}"
     end
 
+    test "is offered as an alert with a Reload button, text left and button right",
+         %{place: place, view: view} do
+      Fake.push(place, head_sha: "head2")
+
+      poll(view)
+
+      assert has_element?(
+               view,
+               "div[data-reload-offer][role=alert].alert.alert-info.justify-between > span",
+               "New commits were pushed to the Pull Request."
+             )
+
+      assert has_element?(
+               view,
+               "[data-reload-offer] > button.btn.btn-sm[phx-click=reload]",
+               "Reload"
+             )
+    end
+
     test "that the backend saw is offered to a Window that opens later, and to one open",
          %{conn: conn, place: place, session: session, view: view} do
       start_supervised!(Akshually.PullRequestWatch)
@@ -197,7 +216,12 @@ defmodule AkshuallyWeb.PullRequestPushLiveTest do
       Fake.push(place, state: :merged)
       poll(view)
 
-      assert has_element?(view, "[data-pull-request-state=merged]", "merged")
+      assert has_element?(
+               view,
+               "div[data-pull-request-state=merged][role=status].alert.alert-warning",
+               "This Pull Request was merged on its Forge."
+             )
+
       assert render(view) =~ "Why first?"
       assert Enum.map(Reviewing.threads(session), & &1.id) == [draft.id]
 
