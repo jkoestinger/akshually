@@ -117,8 +117,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
   def render(assigns) do
     ~H"""
     <div id="publish" class="modal modal-open" role="dialog" aria-modal="true">
-      <div class="modal-box max-w-2xl">
-        <h3 class="text-lg font-semibold">Publish review</h3>
+      <.modal_box title="Publish review" class="max-w-2xl">
         <.async_result :let={plan} assign={@plan}>
           <:loading>
             <span class="text-sm"><span class="loading loading-spinner"></span> Asking the Forge…</span>
@@ -176,16 +175,16 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
 
             <fieldset class="flex flex-wrap gap-4">
               <legend class="text-sm font-semibold text-base-content/70">Verdict</legend>
-              <label :for={verdict <- plan.verdicts} class="label cursor-pointer gap-2 text-sm">
-                <input
-                  type="radio"
-                  name="verdict"
-                  value={verdict}
-                  class="radio radio-sm"
-                  checked={chosen(assigns) == verdict}
-                />
+              <.labelled_control
+                :for={verdict <- plan.verdicts}
+                type="radio"
+                class="gap-2 text-sm"
+                name="verdict"
+                value={verdict}
+                checked={chosen(assigns) == verdict}
+              >
                 {verdict_label(verdict)}
-              </label>
+              </.labelled_control>
             </fieldset>
             <p :if={plan.own?} class="text-xs text-base-content/70">
               Your own Pull Request: the Forge offers only the Verdicts above.
@@ -217,7 +216,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
             </div>
           </form>
         </.async_result>
-      </div>
+      </.modal_box>
     </div>
     """
   end
