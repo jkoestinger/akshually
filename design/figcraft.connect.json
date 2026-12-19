@@ -75,7 +75,7 @@
       "importPath": "",
       "name": "CoreComponents.button_group",
       "source": "backend/lib/akshually_web/components/core_components.ex",
-      "notes": "AkshuallyWeb.CoreComponents.button_group/1\nkind choice is the Diff layout and the Changes shown (one pressed): the call gives the group's label, the options, the chosen one, the event and its param, and, where a hook reads the buttons, a data attribute (`marker`; the Changes shown has none). kind steps is Previous Thread and Next Thread (none pressed), which is not drawn by it: AkshuallyWeb.SessionLive.ReadingAids.bar/1 writes a div.join of two btn-sm join-item buttons, since it shares only those classes.",
+      "notes": "AkshuallyWeb.CoreComponents.button_group/1\nkind choice is the Diff layout and the Changes shown (one pressed): the call gives the group's label, the options, the chosen one, the event and its param, and, where a hook reads the buttons, a data attribute (`marker`; the Changes shown has none). kind steps is Previous Thread and Next Thread (none pressed), which is not drawn by it: AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1 writes a div.join of two btn-sm join-item buttons, since it shares only those classes.",
       "template": "<.button_group\n  label=\"Diff layout\"\n  options={[stacked: \"Stacked\", side_by_side: \"Side by side\"]}\n  chosen={@diff_layout}\n  event=\"layout\"\n  name=\"layout\"\n  marker=\"data-layout-choice\"\n/>"
     },
     {
@@ -260,7 +260,7 @@
           "reconnecting": ":error"
         }
       },
-      "notes": "AkshuallyWeb.CoreComponents.flash/1\nkind reconnecting is the client-error and the server-error Flash of AkshuallyWeb.Layouts.flash_group/1: id, title, phx-disconnected, phx-connected and hidden, with the message as the inner block.\ntitle: the title attribute (a string) is shown; message: the flash text or the inner block.",
+      "notes": "AkshuallyWeb.CoreComponents.flash/1\nkind reconnecting is the client-error and the server-error Flash that AkshuallyWeb.Layouts.flash_group/1 draws through its private reconnect_flash/1, which gives each its id and title, phx-disconnected, phx-connected and hidden, with the message as the inner block.\ntitle: the title attribute (a string) is shown; message: the flash text or the inner block.",
       "template": "<.flash kind={{kind}} flash={@flash} />"
     },
     {
@@ -269,7 +269,7 @@
       "importPath": "",
       "name": "Layouts.flash_group",
       "source": "backend/lib/akshually_web/components/layouts.ex",
-      "notes": "AkshuallyWeb.Layouts.flash_group/1\nThe kinds are what the flash map and the connection state hold: info, error, and the two reconnect Flashes it always draws, hidden until the socket drops.",
+      "notes": "AkshuallyWeb.Layouts.flash_group/1\nThe kinds are what the flash map and the connection state hold: info, error, and the two reconnect Flashes it always draws, hidden until the socket drops: each is one call of its private reconnect_flash/1 with an id and a title.",
       "template": "<Layouts.flash_group flash={@flash} />"
     },
     {
@@ -427,7 +427,7 @@
       "name": "input",
       "source": "backend/assets/css/app.css",
       "notes": "class: input (daisyUI)\nIn the filled state `text` is the value, not the placeholder; focus is the browser's.",
-      "template": "<input id=\"search-input\" type=\"search\" name=\"query\" class=\"input input-sm input-bordered w-72\" placeholder=\"{text}\" />"
+      "template": "<input id=\"search-input\" type=\"search\" name=\"query\" class=\"input input-sm w-72\" placeholder=\"{text}\" />"
     },
     {
       "component": "Join",
@@ -606,19 +606,19 @@
       "component": "Reading aids",
       "language": "raw",
       "importPath": "",
-      "name": "ReadingAids.bar",
+      "name": "ReadingAids.reading_aids",
       "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
-      "notes": "AkshuallyWeb.SessionLive.ReadingAids.bar/1\nThe Shortcuts dialog is inside this component (see its pointer link).",
-      "template": "<ReadingAids.bar changeset={@changeset} />"
+      "notes": "AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nThe Shortcuts dialog is inside this component (see its pointer link).",
+      "template": "<ReadingAids.reading_aids changeset={@changeset} />"
     },
     {
       "component": "Reload bar",
       "language": "raw",
       "importPath": "",
-      "name": "Reloading.bar",
+      "name": "Reloading.reload_bar",
       "source": "backend/lib/akshually_web/live/session_live/reloading.ex",
-      "notes": "AkshuallyWeb.SessionLive.Reloading.bar/1\nThe booleans are the data: reload offer is `offered`, pull request state is shown when `pull_request_state` is not :open, changes shown when `since_available` or `base_available`.",
-      "template": "<Reloading.bar offered={@offered} view={@view} since_available={@since_available} base_available={@base_available} source={@session.source} pull_request_state={@pull_request_state} />"
+      "notes": "AkshuallyWeb.SessionLive.Reloading.reload_bar/1\nThe booleans are the data: reload offer is `offered`, pull request state is shown when `pull_request_state` is not :open, changes shown when `since_available` or `base_available`.",
+      "template": "<Reloading.reload_bar offered={@offered} view={@view} since_available={@since_available} base_available={@base_available} source={@session.source} pull_request_state={@pull_request_state} />"
     },
     {
       "component": "Rendered block",
@@ -633,10 +633,10 @@
       "component": "Search bar",
       "language": "raw",
       "importPath": "",
-      "name": "SearchBar.bar",
+      "name": "SearchBar.search_bar",
       "source": "backend/lib/akshually_web/live/session_live/search_bar.ex",
-      "notes": "AkshuallyWeb.SessionLive.SearchBar.bar/1\nThe bar is drawn while `search` is not nil.",
-      "template": "<SearchBar.bar search={@search} />"
+      "notes": "AkshuallyWeb.SessionLive.SearchBar.search_bar/1\nThe bar is drawn while `search` is not nil.",
+      "template": "<SearchBar.search_bar search={@search} />"
     },
     {
       "component": "Search match",
@@ -677,8 +677,8 @@
       "importPath": "",
       "name": "ShortcutRow",
       "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.bar/1\nA dt with a Kbd and a dd, in the dl of each group of the Shortcuts dialog.",
-      "template": "<%!-- Shortcut row: inline in ReadingAids.bar/1, no function component --%>"
+      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nA dt with a Kbd and a dd, in the dl of each group of the Shortcuts dialog.",
+      "template": "<%!-- Shortcut row: inline in ReadingAids.reading_aids/1, no function component --%>"
     },
     {
       "component": "Shortcuts dialog",
@@ -686,8 +686,8 @@
       "importPath": "",
       "name": "ShortcutsDialog",
       "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.bar/1\nA dialog.modal with a Modal box inside the Reading aids bar, opened by its Shortcuts button or the ? key.",
-      "template": "<%!-- Shortcuts dialog: inline in ReadingAids.bar/1, no function component --%>"
+      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nA dialog.modal with a Modal box inside the Reading aids bar, opened by its Shortcuts button or the ? key.",
+      "template": "<%!-- Shortcuts dialog: inline in ReadingAids.reading_aids/1, no function component --%>"
     },
     {
       "component": "Side by side row",
@@ -702,7 +702,7 @@
       "component": "Sidebar",
       "language": "raw",
       "importPath": "",
-      "name": "Sidebar.window",
+      "name": "Sidebar.sidebar",
       "source": "backend/lib/akshually_web/live/session_live/sidebar.ex",
       "values": {
         "collapsed": {
@@ -710,17 +710,17 @@
           "true": "true"
         }
       },
-      "notes": "AkshuallyWeb.SessionLive.Sidebar.window/1\nThe rows are made by the component from `sessions`; the Sidebar row is not a function component.",
-      "template": "<Sidebar.window sessions={@sidebar_sessions} collapsed={{collapsed}} shown={@shown_session}>\n  <%!-- the page --%>\n</Sidebar.window>"
+      "notes": "AkshuallyWeb.SessionLive.Sidebar.sidebar/1\nThe rows are made by the component from `sessions`, each by the private Sidebar row link.",
+      "template": "<Sidebar.sidebar sessions={@sidebar_sessions} collapsed={{collapsed}} shown={@shown_session}>\n  <%!-- the page --%>\n</Sidebar.sidebar>"
     },
     {
       "component": "Sidebar row",
       "language": "raw",
       "importPath": "",
-      "name": "SidebarRow",
+      "name": "Sidebar.sidebar_row",
       "source": "backend/lib/akshually_web/live/session_live/sidebar.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Sidebar.window/1\nA Menu row (.link in ul.menu): the Session name over its repo or title, the Needs you Badge and the Badge of its Turn or ending. The shown Session's row is menu-active.",
-      "template": "<%!-- Sidebar row: inline in Sidebar.window/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Sidebar.sidebar_row/1\nA Menu row (.link in ul.menu): the Session name over its repo or title, the Needs you Badge and the Badge of its Turn or ending. The shown Session's row is menu-active.",
+      "template": "<.sidebar_row :for={row <- @sessions} session={row.session} attention={row.attention} shown={@shown} />"
     },
     {
       "component": "Textarea",
@@ -744,10 +744,10 @@
       "component": "Update notice",
       "language": "raw",
       "importPath": "",
-      "name": "UpdateNotice.notice",
+      "name": "UpdateNotice.update_notice",
       "source": "backend/lib/akshually_web/live/update_notice.ex",
-      "notes": "AkshuallyWeb.UpdateNotice.notice/1\nThe stage variant is `notice.stage`; the lines and buttons a stage shows come from the notice.",
-      "template": "<UpdateNotice.notice notice={@update_notice} error={@update_error} />"
+      "notes": "AkshuallyWeb.UpdateNotice.update_notice/1\nThe stage variant is `notice.stage`; the lines and buttons a stage shows come from the notice.",
+      "template": "<UpdateNotice.update_notice notice={@update_notice} error={@update_error} />"
     },
     {
       "component": "Waiting for the agent",
@@ -764,7 +764,7 @@
       "importPath": "",
       "name": "Layouts.window",
       "source": "backend/lib/akshually_web/components/layouts.ex",
-      "notes": "AkshuallyWeb.Layouts.window/1\nNot called in a template: it is the layout of the live_session :window in backend/lib/akshually_web/router.ex, which passes the assigns. It wraps AkshuallyWeb.SessionLive.Sidebar.window/1; the sidebar variant is `sidebar_collapsed`.",
+      "notes": "AkshuallyWeb.Layouts.window/1\nNot called in a template: it is the layout of the live_session :window in backend/lib/akshually_web/router.ex, which passes the assigns. It wraps AkshuallyWeb.SessionLive.Sidebar.sidebar/1; the sidebar variant is `sidebar_collapsed`.",
       "template": "<Layouts.window\n  sidebar_sessions={@sidebar_sessions}\n  sidebar_collapsed={@sidebar_collapsed}\n  shown_session={@shown_session}\n  update_notice={@update_notice}\n  update_error={@update_error}\n>\n  <%!-- the page --%>\n</Layouts.window>"
     },
     {

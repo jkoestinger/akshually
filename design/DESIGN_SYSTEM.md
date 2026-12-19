@@ -213,17 +213,17 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 
 | Component | What it is | Link |
 |---|---|---|
-| Button group | A Join of `btn-sm` buttons: the Diff layout and Changes shown choices (one pressed), or Previous and Next Thread. | call `AkshuallyWeb.CoreComponents.button_group/1` for the two choices; Previous and Next Thread are written out in `AkshuallyWeb.SessionLive.ReadingAids.bar/1` with the class `join` (daisyUI) |
+| Button group | A Join of `btn-sm` buttons: the Diff layout and Changes shown choices (one pressed), or Previous and Next Thread. | call `AkshuallyWeb.CoreComponents.button_group/1` for the two choices; Previous and Next Thread are written out in `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` with the class `join` (daisyUI) |
 | Comment form | A Textarea over two `btn-sm` Buttons: editing a Comment, replying, the Composer, and replying on the Forge. | private `AkshuallyWeb.ThreadComponents.comment_form/1` |
 | Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.comment/1` |
 | Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | private `AkshuallyWeb.ThreadComponents.markdown_body/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
 | Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed; the Verdicts are still written out in `AkshuallyWeb.SessionLive.PublishDialog`) |
-| Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | **pointer**: inline in `AkshuallyWeb.SessionLive.Sidebar.window/1` |
+| Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | private `AkshuallyWeb.SessionLive.Sidebar.sidebar_row/1` |
 | Flash | A message in the Window's corner: an Alert with an icon, the message, an optional title and a close button. | call `AkshuallyWeb.CoreComponents.flash/1` |
 | File header | The header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, Rendered or Diff, Comment on file, Viewed. | private `AkshuallyWeb.SessionLive.FileDiff.file_header/1` |
 | Draft card | A Draft in the Publish dialog: a Card with where the Draft is, its body and its suggestion. | private `AkshuallyWeb.SessionLive.PublishDialog.draft_card/1` |
-| Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.bar/1` |
+| Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` |
 | Diff line | One line of a file in the stacked layout: Gutter, Line buttons and Code text; context, added, removed, hunk header and note. | private `AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
 | Side by side row | One row of a file in the side by side layout: two cells with a rule between them; an empty cell, a wrapped line, a hunk header. | private `AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1` |
 | Rendered block | One block of a markdown file's Rendered view: heading, paragraph, list, code, table or quote, tinted when it holds changed lines. | private `AkshuallyWeb.SessionLive.FileDiff.rendered_block/1`; its styles are `.rendered` in `backend/assets/css/app.css` |
@@ -241,17 +241,17 @@ Seen on [`renders/organisms.png`](renders/organisms.png).
 | File | One file of the Changeset: its File header and, unless folded, lines, rows, a Rendered view, or a note that it is binary or waiting to be drawn. | LiveComponent `AkshuallyWeb.SessionLive.FileDiff` |
 | Changeset | The changes under review: while they are read, the error when they can't be read, a note when there are none, or the Files. | private `AkshuallyWeb.SessionLive.Show.changeset/1` |
 | Diff layout choice | The choice between the stacked and the side by side Diff layout, with "Reading the changes" beside it while the Changeset is read. | private `AkshuallyWeb.SessionLive.Show.diff_layout_choice/1`, which calls the Button group; the words are the Changeset's |
-| Sidebar | The Window's list of Sessions, and the button that collapses it. | call `AkshuallyWeb.SessionLive.Sidebar.window/1` |
-| Update notice | An Update on offer, being installed, installed, or failed. | call `AkshuallyWeb.UpdateNotice.notice/1` |
+| Sidebar | The Window's list of Sessions, and the button that collapses it. | call `AkshuallyWeb.SessionLive.Sidebar.sidebar/1` |
+| Update notice | An Update on offer, being installed, installed, or failed. | call `AkshuallyWeb.UpdateNotice.update_notice/1` |
 | Flash group | The Flashes in the Window's top right corner, stacked in one container. | call `AkshuallyWeb.Layouts.flash_group/1` |
 | No-Session text | What the Window says with no Session open: how to start a Review. | private `AkshuallyWeb.SessionLive.Index.no_session_text/1` |
 | Session header | A Session's title and subtitle, whose Turn it is and its actions, or once ended its Ending badge. | private `AkshuallyWeb.SessionLive.Show.session_header/1` |
 | Waiting for the agent | The soft info Alert shown while it is the agent's Turn. | private `AkshuallyWeb.SessionLive.Show.waiting_for_the_agent/1` |
 | Confirm | The question before an Approve or a Close that can't be undone, with Cancel and the end itself. | call `AkshuallyWeb.SessionLive.Confirming.confirm/1` |
-| Reading aids | The Changeset's totals, Previous and Next Thread, and the Shortcuts button. | call `AkshuallyWeb.SessionLive.ReadingAids.bar/1` |
-| Reload bar | The Pull Request's state on its Forge, the reload offer, and the Changes shown choice. | call `AkshuallyWeb.SessionLive.Reloading.bar/1` |
-| Search bar | The sticky bar Search opens: the field, the count of matches, Previous, Next and Close. | call `AkshuallyWeb.SessionLive.SearchBar.bar/1` |
-| Shortcuts dialog | The keyboard shortcuts, in a native dialog inside the Reading aids. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.bar/1` |
+| Reading aids | The Changeset's totals, Previous and Next Thread, and the Shortcuts button. | call `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` |
+| Reload bar | The Pull Request's state on its Forge, the reload offer, and the Changes shown choice. | call `AkshuallyWeb.SessionLive.Reloading.reload_bar/1` |
+| Search bar | The sticky bar Search opens: the field, the count of matches, Previous, Next and Close. | call `AkshuallyWeb.SessionLive.SearchBar.search_bar/1` |
+| Shortcuts dialog | The keyboard shortcuts, in a native dialog inside the Reading aids. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` |
 | Publish dialog | The plan for Publishing a Pull Request's review: Drafts that go out and are left out, Threads to resolve or reopen, the Verdict, the summary. | LiveComponent `AkshuallyWeb.SessionLive.PublishDialog` |
 ### Templates
 
