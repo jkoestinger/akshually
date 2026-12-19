@@ -15,6 +15,7 @@ defmodule AkshuallyWeb.ThreadComponents do
 
   use AkshuallyWeb, :html
 
+  alias Akshually.Forge.RemoteThread
   alias Akshually.Markdown
   alias Akshually.Reviewing
 
@@ -93,68 +94,13 @@ defmodule AkshuallyWeb.ThreadComponents do
       :if={@thread.outdated and @thread.excerpt != ""}
       class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
     >{@thread.excerpt}</pre>
-    <div
+    <.comment
       :for={comment <- @thread.comments}
-      id={"comment-#{comment.id}"}
-      data-author={comment.author}
-      class="mt-1"
-    >
-      <form
-        :if={@editing == comment.id}
-        phx-submit="save_comment"
-        class="flex flex-col gap-2"
-        id={"edit-#{comment.id}"}
-      >
-        <input type="hidden" name="_id" value={comment.id} />
-        <textarea data-enter-sends name="body" class="textarea w-full" rows="3">{Reviewing.write_suggestion(comment.body, comment.suggestion)}</textarea>
-        <div class="flex gap-2">
-          <button type="submit" class="btn btn-primary btn-sm">Save</button>
-          <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
-        </div>
-      </form>
-      <div :if={@editing != comment.id}>
-        <p :if={comment.author == :agent} class="text-xs font-semibold text-base-content/70">Agent</p>
-        <div class="markdown break-words">
-          {Phoenix.HTML.raw(Akshually.Markdown.to_html(comment.body))}
-        </div>
-        <p :if={comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
-        <pre :if={comment.suggestion} class="overflow-x-auto rounded-field bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
-        <div
-          :if={editable?(comment) or comment.published_at}
-          class="mt-1 flex items-center gap-2 text-xs"
-        >
-          <span :if={Reviewing.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
-          <span :if={Reviewing.agent_draft?(comment)} class="badge badge-sm badge-info">
-            Agent's Draft
-          </span>
-          <span :if={comment.published_at} class="badge badge-sm badge-success">Published</span>
-          <button
-            :if={@open? and Reviewing.agent_draft?(comment) and @thread.open?}
-            class="link"
-            phx-click="keep_comment"
-            phx-value-id={comment.id}
-          >
-            Keep
-          </button>
-          <button
-            :if={@open? and editable?(comment)}
-            class="link"
-            phx-click="edit_comment"
-            phx-value-id={comment.id}
-          >
-            Edit
-          </button>
-          <button
-            :if={@open? and editable?(comment)}
-            class="link"
-            phx-click="discard_comment"
-            phx-value-id={comment.id}
-          >
-            Discard
-          </button>
-        </div>
-      </div>
-    </div>
+      comment={comment}
+      thread={@thread}
+      editing={@editing}
+      open?={@open?}
+    />
     <div :if={@thread.open? and Reviewing.sent?(@thread)} class="mt-2 flex flex-col gap-2">
       <form id={"reply-#{@name}"} phx-submit="reply" class="flex flex-col gap-2">
         <input type="hidden" name="thread" value={@thread.id} />
@@ -194,6 +140,99 @@ defmodule AkshuallyWeb.ThreadComponents do
     </div>
     """
   end
+
+  attr :comment, Akshually.Reviewing.Comment, required: true
+  attr :thread, :map, required: true
+  attr :editing, :string, default: nil
+  attr :open?, :boolean, default: true
+
+  # A Comment of a Thread, or the human's reply Draft in a Forge's Thread: the same data, and
+  # the Thread says what differs.
+  defp comment(assigns) do
+    assigns = assign(assigns, :label, label(assigns.thread, assigns.comment))
+
+    ~H"""
+    <div
+      id={"comment-#{@comment.id}"}
+      data-author={author(@thread, @comment)}
+      data-reply-draft={reply_draft?(@thread)}
+      class={comment_class(@thread)}
+    >
+      <form
+        :if={@editing == @comment.id}
+        phx-submit="save_comment"
+        class="flex flex-col gap-2"
+        id={"edit-#{@comment.id}"}
+      >
+        <input type="hidden" name="_id" value={@comment.id} />
+        <textarea data-enter-sends name="body" class="textarea w-full" rows="3">{Reviewing.write_suggestion(@comment.body, @comment.suggestion)}</textarea>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-primary btn-sm">Save</button>
+          <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
+        </div>
+      </form>
+      <div :if={@editing != @comment.id}>
+        <p :if={@label} class="text-xs font-semibold text-base-content/70">{@label}</p>
+        <div class="markdown break-words">
+          {Phoenix.HTML.raw(Akshually.Markdown.to_html(@comment.body))}
+        </div>
+        <p :if={@comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
+        <pre :if={@comment.suggestion} class="overflow-x-auto rounded-field bg-base-200 p-2 text-xs">{@comment.suggestion}</pre>
+        <div
+          :if={editable?(@comment) or @comment.published_at}
+          class="mt-1 flex items-center gap-2 text-xs"
+        >
+          <span :if={Reviewing.draft?(@comment)} class="badge badge-sm badge-outline">Draft</span>
+          <span :if={Reviewing.agent_draft?(@comment)} class="badge badge-sm badge-info">
+            Agent's Draft
+          </span>
+          <span :if={@comment.published_at} class="badge badge-sm badge-success">Published</span>
+          <button
+            :if={@open? and Reviewing.agent_draft?(@comment) and keepable?(@thread)}
+            class="link"
+            phx-click="keep_comment"
+            phx-value-id={@comment.id}
+          >
+            Keep
+          </button>
+          <button
+            :if={@open? and editable?(@comment)}
+            class="link"
+            phx-click="edit_comment"
+            phx-value-id={@comment.id}
+          >
+            Edit
+          </button>
+          <button
+            :if={@open? and editable?(@comment)}
+            class="link"
+            phx-click="discard_comment"
+            phx-value-id={@comment.id}
+          >
+            Discard
+          </button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp author(%RemoteThread{}, _comment), do: nil
+  defp author(_thread, comment), do: comment.author
+
+  defp reply_draft?(%RemoteThread{}), do: true
+  defp reply_draft?(_thread), do: nil
+
+  defp comment_class(%RemoteThread{}), do: "mt-2 border-l-2 border-primary pl-2"
+  defp comment_class(_thread), do: "mt-1"
+
+  defp label(%RemoteThread{}, _comment), do: "You"
+  defp label(_thread, %{author: :agent}), do: "Agent"
+  defp label(_thread, _comment), do: nil
+
+  # An agent's Draft is kept while its Thread is open. A Forge's Thread has none.
+  defp keepable?(%RemoteThread{}), do: false
+  defp keepable?(thread), do: thread.open?
 
   attr :anchor, :map, required: true
 
@@ -250,50 +289,13 @@ defmodule AkshuallyWeb.ThreadComponents do
           <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(comment.body))}</div>
         </div>
         <%!-- The human's replies in it: Drafts until a Publish sends them. --%>
-        <div
+        <.comment
           :for={draft <- @thread.drafts}
-          id={"comment-#{draft.id}"}
-          data-reply-draft
-          class="mt-2 border-l-2 border-primary pl-2"
-        >
-          <form
-            :if={@editing == draft.id}
-            phx-submit="save_comment"
-            class="flex flex-col gap-2"
-            id={"edit-#{draft.id}"}
-          >
-            <input type="hidden" name="_id" value={draft.id} />
-            <textarea data-enter-sends name="body" class="textarea w-full" rows="3">{draft.body}</textarea>
-            <div class="flex gap-2">
-              <button type="submit" class="btn btn-primary btn-sm">Save</button>
-              <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
-            </div>
-          </form>
-          <div :if={@editing != draft.id}>
-            <p class="text-xs font-semibold text-base-content/70">You</p>
-            <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(draft.body))}</div>
-            <div class="mt-1 flex items-center gap-2 text-xs">
-              <span :if={Reviewing.draft?(draft)} class="badge badge-sm badge-outline">Draft</span>
-              <span :if={draft.published_at} class="badge badge-sm badge-success">Published</span>
-              <button
-                :if={@open? and Reviewing.draft?(draft)}
-                class="link"
-                phx-click="edit_comment"
-                phx-value-id={draft.id}
-              >
-                Edit
-              </button>
-              <button
-                :if={@open? and Reviewing.draft?(draft)}
-                class="link"
-                phx-click="discard_comment"
-                phx-value-id={draft.id}
-              >
-                Discard
-              </button>
-            </div>
-          </div>
-        </div>
+          comment={draft}
+          thread={@thread}
+          editing={@editing}
+          open?={@open?}
+        />
         <form
           :if={@thread.replying?}
           id={"reply-#{@thread.id}"}
