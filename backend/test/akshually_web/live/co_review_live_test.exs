@@ -210,7 +210,7 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     view |> element("button", "Publish…") |> render_click()
     render_async(view)
 
-    assert has_element?(view, "#publish h3.text-lg.font-semibold", "Publish review")
+    assert has_element?(view, "#publish h2.text-lg.font-semibold", "Publish review")
   end
 
   test "the Publish dialog's headings are section headings", %{view: view} do

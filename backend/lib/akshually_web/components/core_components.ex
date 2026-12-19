@@ -142,6 +142,30 @@ defmodule AkshuallyWeb.CoreComponents do
     """
   end
 
+  attr :title, :string, required: true, doc: "the Dialog title"
+  attr :class, :string, default: nil, doc: "the box's width"
+  slot :inner_block, required: true, doc: "what the box holds under its title"
+
+  @doc """
+  The Modal box: the box of a dialog, with its Dialog title. The dialog's own element, its
+  backdrop and its actions stay with the caller.
+
+  ## Examples
+
+      <.modal_box title="Keyboard shortcuts">
+        <form method="dialog" class="modal-action"><button class="btn">Done</button></form>
+      </.modal_box>
+  """
+  @spec modal_box(map()) :: Phoenix.LiveView.Rendered.t()
+  def modal_box(assigns) do
+    ~H"""
+    <div class={["modal-box", @class]}>
+      <h2 class="text-lg font-semibold">{@title}</h2>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
   attr :label, :string, required: true, doc: "the group's `aria-label`: what is chosen"
   attr :options, :list, required: true, doc: "`{value, label}` for each button, in order"
   attr :chosen, :atom, required: true, doc: "the value whose button is pressed"

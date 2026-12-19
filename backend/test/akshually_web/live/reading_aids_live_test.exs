@@ -345,6 +345,58 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       refute has_element?(view, "#shortcuts h3:not(.text-sm)")
     end
 
+    test "are in a dialog the browser opens, which the page leaves alone", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+
+      assert has_element?(view, ~s(dialog#shortcuts.modal[phx-update="ignore"]))
+    end
+
+    test "have their box as the dialog's first child", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "dialog#shortcuts > .modal-box:first-child")
+    end
+
+    test "have each group as a section with its heading before its list", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts .modal-box > section.mt-3 > h3 + dl.grid")
+    end
+
+    test "have each key in a kbd in a dt of the list", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts dl > dt > kbd.kbd", "n")
+    end
+
+    test "have each key's words in the dd next to its dt", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts dl > dt + dd", "Next unresolved Thread")
+    end
+
+    test "close with a Done button in a dialog form", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(
+               view,
+               ~s(#shortcuts .modal-box > form[method="dialog"].modal-action > button.btn),
+               "Done"
+             )
+    end
+
+    test "close on a click outside the box", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, ~s(#shortcuts > form[method="dialog"].modal-backdrop > button))
+    end
+
     test "Enter sends a Comment: the composer's field is marked for the page's keys",
          %{conn: conn, session: session} do
       view = open(conn, session)
