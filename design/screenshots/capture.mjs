@@ -4,12 +4,13 @@
 //     node capture.mjs                 every shot, both themes
 //     node capture.mjs thread          only the shots whose name contains "thread"
 //     node capture.mjs --theme dark    one theme
+//     node capture.mjs --out <dir>     into <dir>/dark and <dir>/light, not beside this file
 //
 // A shot is a scenario of fixtures.exs, the steps a human would take from there, and what to
 // capture: the Window (default), the whole page (`full`), or one element (`el`).
 
 import { mkdir } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
 
@@ -17,7 +18,7 @@ const WINDOW = "http://127.0.0.1:4002"
 const CONTROL = "http://127.0.0.1:4003"
 // The size the Window opens at (WINDOW_WIDTH and WINDOW_HEIGHT in crates/akshually-shell/src/main.rs).
 const VIEWPORT = { width: 1280, height: 800 }
-const OUT = dirname(fileURLToPath(import.meta.url))
+const HERE = dirname(fileURLToPath(import.meta.url))
 
 const control = async (path) => {
   const response = await fetch(CONTROL + path)
@@ -524,9 +525,11 @@ shot("25-forge-threads-in-diff-side-by-side", "pr_drafts", async (page) => {
 
 const args = process.argv.slice(2)
 let themes = ["dark", "light"]
+let OUT = HERE
 const filters = []
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--theme") themes = [args[++i]]
+  else if (args[i] === "--out") OUT = resolve(args[++i])
   else filters.push(args[i])
 }
 const chosen = shots.filter((s) => filters.length === 0 || filters.some((f) => s.name.includes(f)))
@@ -534,6 +537,9 @@ const chosen = shots.filter((s) => filters.length === 0 || filters.some((f) => s
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" })
 const failed = []
 
+// A page for each shot in each theme. Both themes off one page would take 7 minutes and not 12, but a
+// page that changes theme is not drawn like one opened in that theme: in Chromium an italic line
+// of code comes out a pixel taller.
 for (const theme of themes) {
   await mkdir(join(OUT, theme), { recursive: true })
   for (const { name, scenario, steps, options } of chosen) {
@@ -568,8 +574,13 @@ for (const theme of themes) {
       else await open(page, info.path)
       await steps(page, info)
       if (options.js !== false) await settle(page, 150)
-      if (options.el) await page.locator(options.el).first().screenshot({ path })
-      else await page.screenshot({ path, fullPage: !!options.full })
+      // Without animations a shot is the same from run to run: a transition is at its end, and a
+      // CSS animation is where it starts. daisyUI's `loading` is animated inside the SVG of its
+      // mask, which nothing stops: a box in the mask colour is drawn over it, so a shot shows where
+      // a spinner is and how large, not the spinner.
+      const still = { path, animations: "disabled", mask: [page.locator(".loading")] }
+      if (options.el) await page.locator(options.el).first().screenshot(still)
+      else await page.screenshot({ ...still, fullPage: !!options.full })
       console.log(`${theme}/${name}`)
     } catch (error) {
       failed.push(`${theme}/${name}`)
