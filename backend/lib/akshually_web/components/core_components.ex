@@ -142,6 +142,48 @@ defmodule AkshuallyWeb.CoreComponents do
     """
   end
 
+  attr :label, :string, required: true, doc: "the group's `aria-label`: what is chosen"
+  attr :options, :list, required: true, doc: "`{value, label}` for each button, in order"
+  attr :chosen, :atom, required: true, doc: "the value whose button is pressed"
+  attr :event, :string, required: true, doc: "the `phx-click` event of every button"
+  attr :name, :string, required: true, doc: "the event's param: `phx-value-<name>` is the value"
+
+  attr :marker, :string,
+    default: nil,
+    doc: "a data attribute that holds the value too, for a hook to find the buttons by"
+
+  @doc """
+  The Button group: a choice of one among a few, its buttons joined, with the chosen one
+  pressed.
+
+  ## Examples
+
+      <.button_group
+        label="Diff layout"
+        options={[stacked: "Stacked", side_by_side: "Side by side"]}
+        chosen={@diff_layout}
+        event="layout"
+        name="layout"
+      />
+  """
+  @spec button_group(map()) :: Phoenix.LiveView.Rendered.t()
+  def button_group(assigns) do
+    ~H"""
+    <div class="join" role="group" aria-label={@label}>
+      <button
+        :for={{value, label} <- @options}
+        class={["btn btn-sm join-item", @chosen == value && "btn-active"]}
+        aria-pressed={to_string(@chosen == value)}
+        {if @marker, do: [{@marker, value}], else: []}
+        phx-click={@event}
+        {[{"phx-value-" <> @name, value}]}
+      >
+        {label}
+      </button>
+    </div>
+    """
+  end
+
   ## JS Commands
 
   @doc "Shows the element at `selector`, fading and sliding it in."
