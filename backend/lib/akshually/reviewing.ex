@@ -881,7 +881,8 @@ defmodule Akshually.Reviewing do
   for Publish.
   Errors when there is no Draft, it isn't the human's Turn or the Session has ended.
   """
-  @spec hand_over_round(Session.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
+  @spec hand_over_round(Session.t(), String.t() | nil) ::
+          {:ok, Round.t()} | {:error, Exception.t()}
   def hand_over_round(%Session{id: id}, tree \\ nil) do
     with {:ok, session} <-
            Session

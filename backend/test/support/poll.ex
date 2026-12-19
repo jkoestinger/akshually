@@ -24,6 +24,7 @@ defmodule Akshually.Poll do
         ExUnit.Assertions.flunk("timed out waiting for #{what}")
 
       true ->
+        # credo:allow-sleep: polling helper sleeps briefly between condition checks
         Process.sleep(@interval) && until(what, fun, deadline)
     end
   end

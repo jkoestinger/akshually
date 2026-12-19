@@ -246,7 +246,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :class, :string, default: nil
   attr :cancel, :string, default: nil, doc: "the Cancel button's event: none when nil"
   slot :inner_block, required: true, doc: "what stands before the field"
-  slot :actions, doc: "buttons after the submit"
+  slot :actions, required: false, doc: "buttons after the submit"
 
   defp comment_form(assigns) do
     ~H"""

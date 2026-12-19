@@ -11,6 +11,7 @@ defmodule Akshually.Shell do
   use GenServer
 
   @doc false
+  @spec start_link(term()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc """

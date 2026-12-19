@@ -20,6 +20,7 @@ defmodule Akshually.Forge.Fake do
   alias Akshually.Forge.Review
 
   @doc false
+  @spec start_link(term()) :: Agent.on_start()
   def start_link(_opts), do: Agent.start_link(fn -> initial() end, name: __MODULE__)
 
   defp initial,

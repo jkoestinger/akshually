@@ -41,7 +41,10 @@ defmodule Akshually.MixProject do
   end
 
   # Specifies which paths to compile per environment.
-  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  # Custom Credo checks live under `credo/` so they are compiled only in `:dev` and `:test`
+  # and never shipped in `:prod` releases.
+  defp elixirc_paths(:test), do: ["lib", "test/support", "credo"]
+  defp elixirc_paths(:dev), do: ["lib", "credo"]
   defp elixirc_paths(_), do: ["lib"]
 
   # Specifies your project dependencies.

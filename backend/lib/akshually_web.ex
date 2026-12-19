@@ -17,8 +17,12 @@ defmodule AkshuallyWeb do
   those modules here.
   """
 
+  @doc "The static asset paths served from `priv/static`."
+  @spec static_paths() :: [String.t()]
   def static_paths, do: ~w(assets fonts images favicon.ico robots.txt)
 
+  @doc false
+  @spec router() :: Macro.t()
   def router do
     quote do
       use Phoenix.Router, helpers: false
@@ -30,12 +34,16 @@ defmodule AkshuallyWeb do
     end
   end
 
+  @doc false
+  @spec channel() :: Macro.t()
   def channel do
     quote do
       use Phoenix.Channel
     end
   end
 
+  @doc false
+  @spec controller() :: Macro.t()
   def controller do
     quote do
       use Phoenix.Controller, formats: [:html, :json]
@@ -46,6 +54,8 @@ defmodule AkshuallyWeb do
     end
   end
 
+  @doc false
+  @spec live_view() :: Macro.t()
   def live_view do
     quote do
       use Phoenix.LiveView
@@ -54,6 +64,8 @@ defmodule AkshuallyWeb do
     end
   end
 
+  @doc false
+  @spec live_component() :: Macro.t()
   def live_component do
     quote do
       use Phoenix.LiveComponent
@@ -62,6 +74,8 @@ defmodule AkshuallyWeb do
     end
   end
 
+  @doc false
+  @spec html() :: Macro.t()
   def html do
     quote do
       use Phoenix.Component
@@ -91,6 +105,8 @@ defmodule AkshuallyWeb do
     end
   end
 
+  @doc false
+  @spec verified_routes() :: Macro.t()
   def verified_routes do
     quote do
       use Phoenix.VerifiedRoutes,
