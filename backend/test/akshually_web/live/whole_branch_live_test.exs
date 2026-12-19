@@ -50,4 +50,32 @@ defmodule AkshuallyWeb.WholeBranchLiveTest do
 
     refute has_element?(view, ~s([data-file="human.rs"]))
   end
+
+  test "has the Changes shown choice name what each button sends and which is chosen", %{
+    view: view
+  } do
+    choice = ~s(div.join[role=group][aria-label="Changes shown"])
+    button = "#{choice} > button.btn.btn-sm.join-item[phx-click=show_changes]"
+
+    assert has_element?(
+             view,
+             ~s(#{button}[phx-value-view=full][aria-pressed=true].btn-active),
+             "Since Session base"
+           )
+
+    assert has_element?(
+             view,
+             ~s(#{button}[phx-value-view=whole_branch][aria-pressed=false]),
+             "Whole branch"
+           )
+
+    refute has_element?(view, "#{choice} > .btn-active[phx-value-view=whole_branch]")
+    refute has_element?(view, "#{choice} > [phx-value-view=since_last_round]")
+    refute has_element?(view, "#diffs #{choice}")
+
+    view |> element("#{choice} > [phx-value-view=whole_branch]") |> render_click()
+
+    assert has_element?(view, ~s(#{button}[phx-value-view=whole_branch][aria-pressed=true]))
+    assert has_element?(view, ~s(#{button}[phx-value-view=full][aria-pressed=false]))
+  end
 end
