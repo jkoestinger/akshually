@@ -163,9 +163,9 @@ The `name` and the first line of `notes` by kind:
 | private | `FileDiff.diff_line` | `private: AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
 | LiveComponent | `FileDiff` | `LiveComponent: AkshuallyWeb.SessionLive.FileDiff` |
 | class | `btn` | `class: btn (daisyUI)` or `class: viewer-line (app.css)` |
-| pointer | `SessionHeader` | `inline in AkshuallyWeb.SessionLive.Show.render/1` |
+| pointer | `LoadingBar` | `inline in backend/assets/js/app.js (topbar)` |
 
-A pointer's template is a HEEx comment: `<%!-- Session header: inline in Show.render/1, no function component --%>`.
+A pointer's template is a HEEx comment: `<%!-- Loading bar: drawn by topbar, configured in backend/assets/js/app.js, no markup in a template --%>`.
 
 ### Templates and placeholders
 

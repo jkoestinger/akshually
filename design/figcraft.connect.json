@@ -75,8 +75,8 @@
       "importPath": "",
       "name": "CoreComponents.button_group",
       "source": "backend/lib/akshually_web/components/core_components.ex",
-      "notes": "AkshuallyWeb.CoreComponents.button_group/1\nkind choice is the Diff layout and the Changes shown (one pressed): the call gives the group's label, the options, the chosen one, the event and its param, and a data attribute for a hook where one reads the buttons. kind steps is Previous Thread and Next Thread (none pressed), which is not drawn by it: AkshuallyWeb.SessionLive.ReadingAids.bar/1 writes a div.join of two btn-sm join-item buttons, since it shares only those classes.",
-      "template": "<.button_group\n  label=\"Diff layout\"\n  options={[stacked: \"Stacked\", side_by_side: \"Side by side\"]}\n  chosen={@diff_layout}\n  event=\"layout\"\n  name=\"layout\"\n/>"
+      "notes": "AkshuallyWeb.CoreComponents.button_group/1\nkind choice is the Diff layout and the Changes shown (one pressed): the call gives the group's label, the options, the chosen one, the event and its param, and, where a hook reads the buttons, a data attribute (`marker`; the Changes shown has none). kind steps is Previous Thread and Next Thread (none pressed), which is not drawn by it: AkshuallyWeb.SessionLive.ReadingAids.bar/1 writes a div.join of two btn-sm join-item buttons, since it shares only those classes.",
+      "template": "<.button_group\n  label=\"Diff layout\"\n  options={[stacked: \"Stacked\", side_by_side: \"Side by side\"]}\n  chosen={@diff_layout}\n  event=\"layout\"\n  name=\"layout\"\n  marker=\"data-layout-choice\"\n/>"
     },
     {
       "component": "Card",
