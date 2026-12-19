@@ -8,6 +8,8 @@ defmodule Akshually.Markdown do
   outside. Links stay links; the page keeps the browser from following them.
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   alias MDEx.Document
 
   @extensions [table: true, strikethrough: true, tasklist: true, autolink: true]

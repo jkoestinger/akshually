@@ -10,6 +10,14 @@ defmodule Akshually.Storage do
 
   use Supervisor
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.Repo,
+      Akshually.StateDir
+    ],
+    exports: []
+
   alias Akshually.Repo
 
   @database_file "akshually.db"

@@ -28,6 +28,7 @@ pub enum Archive {
 }
 
 impl Target {
+    /// Builds a [`Target`] from a Rust target `triple` and its [`Archive`] format.
     pub fn new(triple: &str, archive: Archive) -> Self {
         Target { triple: triple.to_owned(), archive }
     }

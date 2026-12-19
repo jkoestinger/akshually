@@ -12,6 +12,8 @@ defmodule Akshually.Forge.Fake do
 
   use Agent
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.GitHub
@@ -20,6 +22,7 @@ defmodule Akshually.Forge.Fake do
   alias Akshually.Forge.Review
 
   @doc false
+  @spec start_link(term()) :: Agent.on_start()
   def start_link(_opts), do: Agent.start_link(fn -> initial() end, name: __MODULE__)
 
   defp initial,

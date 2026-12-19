@@ -5,9 +5,10 @@ The Phoenix LiveView and Ash backend of Akshually ([ADR 0005](../docs/adr/0005-p
 Versions are pinned in `.tool-versions` (Erlang and Elixir; `mise install` or `asdf install`).
 
 ```sh
-mix setup            # deps and assets
+mix setup            # deps, assets, and tracked git hooks
 mix test             # tests
-mix precommit        # unused deps, format check, warnings as errors, credo --strict, tests: what CI runs
+mix precommit        # fast static checks: unused deps, format, warnings as errors, boundary, ash.codegen --check, credo --strict
+mix check            # mix precommit plus tests: what CI runs
 mix phx.server       # dev server on 127.0.0.1:4000 (AKSHUALLY_PORT changes the port)
 ```
 

@@ -102,7 +102,9 @@ pub(crate) enum Reply {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, thiserror::Error)]
 #[error("{message}")]
 pub struct ErrorReply {
+    /// Machine-readable reason the request was refused or failed.
     pub code: ErrorCode,
+    /// Human-readable error message from the backend.
     pub message: String,
 }
 

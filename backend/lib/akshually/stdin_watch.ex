@@ -18,6 +18,8 @@ defmodule Akshually.StdinWatch do
 
   use GenServer
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   # How often to ask again whether the VM has finished booting.
   @boot_poll 10
 

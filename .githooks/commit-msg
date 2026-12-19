@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Commit message hook: requires an official gitmoji (https://gitmoji.dev) followed by a single
+# space and a non-empty subject line, bypassing standard git merge/revert/autosquash messages.
+set -euo pipefail
+
+msg_file=${1:-}
+if [[ -z $msg_file || ! -f $msg_file ]]; then
+    echo "commit-msg: missing commit message file" >&2
+    exit 1
+fi
+
+IFS= read -r subject <"$msg_file" || true
+# Strip trailing CR in case the message file uses CRLF line endings.
+subject=${subject%$'\r'}
+
+case "$subject" in
+    Merge | "Merge "* | Revert | "Revert "* | fixup! | "fixup! "* | squash! | "squash! "* | amend! | "amend! "*)
+        exit 0
+        ;;
+esac
+
+reject() {
+    echo "commit-msg: $1; start the subject with an official gitmoji followed by a space (e.g. '🐛 Fix … (#123)')" >&2
+    exit 1
+}
+
+if [[ -z $subject ]]; then
+    reject "commit subject is empty"
+fi
+
+if [[ $subject != *" "* ]]; then
+    reject "commit subject must have a space after the gitmoji"
+fi
+
+prefix=${subject%% *}
+rest=${subject#* }
+
+if [[ -z $rest || $rest == [[:space:]]* ]]; then
+    reject "commit subject after the gitmoji must start with a single space and non-empty text"
+fi
+
+# Strip Unicode Variation Selector-16 (U+FE0F) so both `♻️` and `♻` match the same gitmoji.
+fe0f=$(printf '\357\270\217')
+normalized=${prefix//"$fe0f"/}
+
+# Official gitmoji list from https://gitmoji.dev (with U+FE0F stripped to match `normalized`).
+case "$normalized" in
+    🎨 | ⚡ | 🔥 | 🐛 | 🚑 | ✨ | 📝 | 🚀 | 💄 | 🎉 | ✅ | 🔒 | 🔐 | 🔖 | 🚨 | 🚧 | 💚 | ⬇ | ⬆ | 📌 | 👷 | 📈 | ♻ | ➕ | ➖ | 🔧 | 🔨 | 🌐 | ✏ | 💩 | ⏪ | 🔀 | 📦 | 👽 | 🚚 | 📄 | 💥 | 🍱 | ♿ | 💡 | 🍻 | 💬 | 🗃 | 🔊 | 🔇 | 👥 | 🚸 | 🏗 | 📱 | 🤡 | 🥚 | 🙈 | 📸 | ⚗ | 🔍 | 🏷 | 🌱 | 🚩 | 🥅 | 💫 | 🗑 | 🛂 | 🩹 | 🧐 | ⚰ | 🧪 | 👔 | 🩺 | 🧱 | 🧑‍💻 | 💸 | 🧵 | 🦺 | ✈)
+        exit 0
+        ;;
+    *)
+        reject "'$prefix' is not an official gitmoji"
+        ;;
+esac

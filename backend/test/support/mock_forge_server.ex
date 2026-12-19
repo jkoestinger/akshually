@@ -9,6 +9,8 @@ defmodule Akshually.MockForgeServer do
 
   @behaviour Plug
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   import Plug.Conn
 
   @typedoc "`{status, headers, body}`; a map or list body is sent as JSON."

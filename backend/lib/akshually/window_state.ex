@@ -12,8 +12,16 @@ defmodule Akshually.WindowState do
 
   use GenServer
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.PubSub,
+      Akshually.Reviewing
+    ],
+    exports: []
+
+  alias Akshually.PubSub
   alias Akshually.Reviewing
-  alias Akshually.Reviewing.Turns
 
   @topic "attention"
 
@@ -22,6 +30,7 @@ defmodule Akshually.WindowState do
   def topic, do: @topic
 
   @doc false
+  @spec start_link(term()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc "The ids of the Sessions that need the human's attention."
@@ -45,7 +54,7 @@ defmodule Akshually.WindowState do
 
   @impl true
   def init(_opts) do
-    AkshuallyWeb.Endpoint.subscribe("session:changed")
+    PubSub.subscribe("session:changed")
 
     {:ok, %{turns: %{}, marked: MapSet.new(), displayed: %{}, collapsed: false},
      {:continue, :load}}
@@ -53,7 +62,7 @@ defmodule Akshually.WindowState do
 
   @impl true
   def handle_continue(:load, state),
-    do: {:noreply, %{state | turns: Turns.snapshot(Reviewing.list_sessions!())}}
+    do: {:noreply, %{state | turns: Reviewing.turns_snapshot(Reviewing.list_sessions!())}}
 
   @impl true
   def handle_call(:marked, _from, state), do: {:reply, state.marked, state}
@@ -77,7 +86,7 @@ defmodule Akshually.WindowState do
     sessions = Reviewing.list_sessions!()
     shown = state.displayed |> Map.values() |> MapSet.new()
     open = Enum.filter(sessions, &(Reviewing.outcome(&1) == nil))
-    flipped = sessions |> Turns.flipped_to_human(state.turns) |> MapSet.new(& &1.id)
+    flipped = sessions |> Reviewing.flipped_to_human(state.turns) |> MapSet.new(& &1.id)
 
     # Only a Session that is open and waits on the human can need attention; one that just
     # started waiting needs it unless it is shown.
@@ -90,11 +99,11 @@ defmodule Akshually.WindowState do
           do: session.id
 
     if marked != state.marked, do: announce()
-    {:noreply, %{state | turns: Turns.snapshot(sessions), marked: marked}}
+    {:noreply, %{state | turns: Reviewing.turns_snapshot(sessions), marked: marked}}
   end
 
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state),
     do: {:noreply, %{state | displayed: Map.delete(state.displayed, pid)}}
 
-  defp announce, do: AkshuallyWeb.Endpoint.broadcast(@topic, "changed", %{})
+  defp announce, do: PubSub.broadcast(@topic, "changed", %{})
 end

@@ -12,6 +12,21 @@ defmodule Akshually.Forge do
   `error_message/1` words a reason for the person who has to act on it.
   """
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.Changeset,
+      Akshually.Config
+    ],
+    exports: [
+      Host,
+      PullRequest,
+      RemoteThread,
+      Review,
+      Review.Comment,
+      Review.Reply
+    ]
+
   alias Akshually.Changeset
   alias Akshually.Config
   alias Akshually.Config.Settings

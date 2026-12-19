@@ -21,9 +21,21 @@ pub enum Side {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Anchor {
     /// Lines `start..=end` (1-based) of `path` on `side`.
-    Lines { path: String, side: Side, start: u32, end: u32 },
+    Lines {
+        /// Path of the file in the Changeset.
+        path: String,
+        /// Which side of the Changeset (`Old` or `New`) the line numbers refer to.
+        side: Side,
+        /// First anchored line (1-based, inclusive).
+        start: u32,
+        /// Last anchored line (1-based, inclusive).
+        end: u32,
+    },
     /// The whole of `path`.
-    File { path: String },
+    File {
+        /// Path of the file in the Changeset.
+        path: String,
+    },
     /// The Review as a whole.
     Review,
 }
@@ -68,6 +80,7 @@ impl fmt::Display for Side {
 pub struct ThreadId(String);
 
 impl ThreadId {
+    /// Wraps a raw Thread identifier such as `"T1"`.
     pub fn new(id: impl Into<String>) -> Self {
         ThreadId(id.into())
     }
@@ -82,10 +95,13 @@ impl fmt::Display for ThreadId {
 /// A conversation anchored to one place in a Changeset.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Thread {
+    /// Stable identifier of this Thread within its Session.
     pub id: ThreadId,
+    /// Where in the Changeset this Thread is attached.
     pub anchor: Anchor,
     /// The anchored code when the Thread was opened. An Outdated Thread shows it.
     pub excerpt: String,
+    /// Comments carried in this Thread.
     pub comments: Vec<Comment>,
     /// Who marked it Resolved, while it is; either party can, and the human can reopen it.
     #[serde(default)]
@@ -115,7 +131,9 @@ pub struct PullRequestMark {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Party {
+    /// The human Reviewer.
     Human,
+    /// The agent participating in the Session.
     Agent,
     /// Someone on the Forge, by login: a Comment that was on the Pull Request already.
     Other(String),
@@ -124,6 +142,7 @@ pub enum Party {
 /// A single message inside a Thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Comment {
+    /// Who wrote this Comment.
     pub author: Party,
     /// Markdown.
     pub body: String,
@@ -145,7 +164,9 @@ pub fn fence_for(code: &str) -> String {
 /// What a party writes to open a Thread: a markdown body, optionally with a code suggestion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewComment {
+    /// Markdown body of the Comment.
     pub body: String,
+    /// Optional replacement code for the Thread's anchored new-side lines.
     pub suggestion: Option<String>,
 }
 
@@ -182,5 +203,6 @@ impl NewComment {
 pub struct Round {
     /// Counts up from 1 within the Session.
     pub number: u32,
+    /// Threads touched in this Round, each holding only the Comments this Round carries.
     pub threads: Vec<Thread>,
 }

@@ -10,29 +10,41 @@ defmodule Akshually.Notifications do
 
   use GenServer
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.Config,
+      Akshually.PubSub,
+      Akshually.Reviewing,
+      Akshually.Shell
+    ],
+    exports: []
+
+  alias Akshually.PubSub
   alias Akshually.Reviewing
-  alias Akshually.Reviewing.Turns
   alias Akshually.Shell
 
   @doc false
+  @spec start_link(term()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @impl true
   def init(_opts) do
-    AkshuallyWeb.Endpoint.subscribe("session:changed")
+    PubSub.subscribe("session:changed")
     {:ok, %{}, {:continue, :load}}
   end
 
   @impl true
-  def handle_continue(:load, _turns), do: {:noreply, Turns.snapshot(Reviewing.list_sessions!())}
+  def handle_continue(:load, _turns),
+    do: {:noreply, Reviewing.turns_snapshot(Reviewing.list_sessions!())}
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{topic: "session:changed"}, turns) do
     sessions = Reviewing.list_sessions!()
 
-    sessions |> Turns.flipped_to_human(turns) |> notify()
+    sessions |> Reviewing.flipped_to_human(turns) |> notify()
 
-    {:noreply, Turns.snapshot(sessions)}
+    {:noreply, Reviewing.turns_snapshot(sessions)}
   end
 
   def handle_info(_message, turns), do: {:noreply, turns}

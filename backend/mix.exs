@@ -11,7 +11,7 @@ defmodule Akshually.MixProject do
       aliases: aliases(),
       deps: deps(),
       releases: releases(),
-      compilers: [:phoenix_live_view] ++ Mix.compilers(),
+      compilers: [:boundary, :phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
       consolidate_protocols: Mix.env() != :dev
     ]
@@ -30,7 +30,7 @@ defmodule Akshually.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test]
+      preferred_envs: [precommit: :test, check: :test]
     ]
   end
 
@@ -41,7 +41,10 @@ defmodule Akshually.MixProject do
   end
 
   # Specifies which paths to compile per environment.
-  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  # Custom Credo checks live under `credo/` so they are compiled only in `:dev` and `:test`
+  # and never shipped in `:prod` releases.
+  defp elixirc_paths(:test), do: ["lib", "test/support", "credo"]
+  defp elixirc_paths(:dev), do: ["lib", "credo"]
   defp elixirc_paths(_), do: ["lib"]
 
   # Specifies your project dependencies.
@@ -49,6 +52,7 @@ defmodule Akshually.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      {:boundary, "~> 0.12.1", runtime: false},
       {:sourceror, "~> 1.8", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:ash_phoenix, "~> 2.0"},
@@ -127,7 +131,7 @@ defmodule Akshually.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "assets.setup", "assets.build"],
+      setup: ["deps.get", "assets.setup", "assets.build", &configure_git_hooks/1],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind akshually", "esbuild akshually"],
       "assets.deploy": [
@@ -135,14 +139,38 @@ defmodule Akshually.MixProject do
         "esbuild akshually --minify",
         "phx.digest"
       ],
-      # Runs what CI runs, in the same order.
+      # Fast, static-only gate suitable for a git pre-commit hook.
       precommit: [
         "deps.unlock --check-unused",
         "format --check-formatted",
         "compile --warnings-as-errors",
-        "credo --strict",
+        "ash.codegen --check",
+        "credo --strict"
+      ],
+      # Full pre-push verification: static checks followed by the ExUnit suite.
+      check: [
+        "precommit",
         "test --warnings-as-errors"
       ]
     ]
+  end
+
+  # Configures git to use the repository's tracked hooks in `.githooks/`.
+  # Skips when `git` is unavailable or when not inside a git worktree (such as an exported source archive).
+  defp configure_git_hooks(_args) do
+    case System.find_executable("git") do
+      nil ->
+        :ok
+
+      git ->
+        case System.cmd(git, ["rev-parse", "--git-dir"], stderr_to_stdout: true) do
+          {_, 0} ->
+            {_out, 0} = System.cmd(git, ["config", "core.hooksPath", ".githooks"])
+            :ok
+
+          _ ->
+            :ok
+        end
+    end
   end
 end

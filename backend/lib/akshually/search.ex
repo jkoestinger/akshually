@@ -7,6 +7,8 @@ defmodule Akshually.Search do
   query twice has two matches. Matches come in file order, then line order, then column order.
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   @type file :: %{path: String.t(), lines: [%{kind: atom(), text: String.t()}]}
   @type match :: %{path: String.t(), index: non_neg_integer(), start: non_neg_integer()}
 

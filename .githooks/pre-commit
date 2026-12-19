@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Fast path-filtered pre-commit hook: runs only the checks matching staged files.
+set -euo pipefail
+
+# Warm `mix precommit` budget in milliseconds (CODING_STANDARDS.md).
+MIX_PRECOMMIT_BUDGET_MS=4000
+
+repo_root=$(git rev-parse --show-toplevel)
+
+now_ms() {
+    local ns
+    ns=$(date +%s%N 2>/dev/null || true)
+    if [[ $ns =~ ^[0-9]+$ ]]; then
+        echo $((ns / 1000000))
+    else
+        echo $(($(date +%s) * 1000))
+    fi
+}
+
+format_ms() {
+    local ms=$1
+    printf '%d.%02ds' $((ms / 1000)) $(((ms % 1000) / 10))
+}
+
+has_backend=0
+has_rust=0
+staged_scripts=()
+
+while IFS= read -r -d '' path; do
+    [[ -n $path ]] || continue
+    case "$path" in
+        backend/*) has_backend=1 ;;
+    esac
+    case "$path" in
+        crates/* | Cargo.toml | Cargo.lock | rustfmt.toml | rust-toolchain.toml | *.rs) has_rust=1 ;;
+    esac
+done < <(git diff --cached --name-only -z)
+
+while IFS= read -r -d '' path; do
+    [[ -n $path ]] || continue
+    case "$path" in
+        *.sh | .githooks/pre-commit | .githooks/commit-msg) staged_scripts+=("$path") ;;
+    esac
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+if [[ $has_backend -eq 1 ]]; then
+    start_ms=$(now_ms)
+    rc=0
+    (cd "$repo_root/backend" && mix precommit) || rc=$?
+    end_ms=$(now_ms)
+    elapsed_ms=$((end_ms - start_ms))
+    formatted=$(format_ms "$elapsed_ms")
+    echo "pre-commit: mix precommit finished in $formatted"
+    if [[ $elapsed_ms -gt $MIX_PRECOMMIT_BUDGET_MS ]]; then
+        echo "warning: mix precommit took $formatted (budget is 4s)" >&2
+    fi
+    if [[ $rc -ne 0 ]]; then
+        exit "$rc"
+    fi
+fi
+
+if [[ $has_rust -eq 1 ]]; then
+    (cd "$repo_root" && cargo fmt --all --check)
+fi
+
+if [[ ${#staged_scripts[@]} -gt 0 ]]; then
+    if command -v shellcheck >/dev/null 2>&1 && shellcheck --version >/dev/null 2>&1; then
+        (cd "$repo_root" && shellcheck "${staged_scripts[@]}")
+    else
+        echo "warning: shellcheck is not available; skipping shell script checks (CI still enforces them)" >&2
+    fi
+fi

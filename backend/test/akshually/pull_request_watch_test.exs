@@ -7,6 +7,7 @@ defmodule Akshually.PullRequestWatchTest do
 
   alias Akshually.Forge.Fake
   alias Akshually.Poll
+  alias Akshually.PubSub
   alias Akshually.PullRequestWatch
   alias Akshually.Reviewing
 
@@ -41,7 +42,7 @@ defmodule Akshually.PullRequestWatchTest do
     watch = start_watch()
     Poll.until("the first check", fn -> Enum.any?(Fake.calls(), &match?({:update, _}, &1)) end)
     topic = "session:" <> session.id
-    AkshuallyWeb.Endpoint.subscribe(topic)
+    PubSub.subscribe(topic)
 
     Fake.push(place, head_sha: "head2")
     PullRequestWatch.check(session.id, watch)

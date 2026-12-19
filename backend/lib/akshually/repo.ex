@@ -9,6 +9,8 @@ defmodule Akshually.Repo do
   use AshSqlite.Repo,
     otp_app: :akshually
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   # Let Ash wrap write actions in a transaction, so a multi-step action rolls back as a
   # unit. This is the one switch for every resource: AshSqlite asks the repo, not the
   # resource. It relies on the driver's default busy timeout, which config doesn't override.

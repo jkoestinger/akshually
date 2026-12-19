@@ -6,4 +6,6 @@ defmodule Akshually do
   The review logic is the `Akshually.Reviewing` domain, kept in a SQLite database in the
   state directory (`Akshually.StateDir`). `AkshuallyWeb` serves the Window over loopback.
   """
+
+  use Boundary, deps: [], exports: []
 end

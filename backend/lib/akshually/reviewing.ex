@@ -10,10 +10,31 @@ defmodule Akshually.Reviewing do
 
   use Ash.Domain, otp_app: :akshually
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.Changeset,
+      Akshually.Config,
+      Akshually.Forge,
+      Akshually.Git,
+      Akshually.PubSub,
+      Akshually.Repo
+    ],
+    exports: [
+      Anchor,
+      Comment,
+      Publishing.Plan,
+      Review,
+      Round,
+      Session,
+      Thread
+    ]
+
   alias Akshually.Changeset
   alias Akshually.Forge
   alias Akshually.Forge.PullRequest
   alias Akshually.Git
+  alias Akshually.PubSub
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.CommentRules
@@ -27,6 +48,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.SessionBase
   alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.ThreadRules
+  alias Akshually.Reviewing.Turns
   alias Akshually.Reviewing.ViewedFile
   alias Akshually.Reviewing.Wire
 
@@ -448,7 +470,7 @@ defmodule Akshually.Reviewing do
          {:ok, moves} <- locate_all(threads(session), changeset) do
       Enum.each(moves, &move/1)
 
-      AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: by})
+      PubSub.broadcast("session:" <> session.id, "changeset", %{by: by})
       :ok
     end
   end
@@ -577,6 +599,17 @@ defmodule Akshually.Reviewing do
   @doc "Whose move `session` waits on, as of when it was read."
   @spec turn(Session.t()) :: :human | :agent
   def turn(%Session{turn: turn}), do: turn
+
+  @doc "Whose Turn each of `sessions` is, keyed by Session id."
+  @spec turns_snapshot([Session.t()]) :: %{String.t() => :human | :agent}
+  defdelegate turns_snapshot(sessions), to: Turns, as: :snapshot
+
+  @doc """
+  The open Sessions of `sessions` whose Turn is the human's now and wasn't in `previous`: a
+  new Session counts.
+  """
+  @spec flipped_to_human([Session.t()], %{String.t() => :human | :agent}) :: [Session.t()]
+  defdelegate flipped_to_human(sessions, previous), to: Turns
 
   @doc """
   The human starts a Thread on `session` at `anchor` with a first Comment in markdown, a
@@ -879,9 +912,13 @@ defmodule Akshually.Reviewing do
   The human hands every Draft over as the next Round, and the Turn passes to the agent. On a
   Pull Request only the questions on the co-Reviewer's Drafts go: the human's own Drafts wait
   for Publish.
+
+  `tree` is the git tree of the Changeset the human was shown; when `nil`, it falls back to
+  the current Changeset's tree on disk (blocking on `git`), or `nil` if unavailable.
   Errors when there is no Draft, it isn't the human's Turn or the Session has ended.
   """
-  @spec hand_over_round(Session.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
+  @spec hand_over_round(Session.t(), String.t() | nil) ::
+          {:ok, Round.t()} | {:error, Exception.t()}
   def hand_over_round(%Session{id: id}, tree \\ nil) do
     with {:ok, session} <-
            Session

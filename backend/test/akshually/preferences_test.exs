@@ -2,6 +2,7 @@ defmodule Akshually.PreferencesTest do
   use Akshually.DataCase
 
   alias Akshually.Preferences
+  alias Akshually.PubSub
 
   test "the Diff layout is stacked until the human chooses another" do
     assert Preferences.diff_layout() == :stacked
@@ -21,7 +22,7 @@ defmodule Akshually.PreferencesTest do
   end
 
   test "a change is broadcast, so every open Window follows" do
-    AkshuallyWeb.Endpoint.subscribe("preferences")
+    PubSub.subscribe("preferences")
 
     {:ok, _} = Preferences.set_diff_layout(:side_by_side)
 

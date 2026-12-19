@@ -3,6 +3,26 @@ defmodule Akshually.Application do
 
   use Application
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.InstallSecret,
+      Akshually.Notifications,
+      Akshually.PubSub,
+      Akshually.PullRequestWatch,
+      Akshually.RuntimeDir,
+      Akshually.Shell,
+      Akshually.Socket,
+      Akshually.StateDir,
+      Akshually.StateLock,
+      Akshually.StdinWatch,
+      Akshually.Storage,
+      Akshually.Updates,
+      Akshually.WindowState,
+      AkshuallyWeb
+    ],
+    exports: []
+
   alias Akshually.{InstallSecret, StateDir, StateLock}
 
   @impl true
@@ -43,7 +63,7 @@ defmodule Akshually.Application do
         watch_children() ++
         [
           Akshually.Shell,
-          Akshually.Updates,
+          {Akshually.Updates, waiters: Akshually.Socket.waiters()},
           Akshually.WindowState,
           Akshually.Notifications,
           # Runtime options for the endpoint go here, not in `init/2`, which Phoenix deprecates.

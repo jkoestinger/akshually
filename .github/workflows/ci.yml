@@ -88,11 +88,15 @@ jobs:
       # shellcheck comes with the Ubuntu runner image; one run covers both platforms.
       - name: Shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh
+        run: shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/commit-msg .githooks/hooks_test.sh
 
       # Installs fake releases into a throwaway HOME, through a `file://` copy of the Releases tree.
       - name: Test
         run: packaging/install_test.sh
+
+      # Exercises `.githooks/pre-commit` and `.githooks/commit-msg` against throwaway git repositories.
+      - name: Test git hooks
+        run: .githooks/hooks_test.sh
 
   backend:
     name: Backend (${{ matrix.os }})
@@ -127,17 +131,8 @@ jobs:
       - name: Fetch dependencies
         run: mix deps.get
 
-      - name: Unused dependencies
-        run: mix deps.unlock --check-unused
-
-      - name: Format
-        run: mix format --check-formatted
-
-      - name: Compile
-        run: mix compile --warnings-as-errors
-
-      - name: Credo
-        run: mix credo --strict
+      - name: Precommit
+        run: mix precommit
 
       # Builds the release as it ships and starts it with no mix: proves the database is
       # created and migrated at startup and that nothing serves beyond loopback.

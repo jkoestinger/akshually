@@ -19,6 +19,18 @@ defmodule Akshually.Socket do
 
   use Supervisor
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.PubSub,
+      Akshually.Reviewing,
+      Akshually.RuntimeDir,
+      Akshually.Shell,
+      Akshually.StateDir,
+      Akshually.Updates
+    ],
+    exports: []
+
   @typedoc "The protocol's version. Bumped on any incompatible change."
   @type version :: pos_integer()
 

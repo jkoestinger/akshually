@@ -123,27 +123,39 @@ The `akshually` binary is one Rust program: the Tauri shell, the CLI client agen
 
 ## Enforced by tooling
 
-CI (`.github/workflows/ci.yml`) runs these, and any warning fails the build. It runs them on macOS for main, and for a Pull Request only when it has the `ci:macos` label: GitHub's macOS runners are few, and a job that waits too long for one is cancelled. Give the label to a Pull Request that touches what differs between the platforms (the socket, paths, packaging, the shell).
+Tracked git hooks in `.githooks/` run fast checks locally on every commit. `mix setup` in `backend/` activates them by setting `git config core.hooksPath .githooks` (or set it directly from the repo root):
 
-In `backend/` (`mix precommit` runs the first five, in order):
+- `.githooks/pre-commit` filters by staged paths:
+  - `backend/` changes run `mix precommit`, print its elapsed time, and emit a non-failing warning if it exceeds 4 seconds.
+  - Rust changes run `cargo fmt --all --check` (not `cargo clippy`).
+  - Shell script changes (`*.sh` and `.githooks/*`) run `shellcheck` on the staged scripts, or print a warning and skip when `shellcheck` is unavailable locally.
+  - Unrelated files (such as documentation-only commits) run none of the above.
+- `.githooks/commit-msg` requires the subject line to start with an official gitmoji followed by a space and non-empty text (with `(#issue)` optional), bypassing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` messages.
 
-- `mix deps.unlock --check-unused`.
-- `mix format --check-formatted`.
-- `mix compile --warnings-as-errors`.
-- `mix credo --strict`.
-- `mix test --warnings-as-errors`, on Linux and macOS.
+CI (`.github/workflows/ci.yml`) runs the full checks below, and any warning fails the build. It runs them on macOS for main, and for a Pull Request only when it has the `ci:macos` label: GitHub's macOS runners are few, and a job that waits too long for one is cancelled. Give the label to a Pull Request that touches what differs between the platforms (the socket, paths, packaging, the shell).
+
+In `backend/`:
+
+- `mix precommit` runs the fast static checks in order (under a 4-second warm budget, no tests):
+  - `mix deps.unlock --check-unused`.
+  - `mix format --check-formatted`.
+  - `mix compile --warnings-as-errors`, including the `:boundary` compiler enforcing architecture boundaries across library modules (`Akshually.Reviewing`, `Akshually.Forge`, `Akshually.PubSub`, `Akshually.Repo`, `Akshually.Storage`, `Akshually.Socket`, `AkshuallyWeb`).
+  - `mix ash.codegen --check`, catching forgotten migrations or stale resource snapshots.
+  - `mix credo --strict`, with `backend/.credo.exs` enabling `Credo.Check.Readability.Specs` and dev/test-only custom checks for public function `@doc` coverage, forbidding `System.shell`/`:os.cmd`, LiveView `attr`/`slot` declarations and atomic-design naming, and forbidding bare `Process.sleep` in tests.
+- `mix check` runs `mix precommit` followed by `mix test --warnings-as-errors` (also run on Linux and macOS in CI).
 - A release build (`MIX_ENV=prod mix release`) and `test/release_smoke.sh` against it: starts with no mix, creates and migrates its database, binds loopback only, leaves the old app's files alone, serves no page without the shell's token.
 
 For the Rust code:
 
 - `cargo fmt --all --check`, with `rustfmt.toml` (`max_width = 120`).
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`, with the lints in `[workspace.lints]` in `Cargo.toml`: no `unsafe`, no `dbg!`, `todo!` or `unimplemented!`, and no `pub` items that can't be reached.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`, with the lints in `[workspace.lints]` in `Cargo.toml`: `missing_docs`, no `unsafe`, no `dbg!`, `todo!` or `unimplemented!`, and no `pub` items that can't be reached.
 - `clippy::unwrap_used` in the production crates, set at each crate root, so tests can still `unwrap()`.
 - `cargo test --workspace --locked` on Linux and macOS.
 
 For the scripts:
 
-- `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh`.
+- `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/commit-msg .githooks/hooks_test.sh`.
 - `packaging/install_test.sh` on Linux and macOS, plus its `installs_a_real_build` against the built binary.
+- `.githooks/hooks_test.sh` on Linux and macOS.
 
-Run the ones that cover what you changed before you push.
+Run `mix check` in `backend/` and the Rust or script checks that cover what you changed before you push.

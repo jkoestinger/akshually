@@ -24,7 +24,9 @@ pub enum Outcome {
     /// The human Published their Review of a Pull Request with `verdict`; `url` is the review
     /// on the Forge. Of a Stack, they are the topmost Published Member's.
     Published {
+        /// The Verdict given at Publish.
         verdict: Verdict,
+        /// The URL of the Published Review on the Forge.
         url: String,
         /// What became of each Pull Request of a Stack of more than one, in Stack order; empty
         /// otherwise.

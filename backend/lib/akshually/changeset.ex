@@ -7,6 +7,15 @@ defmodule Akshually.Changeset do
   to git each time it is asked for and never stored (see `CODING_STANDARDS.md`).
   """
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.Git,
+      Akshually.Highlight,
+      Akshually.Markdown
+    ],
+    exports: [FileDiff]
+
   alias Akshually.Git
   alias Akshually.Highlight
   alias Akshually.Markdown

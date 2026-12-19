@@ -4,6 +4,7 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
   # last Round. The behaviour is the Rust core's (`reload.rs`, `review_service.rs`).
   use AkshuallyWeb.ConnCase
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.TestRepo
 
@@ -379,7 +380,7 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
     test "that can't be read is said, and the old one is not passed off as the new",
          %{repo: repo, session: session, view: view} do
       File.rm_rf!(repo)
-      AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: :human})
+      PubSub.broadcast("session:" <> session.id, "changeset", %{by: :human})
       render_async(view)
 
       assert has_element?(view, "[role=alert].alert-error")
