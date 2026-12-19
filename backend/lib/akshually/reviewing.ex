@@ -724,9 +724,18 @@ defmodule Akshually.Reviewing do
   the others; Publish sends them as replies in the Forge's Thread. Errors when the reply is
   empty, the Session is not a Pull Request or has ended.
   """
-  @spec reply_in_forge_thread(Session.t(), Forge.RemoteThread.t(), String.t()) ::
-          {:ok, Thread.t()} | {:error, Exception.t()}
-  def reply_in_forge_thread(%Session{id: id}, %Forge.RemoteThread{} = remote, body) do
+  @spec reply_in_forge_thread(
+          Session.t(),
+          Forge.RemoteThread.t(),
+          String.t(),
+          String.t() | nil
+        ) :: {:ok, Thread.t()} | {:error, Exception.t()}
+  def reply_in_forge_thread(
+        %Session{id: id},
+        %Forge.RemoteThread{} = remote,
+        body,
+        suggestion \\ nil
+      ) do
     existing =
       Thread
       |> Ash.Query.filter(session_id == ^id and forge_id == ^remote.id)
@@ -738,12 +747,13 @@ defmodule Akshually.Reviewing do
         |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
           session_id: id,
           remote: remote,
-          body: body
+          body: body,
+          suggestion: suggestion
         })
         |> Ash.create()
 
       %Thread{} = thread ->
-        reply_again(thread, body)
+        reply_again(thread, body, suggestion)
     end
   end
 
@@ -797,9 +807,9 @@ defmodule Akshually.Reviewing do
   defp as_error({:error, message}) when is_binary(message),
     do: {:error, Ash.Error.to_ash_error(message)}
 
-  defp reply_again(thread, body) do
+  defp reply_again(thread, body, suggestion) do
     with :ok <- Drafts.check_open(thread.session_id),
-         :ok <- CommentRules.check(%{kind: :file}, body, nil),
+         :ok <- CommentRules.check(%{kind: :review}, body, suggestion),
          {:ok, _comment} <-
            Ash.create(
              Comment,
@@ -909,8 +919,10 @@ defmodule Akshually.Reviewing do
   The human replies in `thread`, a Draft that goes with the next Round. Errors when the
   Comment is empty, the Thread is still all Drafts, or the Session has ended.
   """
-  @spec reply_in_thread(Thread.t(), String.t()) :: {:ok, Comment.t()} | {:error, Exception.t()}
-  def reply_in_thread(%Thread{id: id}, body), do: reply(Ash.get!(Thread, id), :human, body)
+  @spec reply_in_thread(Thread.t(), String.t(), String.t() | nil) ::
+          {:ok, Comment.t()} | {:error, Exception.t()}
+  def reply_in_thread(%Thread{id: id}, body, suggestion \\ nil),
+    do: reply(Ash.get!(Thread, id), :human, body, suggestion)
 
   @doc "The human marks `thread` Resolved. Errors when it is Resolved already, or is still all Drafts."
   @spec resolve_thread(Thread.t()) :: {:ok, Thread.t()} | {:error, Exception.t()}
@@ -946,13 +958,14 @@ defmodule Akshually.Reviewing do
     with {:ok, thread} <- agent_thread(cwd, name), do: resolve(thread, :agent)
   end
 
-  defp reply(%Thread{id: id, session_id: session_id}, author, body) do
+  defp reply(%Thread{id: id, session_id: session_id}, author, body, suggestion \\ nil) do
     Comment
     |> Ash.Changeset.for_create(:reply, %{
       thread_id: id,
       session_id: session_id,
       author: author,
-      body: body
+      body: body,
+      suggestion: suggestion
     })
     |> Ash.create()
   end

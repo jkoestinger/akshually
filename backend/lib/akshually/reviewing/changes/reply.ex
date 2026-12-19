@@ -6,6 +6,7 @@ defmodule Akshually.Reviewing.Changes.Reply do
 
   use Ash.Resource.Change
 
+  alias Akshually.Reviewing.CommentRules
   alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.ThreadRules
 
@@ -15,8 +16,9 @@ defmodule Akshually.Reviewing.Changes.Reply do
       thread = Ash.get!(Thread, Ash.Changeset.get_attribute(changeset, :thread_id))
       author = Ash.Changeset.get_attribute(changeset, :author)
       body = Ash.Changeset.get_attribute(changeset, :body)
+      suggestion = Map.get(changeset.arguments, :suggestion)
 
-      with :ok <- check_body(body),
+      with :ok <- CommentRules.check(%{kind: :review}, body, suggestion),
            :ok <- ThreadRules.check(thread, author, :reply) do
         changeset
       else
@@ -24,7 +26,4 @@ defmodule Akshually.Reviewing.Changes.Reply do
       end
     end)
   end
-
-  defp check_body(body),
-    do: if(String.trim(body) == "", do: {:error, "a Comment can't be empty"}, else: :ok)
 end

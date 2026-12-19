@@ -297,6 +297,22 @@ defmodule AkshuallyWeb.ConversationLiveTest do
       refute has_element?(view, "#{@t1} .badge", "Draft")
     end
 
+    test "can't reply with a suggestion", %{view: view, session: session} do
+      agent_turn_over(session)
+
+      view
+      |> element("#reply-T1")
+      |> render_submit(%{body: "Try this.\n\n```suggestion\nfn c() {}\n```\n"})
+
+      assert has_element?(
+               view,
+               "#flash-error",
+               "only lines of the new side take a suggestion"
+             )
+
+      refute has_element?(view, "#{@t1} .badge", "Draft")
+    end
+
     test "has no reply or resolve in a Thread that is still all Drafts", %{
       view: view,
       session: session

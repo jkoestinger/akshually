@@ -84,6 +84,7 @@ defmodule Akshually.Reviewing.Thread do
       argument :session_id, :uuid, allow_nil?: false
       argument :remote, :map, allow_nil?: false
       argument :body, :string, allow_nil?: false, constraints: [allow_empty?: true, trim?: false]
+      argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
       change Changes.ReplyInForgeThread
     end
 

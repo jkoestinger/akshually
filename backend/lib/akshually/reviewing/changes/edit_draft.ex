@@ -28,8 +28,9 @@ defmodule Akshually.Reviewing.Changes.EditDraft do
   end
 
   # The Comment that opens a Thread is written against its lines. A reply answers in the
-  # Thread, not on its lines: it takes no suggestion.
-  defp anchor_of(%Thread{comments: [%{id: id} | _]} = thread, %{id: id}),
+  # Thread, not on its lines: it takes no suggestion. Every local Comment in a Forge's Thread
+  # is a reply, because the Forge already holds the Comment that opened it.
+  defp anchor_of(%Thread{forge_id: nil, comments: [%{id: id} | _]} = thread, %{id: id}),
     do: Drafts.anchor(thread)
 
   defp anchor_of(_thread, _reply), do: %{kind: :review}
