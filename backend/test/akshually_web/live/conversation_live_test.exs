@@ -251,7 +251,10 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     end
   end
 
-  defp comments(thread), do: Enum.sort_by(Ash.load!(thread, :comments).comments, & &1.inserted_at)
+  # Sorted as times: without `DateTime` a sort compares the structs field by field, and puts a
+  # Comment written just after a second began before one written just before.
+  defp comments(thread),
+    do: Enum.sort_by(Ash.load!(thread, :comments).comments, & &1.inserted_at, DateTime)
 
   describe "an id the page no longer has" do
     test "says so instead of crashing, for a Comment and for a Thread", %{view: view} do

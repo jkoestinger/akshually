@@ -73,10 +73,10 @@
       "component": "Button group",
       "language": "raw",
       "importPath": "",
-      "name": "join",
-      "source": "backend/assets/css/app.css",
-      "notes": "class: join (daisyUI)\nkind choice is the Diff layout and the Changes shown (one pressed); steps is Previous Thread and Next Thread (none pressed).",
-      "template": "<div class=\"join\" role=\"group\">\n  <%!-- one <button class=\"btn btn-sm join-item\"> per button, with btn-active and aria-pressed=\"true\" on the pressed one --%>\n</div>"
+      "name": "CoreComponents.button_group",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "notes": "AkshuallyWeb.CoreComponents.button_group/1\nkind choice is the Diff layout and the Changes shown (one pressed): the call gives the group's label, the options, the chosen one, the event and its param, and, where a hook reads the buttons, a data attribute (`marker`; the Changes shown has none). kind steps is Previous Thread and Next Thread (none pressed), which is not drawn by it: AkshuallyWeb.SessionLive.ReadingAids.bar/1 writes a div.join of two btn-sm join-item buttons, since it shares only those classes.",
+      "template": "<.button_group\n  label=\"Diff layout\"\n  options={[stacked: \"Stacked\", side_by_side: \"Side by side\"]}\n  chosen={@diff_layout}\n  event=\"layout\"\n  name=\"layout\"\n  marker=\"data-layout-choice\"\n/>"
     },
     {
       "component": "Card",
@@ -105,10 +105,10 @@
       "component": "Changeset",
       "language": "raw",
       "importPath": "",
-      "name": "Changeset",
+      "name": "Show.changeset",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nAn .async_result over `changeset`: the loading state (Loading and the words Reading the changes), the failed Alert, no changes, or one File per file.",
-      "template": "<%!-- Changeset: inline in Show.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Show.changeset/1\nAn .async_result over `changeset`: the loading state (Loading and the words Reading the changes), the failed Alert, no changes, or one File per file, each given its own Threads out of `threads`. It is the second child of div#diffs, after the Diff layout choice.",
+      "template": "<.changeset\n  changeset={@changeset}\n  threads={all_threads(@remote_threads, @replies, @replying, @session, Reloading.placed(@threads, @view))}\n  diff_layout={@diff_layout}\n  generation={@generation}\n  view={@view}\n  composer={@composer}\n  editing={@editing}\n  session={@session}\n  viewed={@viewed}\n/>"
     },
     {
       "component": "Checkbox",
@@ -200,10 +200,10 @@
       "component": "Diff layout choice",
       "language": "raw",
       "importPath": "",
-      "name": "DiffLayoutChoice",
+      "name": "Show.diff_layout_choice",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nA Button group (class join) of the two layouts, pressed one `diff_layout`; the Changeset's reading state sits beside it.",
-      "template": "<%!-- Diff layout choice: inline in Show.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Show.diff_layout_choice/1\nA Button group of the two layouts, pressed one `diff_layout`, whose buttons carry data-layout-choice for the page's .KeepPlace hook; the Changeset's reading state sits beside it.",
+      "template": "<.diff_layout_choice diff_layout={@diff_layout} />"
     },
     {
       "component": "Diff line",
@@ -285,10 +285,10 @@
       "component": "General",
       "language": "raw",
       "importPath": "",
-      "name": "General",
+      "name": "Show.general",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nsection#general: its heading, the Threads, the warning when the Forge's Threads can't be shown, the Composer and the Comment on the Review button.",
-      "template": "<%!-- General: inline in Show.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Show.general/1\nsection#general: its heading, the Threads, the warning when the Forge's Threads can't be shown, the Composer and the Comment on the Review button. It is given all the page's Threads and draws the ones on the whole Review or a whole file that are not Outdated.",
+      "template": "<.general\n  threads={all_threads(@remote_threads, @replies, @replying, @session, @threads)}\n  remote_threads={@remote_threads}\n  editing={@editing}\n  composer={@composer}\n  changeset={@changeset}\n  session={@session}\n/>"
     },
     {
       "component": "Gutter",
@@ -564,19 +564,19 @@
       "component": "No-Session text",
       "language": "raw",
       "importPath": "",
-      "name": "NoSessionText",
+      "name": "Index.no_session_text",
       "source": "backend/lib/akshually_web/live/session_live/index.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Index.render/1\nThe title, the sentence and the two commands in Kbd (code.kbd).",
-      "template": "<%!-- No-Session text: inline in Index.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Index.no_session_text/1\nThe title, the sentence and the two commands in Kbd (kbd.kbd.kbd-sm).",
+      "template": "<.no_session_text />"
     },
     {
       "component": "Outdated",
       "language": "raw",
       "importPath": "",
-      "name": "Outdated",
+      "name": "Show.outdated",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nsection#outdated, drawn only when a Thread is outdated.",
-      "template": "<%!-- Outdated: inline in Show.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Show.outdated/1\nsection#outdated, drawn only when a Thread is outdated. It is given all the page's Threads and draws the Outdated ones.",
+      "template": "<.outdated\n  threads={all_threads(@remote_threads, @replies, @replying, @session, @threads)}\n  editing={@editing}\n  session={@session}\n/>"
     },
     {
       "component": "Publish dialog",
@@ -666,10 +666,10 @@
       "component": "Session header",
       "language": "raw",
       "importPath": "",
-      "name": "SessionHeader",
+      "name": "Show.session_header",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\nThe ended variants name AkshuallyWeb.SessionLive.Ending.badge/1: the Ending badge replaces the actions once the Session has ended.",
-      "template": "<%!-- Session header: inline in Show.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Show.session_header/1\nIt reads the title, the subtitle and the Turn from the Session, and from its Threads how many Drafts a Round would carry. The ended variants name AkshuallyWeb.SessionLive.Ending.badge/1: the Ending badge replaces the actions once the Session has ended.",
+      "template": "<.session_header session={@session} threads={@threads} />"
     },
     {
       "component": "Shortcut row",
@@ -753,10 +753,10 @@
       "component": "Waiting for the agent",
       "language": "raw",
       "importPath": "",
-      "name": "WaitingForTheAgent",
+      "name": "Show.waiting_for_the_agent",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.Show.render/1\np.alert.alert-info.alert-soft shown while it is the agent's Turn; its text differs for local work and for a Pull Request.",
-      "template": "<%!-- Waiting for the agent: inline in Show.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.Show.waiting_for_the_agent/1\np.alert.alert-info.alert-soft, drawn only while it is the agent's Turn in an open Session; its text differs for local work and for a Pull Request.",
+      "template": "<.waiting_for_the_agent session={@session} />"
     },
     {
       "component": "Window",

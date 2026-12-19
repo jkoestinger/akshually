@@ -100,6 +100,23 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     assert [%{turn: :agent}] = Reviewing.list_sessions!()
   end
 
+  test "says which Comments wait for Publish while a Pull Request's Session waits", %{
+    view: view,
+    session: session
+  } do
+    view
+    |> element("#reply-T1")
+    |> render_submit(%{thread: thread_id("T1", session), body: "Why?"})
+
+    view |> element("button", "Hand over 1 Draft") |> render_click()
+
+    assert has_element?(
+             view,
+             "p.alert.alert-info.alert-soft[data-waiting]",
+             "your questions go with the next Round, the rest waits for Publish."
+           )
+  end
+
   test "no Hand over is offered for Drafts of the human's own", %{view: view} do
     view |> element("button", "Comment on the Review") |> render_click()
     view |> element("#composer") |> render_submit(%{body: "Mine."})

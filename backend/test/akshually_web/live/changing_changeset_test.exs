@@ -192,6 +192,41 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert render(view) =~ ~r/<pre[^>]*>fn b\(\) \{\}\s*<\/pre>/
     end
 
+    test "leave no Outdated section while every Thread has its code", %{view: view} do
+      comment_on(view, 2)
+
+      assert has_element?(view, ~s(#diffs [data-thread="T1"]))
+      refute has_element?(view, "#outdated")
+    end
+
+    test "that remove a Thread's code move it from the diff to Outdated",
+         %{repo: repo, view: view} do
+      comment_on(view, 2)
+      TestRepo.write!(repo, "lib.rs", "fn zzz() { unrelated() }\n")
+      check_disk(view)
+
+      view |> element("[data-reload-offer] button", "Reload") |> render_click()
+      show(view)
+
+      assert has_element?(view, "section#general + section#outdated > h2", "Outdated")
+      assert has_element?(view, ~s(section#outdated > article[data-thread="T1"]), "Why?")
+      refute has_element?(view, ~s(#diffs [data-thread="T1"]))
+      refute has_element?(view, ~s(#general [data-thread="T1"]))
+    end
+
+    test "that remove a Thread's code leave its Draft to be edited in Outdated",
+         %{repo: repo, view: view} do
+      comment_on(view, 2)
+      TestRepo.write!(repo, "lib.rs", "fn zzz() { unrelated() }\n")
+      check_disk(view)
+      view |> element("[data-reload-offer] button", "Reload") |> render_click()
+      show(view)
+
+      view |> element(~s([data-thread="T1"] button), "Edit") |> render_click()
+
+      assert has_element?(view, ~s(#outdated [data-thread="T1"] form[id^="edit-"]))
+    end
+
     test "that take the Thread's file out of the Changeset leave it Outdated too",
          %{repo: repo, view: view} do
       view |> element(~s(button[data-file-comment="other.rs"])) |> render_click()
@@ -234,6 +269,9 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       agent_asks_again(session)
       show(view)
       assert has_element?(view, "#composer")
+
+      assert has_element?(view, "section#general > form#composer")
+      refute has_element?(view, "#diffs #composer")
 
       view |> element("#composer") |> render_submit(%{body: "Still here?"})
       assert render(view) =~ "lib.rs has no new lines 2-2"

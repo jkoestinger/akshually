@@ -213,7 +213,7 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 
 | Component | What it is | Link |
 |---|---|---|
-| Button group | A Join of `btn-sm` buttons: the Diff layout and Changes shown choices (one pressed), or Previous and Next Thread. | class `join` (daisyUI) |
+| Button group | A Join of `btn-sm` buttons: the Diff layout and Changes shown choices (one pressed), or Previous and Next Thread. | call `AkshuallyWeb.CoreComponents.button_group/1` for the two choices; Previous and Next Thread are written out in `AkshuallyWeb.SessionLive.ReadingAids.bar/1` with the class `join` (daisyUI) |
 | Comment form | A Textarea over two `btn-sm` Buttons: editing a Comment, replying, the Composer, and replying on the Forge. | private `AkshuallyWeb.ThreadComponents.comment_form/1` |
 | Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.comment/1` |
@@ -236,17 +236,17 @@ Seen on [`renders/organisms.png`](renders/organisms.png).
 | Thread | A Thread: header, the excerpt of an Outdated one, its Comments, and the reply form; a Resolved one collapses to a Badge saying who resolved it. | call `AkshuallyWeb.ThreadComponents.thread/1` |
 | Forge's Thread | A Thread already on the Forge, with the Thread's look; the human's reply Drafts sit under its Comments. | private `AkshuallyWeb.ThreadComponents.forges_thread/1`, reached through `AkshuallyWeb.ThreadComponents.thread/1` |
 | Composer | The form a new Thread's first Comment is written in, on a Card with a primary border. | call `AkshuallyWeb.ThreadComponents.composer/1` |
-| General | The section of Threads on the whole Review or a whole file, with the Composer and the Comment on the Review button. | **pointer**: inline in `AkshuallyWeb.SessionLive.Show.render/1` |
-| Outdated | The section of Threads whose code is gone from the Changeset, each with its excerpt. | **pointer**: inline in `AkshuallyWeb.SessionLive.Show.render/1` |
+| General | The section of Threads on the whole Review or a whole file, with the Composer and the Comment on the Review button. | private `AkshuallyWeb.SessionLive.Show.general/1` |
+| Outdated | The section of Threads whose code is gone from the Changeset, each with its excerpt. | private `AkshuallyWeb.SessionLive.Show.outdated/1` |
 | File | One file of the Changeset: its File header and, unless folded, lines, rows, a Rendered view, or a note that it is binary or waiting to be drawn. | LiveComponent `AkshuallyWeb.SessionLive.FileDiff` |
-| Changeset | The changes under review: while they are read, the error when they can't be read, a note when there are none, or the Files. | **pointer**: inline in `AkshuallyWeb.SessionLive.Show.render/1` |
-| Diff layout choice | The choice between the stacked and the side by side Diff layout, with "Reading the changes" beside it while the Changeset is read. | **pointer**: inline in `AkshuallyWeb.SessionLive.Show.render/1` |
+| Changeset | The changes under review: while they are read, the error when they can't be read, a note when there are none, or the Files. | private `AkshuallyWeb.SessionLive.Show.changeset/1` |
+| Diff layout choice | The choice between the stacked and the side by side Diff layout, with "Reading the changes" beside it while the Changeset is read. | private `AkshuallyWeb.SessionLive.Show.diff_layout_choice/1`, which calls the Button group; the words are the Changeset's |
 | Sidebar | The Window's list of Sessions, and the button that collapses it. | call `AkshuallyWeb.SessionLive.Sidebar.window/1` |
 | Update notice | An Update on offer, being installed, installed, or failed. | call `AkshuallyWeb.UpdateNotice.notice/1` |
 | Flash group | The Flashes in the Window's top right corner, stacked in one container. | call `AkshuallyWeb.Layouts.flash_group/1` |
-| No-Session text | What the Window says with no Session open: how to start a Review. | **pointer**: inline in `AkshuallyWeb.SessionLive.Index.render/1` |
-| Session header | A Session's title and subtitle, whose Turn it is and its actions, or once ended its Ending badge. | **pointer**: inline in `AkshuallyWeb.SessionLive.Show.render/1` |
-| Waiting for the agent | The soft info Alert shown while it is the agent's Turn. | **pointer**: inline in `AkshuallyWeb.SessionLive.Show.render/1` |
+| No-Session text | What the Window says with no Session open: how to start a Review. | private `AkshuallyWeb.SessionLive.Index.no_session_text/1` |
+| Session header | A Session's title and subtitle, whose Turn it is and its actions, or once ended its Ending badge. | private `AkshuallyWeb.SessionLive.Show.session_header/1` |
+| Waiting for the agent | The soft info Alert shown while it is the agent's Turn. | private `AkshuallyWeb.SessionLive.Show.waiting_for_the_agent/1` |
 | Confirm | The question before an Approve or a Close that can't be undone, with Cancel and the end itself. | call `AkshuallyWeb.SessionLive.Confirming.confirm/1` |
 | Reading aids | The Changeset's totals, Previous and Next Thread, and the Shortcuts button. | call `AkshuallyWeb.SessionLive.ReadingAids.bar/1` |
 | Reload bar | The Pull Request's state on its Forge, the reload offer, and the Changes shown choice. | call `AkshuallyWeb.SessionLive.Reloading.bar/1` |

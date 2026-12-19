@@ -15,7 +15,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   placed in that view.
   """
 
-  use Phoenix.Component
+  use AkshuallyWeb, :html
 
   import Phoenix.LiveView
 
@@ -392,22 +392,14 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
       <span :if={@source == :pull_request}>New commits were pushed to the Pull Request.</span>
       <button class="btn btn-sm" phx-click="reload">Reload</button>
     </div>
-    <div
+    <.button_group
       :if={@since_available or @base_available}
-      class="join"
-      role="group"
-      aria-label="Changes shown"
-    >
-      <button
-        :for={{view, label} <- views(@since_available, @base_available)}
-        class={["btn btn-sm join-item", @view == view && "btn-active"]}
-        aria-pressed={to_string(@view == view)}
-        phx-click="show_changes"
-        phx-value-view={view}
-      >
-        {label}
-      </button>
-    </div>
+      label="Changes shown"
+      options={views(@since_available, @base_available)}
+      chosen={@view}
+      event="show_changes"
+      name="view"
+    />
     """
   end
 
