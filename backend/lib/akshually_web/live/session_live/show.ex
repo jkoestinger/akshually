@@ -523,7 +523,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           agent_turns?(@session) and @session.turn == :agent and Reviewing.outcome(@session) == nil
         }
         data-waiting
-        class="alert alert-info alert-soft text-sm"
+        class="alert alert-info alert-soft"
       >
         Waiting for the agent. You can go on writing Comments: {if @session.source == :local,
           do: "they go with the next Round.",

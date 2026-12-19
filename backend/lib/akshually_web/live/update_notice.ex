@@ -67,7 +67,12 @@ defmodule AkshuallyWeb.UpdateNotice do
   @spec notice(map()) :: Phoenix.LiveView.Rendered.t()
   def notice(assigns) do
     ~H"""
-    <div :if={@notice} id="update-notice" role="status" class="alert alert-info m-2">
+    <div
+      :if={@notice}
+      id="update-notice"
+      role="status"
+      class="alert alert-info m-2 flex justify-between"
+    >
       <div class="flex flex-col gap-1">
         <span class="font-medium">{headline(@notice)}</span>
         <span :if={@notice.error} class="text-sm">{@notice.error}</span>

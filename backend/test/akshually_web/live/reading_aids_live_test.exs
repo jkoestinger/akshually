@@ -315,6 +315,13 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       end
     end
 
+    test "set their own text size on each row", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts dt.text-sm kbd.kbd-sm")
+      assert has_element?(view, "#shortcuts dd.text-sm")
+    end
+
     test "are under a dialog title", %{conn: conn, session: session} do
       view = open(conn, session)
 
