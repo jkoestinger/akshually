@@ -36,7 +36,7 @@ defmodule AkshuallyWeb.RemoteThreadComponents do
         <%!-- The code an Outdated Thread was written against may be gone from the Changeset. --%>
         <pre
           :if={@thread.outdated and @thread.diff_hunk != ""}
-          class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
+          class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
         >{@thread.diff_hunk}</pre>
         <div :for={comment <- @thread.comments} class="mt-1">
           <p class="text-xs font-semibold text-base-content/70">{comment.author}</p>

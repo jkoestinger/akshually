@@ -231,7 +231,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
     <div
       data-sent={@sent && ""}
       data-left-out={!@sent && ""}
-      class="rounded-box border border-base-300 p-2 text-sm"
+      class="rounded-box border border-base-300 bg-base-100 p-3 text-sm"
     >
       <p class="text-xs font-semibold text-base-content/70">
         {label(@thread)}{if !@sent, do: " (not sent)"}
@@ -240,7 +240,10 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
         <p class={["whitespace-pre-wrap", !@sent && "text-base-content/70"]}>{comment.body}</p>
         <pre
           :if={comment.suggestion}
-          class={["mt-1 overflow-x-auto bg-base-200 p-2 text-xs", !@sent && "text-base-content/70"]}
+          class={[
+            "mt-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs",
+            !@sent && "text-base-content/70"
+          ]}
         >{comment.suggestion}</pre>
       </div>
     </div>

@@ -255,7 +255,8 @@
   ul { list-style: disc; padding-left: --spacing(6); }
   ol { list-style: decimal; padding-left: --spacing(6); }
   a { text-decoration: underline; cursor: default; }
-  pre { overflow-x: auto; padding: --spacing(2); background: var(--color-base-200); border-radius: var(--radius-field); }
+  pre { overflow-x: auto; padding: --spacing(2); background: var(--color-base-200); border-radius: var(--radius-field); font-size: var(--text-xs); }
+  pre code { font-size: 1em; }
   code { font-family: var(--font-mono); font-size: 0.875em; }
   table { border-collapse: collapse; }
   :is(th, td) { border: 1px solid var(--color-base-300); padding: --spacing(1) --spacing(2); }

@@ -87,7 +87,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
     <pre
       :if={@thread.outdated and @thread.excerpt != ""}
-      class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
+      class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
     >{@thread.excerpt}</pre>
     <div
       :for={comment <- @thread.comments}
@@ -114,7 +114,7 @@ defmodule AkshuallyWeb.ThreadComponents do
           {Phoenix.HTML.raw(Akshually.Markdown.to_html(comment.body))}
         </div>
         <p :if={comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
-        <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
+        <pre :if={comment.suggestion} class="overflow-x-auto rounded-field bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
         <div
           :if={Reviewing.draft?(comment) or Reviewing.agent_draft?(comment) or comment.published_at}
           class="mt-1 flex items-center gap-2 text-xs"
