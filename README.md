@@ -117,6 +117,30 @@ Run it again after each update: the guide changes with the CLI, and an installed
 
 Agents without skills can run `akshually agent-help` themselves: tell them to, in your project's agent instructions.
 
+## Development
+
+Run `mix setup` inside `backend/` to install dependencies, build assets, and activate the repository's tracked git hooks (`.githooks/` via `core.hooksPath`):
+
+```sh
+cd backend && mix setup
+```
+
+To activate the git hooks on their own (without running `mix setup`), run from the repository root:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The tracked hooks run fast checks automatically at commit time:
+
+- `pre-commit` filters by staged paths: `backend/` changes run `mix precommit`, Rust changes run `cargo fmt --all --check`, and shell script changes run `shellcheck` (warning and skipping if `shellcheck` is not available locally).
+- `commit-msg` checks that commit subjects start with an official [gitmoji](https://gitmoji.dev) followed by a space (bypassing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` commits).
+
+Common backend commands (run inside `backend/`):
+
+- `mix precommit` — fast static checks (unused deps, formatter, compilation with `--warnings-as-errors` and `boundary`, `ash.codegen --check`, and `credo --strict`).
+- `mix check` — runs `mix precommit` followed by `mix test --warnings-as-errors`; run this before pushing.
+
 ## License
 
 Licensed under the [MIT license](LICENSE-MIT).

@@ -131,7 +131,7 @@ defmodule Akshually.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "assets.setup", "assets.build"],
+      setup: ["deps.get", "assets.setup", "assets.build", &configure_git_hooks/1],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind akshually", "esbuild akshually"],
       "assets.deploy": [
@@ -153,5 +153,18 @@ defmodule Akshually.MixProject do
         "test --warnings-as-errors"
       ]
     ]
+  end
+
+  # Configures git to use the repository's tracked hooks in `.githooks/`.
+  # Skips when not inside a git worktree (such as an exported source archive).
+  defp configure_git_hooks(_args) do
+    case System.cmd("git", ["rev-parse", "--git-dir"], stderr_to_stdout: true) do
+      {_, 0} ->
+        {_out, 0} = System.cmd("git", ["config", "core.hooksPath", ".githooks"])
+        :ok
+
+      _ ->
+        :ok
+    end
   end
 end

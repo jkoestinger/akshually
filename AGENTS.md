@@ -14,4 +14,4 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ### Coding standards
 
-Code follows `CODING_STANDARDS.md` at the repo root. Read it before writing code. Run fmt, clippy and tests as its last section says before you push.
+Code follows `CODING_STANDARDS.md` at the repo root. Read it before writing code, and read `design/DESIGN_SYSTEM.md` before changing UI templates or CSS. Run the checks in the last section of `CODING_STANDARDS.md` (`mix check` in `backend/`, plus Rust fmt, clippy and tests, and `shellcheck` / `.githooks/hooks_test.sh` where relevant) before you push.
