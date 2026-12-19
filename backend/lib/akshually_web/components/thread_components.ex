@@ -74,47 +74,39 @@ defmodule AkshuallyWeb.ThreadComponents do
           editing={@editing}
           open?={@open?}
         />
-        <div :if={@thread.open? and Reviewing.sent?(@thread)} class="mt-2 flex flex-col gap-2">
-          <form
-            id={"reply-#{Reviewing.thread_id(@thread)}"}
-            phx-submit="reply"
-            class="flex flex-col gap-2"
-          >
-            <input type="hidden" name="thread" value={@thread.id} />
-            <textarea
-              data-enter-sends
-              name="body"
-              class="textarea w-full"
-              rows="2"
-              placeholder={
-                if @thread.on_pull_request?, do: "Ask the agent (markdown)", else: "Reply (markdown)"
-              }
-            ></textarea>
-            <div class="flex gap-2">
-              <button type="submit" class="btn btn-primary btn-sm">
-                {if @thread.on_pull_request?, do: "Ask", else: "Reply"}
-              </button>
-              <button
-                :if={!@thread.resolved_by}
-                type="button"
-                class="btn btn-ghost btn-sm"
-                phx-click="resolve"
-                phx-value-id={@thread.id}
-              >
-                Resolve
-              </button>
-              <button
-                :if={@thread.resolved_by}
-                type="button"
-                class="btn btn-ghost btn-sm"
-                phx-click="reopen"
-                phx-value-id={@thread.id}
-              >
-                Reopen
-              </button>
-            </div>
-          </form>
-        </div>
+        <.comment_form
+          :if={@thread.open? and Reviewing.sent?(@thread)}
+          id={"reply-#{Reviewing.thread_id(@thread)}"}
+          submit="reply"
+          label={if @thread.on_pull_request?, do: "Ask", else: "Reply"}
+          rows={2}
+          placeholder={
+            if @thread.on_pull_request?, do: "Ask the agent (markdown)", else: "Reply (markdown)"
+          }
+          class="mt-2"
+        >
+          <input type="hidden" name="thread" value={@thread.id} />
+          <:actions>
+            <button
+              :if={!@thread.resolved_by}
+              type="button"
+              class="btn btn-ghost btn-sm"
+              phx-click="resolve"
+              phx-value-id={@thread.id}
+            >
+              Resolve
+            </button>
+            <button
+              :if={@thread.resolved_by}
+              type="button"
+              class="btn btn-ghost btn-sm"
+              phx-click="reopen"
+              phx-value-id={@thread.id}
+            >
+              Reopen
+            </button>
+          </:actions>
+        </.comment_form>
       </.collapsed_when_resolved>
     </article>
     """
@@ -140,19 +132,16 @@ defmodule AkshuallyWeb.ThreadComponents do
       data-reply-draft={reply_draft?(@thread)}
       class={comment_class(@thread)}
     >
-      <form
+      <.comment_form
         :if={@editing == @comment.id}
-        phx-submit="save_comment"
-        class="flex flex-col gap-2"
         id={"edit-#{@comment.id}"}
+        submit="save_comment"
+        label="Save"
+        value={Reviewing.write_suggestion(@comment.body, @comment.suggestion)}
+        cancel="cancel_edit"
       >
         <input type="hidden" name="_id" value={@comment.id} />
-        <textarea data-enter-sends name="body" class="textarea w-full" rows="3">{Reviewing.write_suggestion(@comment.body, @comment.suggestion)}</textarea>
-        <div class="flex gap-2">
-          <button type="submit" class="btn btn-primary btn-sm">Save</button>
-          <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_edit">Cancel</button>
-        </div>
-      </form>
+      </.comment_form>
       <div :if={@editing != @comment.id}>
         <p :if={@label} class="text-xs font-semibold text-base-content/70">{@label}</p>
         <div class="markdown break-words">
@@ -222,23 +211,50 @@ defmodule AkshuallyWeb.ThreadComponents do
   @spec composer(map()) :: Phoenix.LiveView.Rendered.t()
   def composer(assigns) do
     ~H"""
-    <form
+    <.comment_form
       id="composer"
-      phx-submit="start_thread"
-      class="my-1 flex flex-col gap-2 rounded-box border border-primary bg-base-100 p-3 font-sans text-sm"
+      submit="start_thread"
+      label="Comment"
+      placeholder="Write a Comment (markdown)"
+      focus
+      cancel="cancel_composer"
+      class="my-1 rounded-box border border-primary bg-base-100 p-3 font-sans text-sm"
     >
       <p class="text-xs text-base-content/70">New Thread on {describe(@anchor)}</p>
+    </.comment_form>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :submit, :string, required: true, doc: "the `phx-submit` event"
+  attr :label, :string, required: true, doc: "the submit button's words"
+  attr :rows, :integer, default: 3
+  attr :placeholder, :string, default: nil
+  attr :value, :string, default: nil, doc: "the text of an edit"
+  attr :focus, :boolean, default: false
+  attr :class, :string, default: nil
+  attr :cancel, :string, default: nil, doc: "the Cancel button's event: none when nil"
+  slot :inner_block, required: true, doc: "what stands before the field"
+  slot :actions, doc: "buttons after the submit"
+
+  defp comment_form(assigns) do
+    ~H"""
+    <form id={@id} phx-submit={@submit} class={[@class, "flex flex-col gap-2"]}>
+      {render_slot(@inner_block)}
       <textarea
         data-enter-sends
         name="body"
         class="textarea w-full"
-        rows="3"
-        placeholder="Write a Comment (markdown)"
-        phx-mounted={Phoenix.LiveView.JS.focus()}
-      ></textarea>
+        rows={@rows}
+        placeholder={@placeholder}
+        phx-mounted={@focus && JS.focus()}
+      >{@value}</textarea>
       <div class="flex gap-2">
-        <button type="submit" class="btn btn-primary btn-sm">Comment</button>
-        <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_composer">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">{@label}</button>
+        <button :if={@cancel} type="button" class="btn btn-ghost btn-sm" phx-click={@cancel}>
+          Cancel
+        </button>
+        {render_slot(@actions)}
       </div>
     </form>
     """
@@ -278,26 +294,18 @@ defmodule AkshuallyWeb.ThreadComponents do
           editing={@editing}
           open?={@open?}
         />
-        <form
+        <.comment_form
           :if={@thread.replying?}
           id={"reply-#{@thread.id}"}
-          phx-submit="save_reply"
-          class="mt-2 flex flex-col gap-2"
+          submit="save_reply"
+          label="Reply"
+          placeholder="Reply (markdown)"
+          focus
+          cancel="cancel_reply"
+          class="mt-2"
         >
           <input type="hidden" name="_id" value={@thread.id} />
-          <textarea
-            data-enter-sends
-            name="body"
-            class="textarea w-full"
-            rows="3"
-            placeholder="Reply (markdown)"
-            phx-mounted={JS.focus()}
-          ></textarea>
-          <div class="flex gap-2">
-            <button type="submit" class="btn btn-primary btn-sm">Reply</button>
-            <button type="button" class="btn btn-ghost btn-sm" phx-click="cancel_reply">Cancel</button>
-          </div>
-        </form>
+        </.comment_form>
         <div :if={@thread.repliable? and not @thread.replying?} class="mt-1 flex items-center gap-2">
           <button class="btn btn-ghost btn-sm" phx-click="reply_in_forge" phx-value-id={@thread.id}>
             Reply
