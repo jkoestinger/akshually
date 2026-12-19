@@ -151,7 +151,7 @@ Write the class named here. Each rule says why in a clause.
 ### Components
 
 - **One Card**: `rounded-box border border-base-300 bg-base-100 p-3` for the Thread, the Forge's Thread, the Draft card and the Composer. The Composer differs only by `border-primary`. A File keeps the border and radius, without padding or fill.
-- **One Code excerpt**: `bg-base-200 p-2 text-xs rounded-field`, no margin of its own. It is the code of an Outdated Thread, a suggested change, a Forge Thread's hunk, a Draft card's suggestion and a code block in markdown.
+- **One Code excerpt**: `bg-base-200 p-2 text-xs rounded-field`, no margin of its own. It is the code of an Outdated Thread, a suggested change, a Forge Thread's hunk and a Draft card's suggestion.
 - **One look for the Thread and the Forge's Thread.** Both cards are `min-w-0 break-words`. The header centres and wraps. The author label is the label role. The excerpt of an Outdated Thread has a margin below only. The Reply opener and Resolve / Reopen are `btn btn-ghost btn-sm`; the send Reply (Reply, Ask) is `btn btn-primary btn-sm`. A Resolved Thread collapses (`<details>`) and its summary is the `badge-success` Badge "Resolved by …". A Draft's body is markdown.
 - **"Generated file" and "Large file" in a File header are `badge-outline`.**
 
@@ -215,7 +215,7 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 |---|---|---|
 | Button group | A Join of `btn-sm` buttons: the Diff layout and Changes shown choices (one pressed), or Previous and Next Thread. | class `join` (daisyUI) |
 | Comment form | A Textarea over two `btn-sm` Buttons: editing a Comment, replying, the Composer, and replying on the Forge. | private `AkshuallyWeb.ThreadComponents.comment_form/1` |
-| Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk, a code block in markdown. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
+| Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.comment/1` |
 | Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | private `AkshuallyWeb.ThreadComponents.markdown_body/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
 | Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed; the Verdicts are still written out in `AkshuallyWeb.SessionLive.PublishDialog`) |
