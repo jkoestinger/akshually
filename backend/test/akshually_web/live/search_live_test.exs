@@ -56,17 +56,23 @@ defmodule AkshuallyWeb.SearchLiveTest do
              )
     end
 
-    test "searches what is typed in its field, after a short wait", %{
+    test "has a search field that waits a moment after a keystroke", %{
       conn: conn,
       session: session
     } do
       view = open(conn, session)
+
       render_click(view, "search_open", %{})
 
       assert has_element?(
                view,
                ~s(#search-bar #search-input[type=search][name=query][autocomplete=off][phx-debounce="150"])
              )
+    end
+
+    test "searches what is typed in its field", %{conn: conn, session: session} do
+      view = open(conn, session)
+      render_click(view, "search_open", %{})
 
       view |> form("#search-bar") |> render_change(%{query: "needle"})
       render_async(view)
@@ -84,20 +90,32 @@ defmodule AkshuallyWeb.SearchLiveTest do
       assert count(view) == "2 of 3"
     end
 
-    test "steps through the matches and closes with its buttons", %{conn: conn, session: session} do
+    test "steps to the next match with its Next button", %{conn: conn, session: session} do
       view = open(conn, session)
       search(view, "needle")
 
       view |> element(~s(#search-bar button[aria-label="Next match"]), "Next") |> render_click()
       render_async(view)
+
       assert count(view) == "2 of 3"
+    end
+
+    test "steps back to the last match with its Previous button", %{conn: conn, session: session} do
+      view = open(conn, session)
+      search(view, "needle")
 
       view
       |> element(~s(#search-bar button[aria-label="Previous match"]), "Previous")
       |> render_click()
 
       render_async(view)
-      assert count(view) == "1 of 3"
+
+      assert count(view) == "3 of 3"
+    end
+
+    test "closes with its Close button", %{conn: conn, session: session} do
+      view = open(conn, session)
+      search(view, "needle")
 
       view
       |> element(~s(#search-bar button[aria-label="Close search"]), "Close")

@@ -185,8 +185,9 @@ defmodule AkshuallyWeb.SidebarTest do
   end
 
   describe "collapsing" do
-    test "says what it toggles and whether the sidebar is open", %{conn: conn} do
+    test "says that the sidebar is open and that its button collapses it", %{conn: conn} do
       one = open_session!()
+
       {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
 
       assert has_element?(
@@ -204,6 +205,11 @@ defmodule AkshuallyWeb.SidebarTest do
                ~s(.drawer-side > aside#sidebar[aria-label=Sessions] li.menu-title),
                "Sessions"
              )
+    end
+
+    test "says that the sidebar is collapsed and that its button shows it", %{conn: conn} do
+      one = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
 
       view |> element("#sidebar-collapse") |> render_click()
 
@@ -214,6 +220,7 @@ defmodule AkshuallyWeb.SidebarTest do
                ~s(#sidebar-collapse[aria-label="Show the sidebar"][aria-expanded=false])
              )
 
+      # The Window remembers that it is collapsed beyond this test: open it again for the next one.
       view |> element("#sidebar-collapse") |> render_click()
     end
 

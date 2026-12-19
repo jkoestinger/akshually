@@ -82,8 +82,7 @@ defmodule AkshuallyWeb.Layouts do
   attr :id, :string, values: ~w(client-error server-error), required: true
   attr :title, :string, required: true
 
-  # The id names the class LiveView puts on the page when the connection drops: `phx-client-error`
-  # or `phx-server-error`.
+  # The id is also the class LiveView puts on the page when that connection drops (`phx-client-error`).
   defp reconnect_flash(assigns) do
     ~H"""
     <.flash

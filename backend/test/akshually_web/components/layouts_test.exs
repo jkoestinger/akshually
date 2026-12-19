@@ -56,7 +56,7 @@ defmodule AkshuallyWeb.LayoutsTest do
       end
     end
 
-    test "shows each reconnecting Flash when its own connection drops, and hides it when it is back" do
+    test "tells LiveView to show each reconnecting Flash when its own connection drops, and to hide it when it is back" do
       doc = LazyHTML.from_fragment(render_component(&Layouts.flash_group/1, flash: %{}))
 
       for id <- ["client-error", "server-error"] do
