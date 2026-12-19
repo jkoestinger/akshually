@@ -451,7 +451,24 @@ defmodule AkshuallyWeb.PublishLiveTest do
   end
 
   describe "a reply Draft with a suggestion fence in a Forge's Thread" do
-    test "shows its body alone, in the Comment and in its edit form", %{view: view} do
+    test "is refused when replying and saves no Draft", %{view: view} do
+      view |> element(~s(#{@remote} button), "Reply") |> render_click()
+
+      view
+      |> element("#reply-PRT_1")
+      |> render_submit(%{body: "Agreed.\n\n```suggestion\nfn c() {}\n```\n"})
+
+      assert has_element?(
+               view,
+               "#flash-error",
+               "only lines of the new side take a suggestion"
+             )
+
+      assert has_element?(view, "#reply-PRT_1")
+      refute has_element?(view, "#{@remote} [data-reply-draft]")
+    end
+
+    test "is refused when editing and keeps the edit form open", %{view: view} do
       view |> element(~s(#{@remote} button), "Reply") |> render_click()
       view |> element("#reply-PRT_1") |> render_submit(%{body: "Agreed."})
       view |> element(~s(#{@remote} [data-reply-draft] button), "Edit") |> render_click()
@@ -460,13 +477,13 @@ defmodule AkshuallyWeb.PublishLiveTest do
       |> element("form[id^=edit-]")
       |> render_submit(%{body: "Agreed.\n\n```suggestion\nfn c() {}\n```\n"})
 
-      refute has_element?(view, "#{@remote} [data-reply-draft]", "Suggested change")
-      refute has_element?(view, "#{@remote} [data-reply-draft] pre")
+      assert has_element?(
+               view,
+               "#flash-error",
+               "only lines of the new side take a suggestion"
+             )
 
-      view |> element(~s(#{@remote} [data-reply-draft] button), "Edit") |> render_click()
-      textarea = view |> element("#{@remote} form[id^=edit-] textarea") |> render()
-      refute textarea =~ "suggestion"
-      assert textarea =~ "Agreed."
+      assert has_element?(view, "#{@remote} form[id^=edit-]")
     end
   end
 

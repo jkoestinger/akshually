@@ -143,9 +143,10 @@ defmodule AkshuallyWeb.SessionLive.Drafting do
   def save_reply(socket, id, body) do
     %{session: session, remote_threads: remote_threads} = socket.assigns
     remote = remote_threads.ok? && Enum.find(remote_threads.result, &(&1.id == id))
+    {body, suggestion} = Reviewing.read_suggestion(body)
 
     with %RemoteThread{} <- remote,
-         {:ok, _thread} <- Reviewing.reply_in_forge_thread(session, remote, body) do
+         {:ok, _thread} <- Reviewing.reply_in_forge_thread(session, remote, body, suggestion) do
       socket |> assign(:replying, nil) |> Threads.load(session)
     else
       {:error, error} ->

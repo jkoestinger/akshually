@@ -71,6 +71,30 @@ defmodule Akshually.DraftsOnPullRequestTest do
       assert Reviewing.threads(session) == []
     end
 
+    test "can't be edited to carry a suggestion", %{session: session, thread: remote} do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      [first] = Reviewing.comments(thread)
+
+      result = Reviewing.edit_draft(first, "Agreed.", "two_fixed\n")
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "only lines of the new side take a suggestion"
+    end
+
+    test "can't be edited to carry a suggestion on a later reply either", %{
+      session: session,
+      thread: remote
+    } do
+      {:ok, _} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "And again.")
+      [_first, second] = Reviewing.comments(thread)
+
+      result = Reviewing.edit_draft(second, "And again.", "two_fixed\n")
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "only lines of the new side take a suggestion"
+    end
+
     test "can't be empty", %{session: session, thread: remote} do
       assert {:error, _} = Reviewing.reply_in_forge_thread(session, remote, "  ")
       assert Reviewing.threads(session) == []
@@ -91,6 +115,16 @@ defmodule Akshually.DraftsOnPullRequestTest do
     test "on a file or on the Review as a whole", %{session: session} do
       assert {:ok, _} = Reviewing.start_thread(session, %{kind: :file, path: "lib.rs"}, "Hm.")
       assert {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Overall: good.")
+    end
+
+    test "on new-side lines can be edited to carry a suggestion", %{session: session} do
+      anchor = %{kind: :lines, path: "lib.rs", side: :new, start: 2, end: 2}
+      {:ok, thread} = Reviewing.start_thread(session, anchor, "Rename this.")
+      [comment] = Reviewing.comments(thread)
+
+      assert {:ok, edited} = Reviewing.edit_draft(comment, "Rename this.", "two_fixed\n")
+
+      assert edited.suggestion == "two_fixed\n"
     end
   end
 end

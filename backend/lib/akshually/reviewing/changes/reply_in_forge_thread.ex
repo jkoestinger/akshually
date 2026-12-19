@@ -21,6 +21,7 @@ defmodule Akshually.Reviewing.Changes.ReplyInForgeThread do
   defp open(changeset) do
     %{session_id: session_id, remote: remote} = changeset.arguments
     body = Map.get(changeset.arguments, :body)
+    suggestion = Map.get(changeset.arguments, :suggestion)
     session = Ash.get!(Session, session_id)
 
     cond do
@@ -35,7 +36,7 @@ defmodule Akshually.Reviewing.Changes.ReplyInForgeThread do
         place(changeset, session, remote)
 
       true ->
-        case CommentRules.check(%{kind: :file}, body, nil) do
+        case CommentRules.check(%{kind: :review}, body, suggestion) do
           :ok -> place(changeset, session, remote)
           {:error, message} -> Ash.Changeset.add_error(changeset, message)
         end

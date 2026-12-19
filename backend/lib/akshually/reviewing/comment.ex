@@ -37,6 +37,7 @@ defmodule Akshually.Reviewing.Comment do
     create :reply do
       description "Either party answers in a Thread a Round carried. The human's reply is a Draft."
       accept [:thread_id, :session_id, :author, :body]
+      argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
       change Changes.Reply
     end
 

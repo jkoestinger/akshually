@@ -12,7 +12,10 @@ defmodule AkshuallyWeb.SessionLive.Conversing do
 
   @doc "The human replies in the Thread `id`, a Draft that goes with the next Round."
   @spec reply(Phoenix.LiveView.Socket.t(), String.t(), String.t()) :: Phoenix.LiveView.Socket.t()
-  def reply(socket, id, body), do: act(socket, id, &Reviewing.reply_in_thread(&1, body))
+  def reply(socket, id, body) do
+    {body, suggestion} = Reviewing.read_suggestion(body)
+    act(socket, id, &Reviewing.reply_in_thread(&1, body, suggestion))
+  end
 
   @doc "The human marks the Thread `id` Resolved."
   @spec resolve(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
