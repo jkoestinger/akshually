@@ -9,6 +9,7 @@ defmodule Akshually.Socket.Connection do
   `review` call.
   """
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Shell
   alias Akshually.Socket
@@ -238,7 +239,7 @@ defmodule Akshually.Socket.Connection do
   defp review(%{"pr" => url}, socket) when is_binary(url) do
     with {:ok, session} <- Reviewing.open_co_review(url),
          :ok <- wait_on(session.id) do
-      AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+      PubSub.subscribe("session:" <> session.id)
       Reviewing.agent_asks_for_review(session)
       await_outcome(session.id, socket)
     else
@@ -259,7 +260,7 @@ defmodule Akshually.Socket.Connection do
 
     with {:ok, session} <- Reviewing.request_review(cwd, options),
          :ok <- wait_on(session.id) do
-      AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+      PubSub.subscribe("session:" <> session.id)
       Reviewing.agent_asks_for_review(session)
       await_outcome(session.id, socket)
     else

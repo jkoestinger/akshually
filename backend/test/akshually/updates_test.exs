@@ -5,6 +5,7 @@ defmodule Akshually.UpdatesTest do
 
   import Akshually.UpdatesHelper
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Shell
   alias Akshually.TestRepo
@@ -28,7 +29,7 @@ defmodule Akshually.UpdatesTest do
   end
 
   test "the pages are told when the notice changes" do
-    AkshuallyWeb.Endpoint.subscribe(Updates.topic())
+    PubSub.subscribe(Updates.topic())
 
     :ok = Updates.available("0.2.0")
 

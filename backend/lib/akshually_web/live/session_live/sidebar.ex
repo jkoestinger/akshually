@@ -13,6 +13,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
 
   import Phoenix.LiveView
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.WindowState
   alias AkshuallyWeb.SessionLive.Ending
@@ -24,8 +25,8 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
     shown = params["id"]
 
     if connected?(socket) do
-      AkshuallyWeb.Endpoint.subscribe("session:changed")
-      AkshuallyWeb.Endpoint.subscribe(WindowState.topic())
+      PubSub.subscribe("session:changed")
+      PubSub.subscribe(WindowState.topic())
       if shown, do: WindowState.display(self(), shown)
     end
 

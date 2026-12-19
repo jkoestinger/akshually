@@ -26,7 +26,7 @@ defmodule Akshually.Preferences.Window do
   end
 
   pub_sub do
-    module AkshuallyWeb.Endpoint
+    module Akshually.PubSub
     prefix "preferences"
     # Every open Window follows a change without a reload.
     publish_all :create, [], event: "changed"

@@ -18,6 +18,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   alias Akshually.Changeset
   alias Akshually.Preferences
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.Confirming
   alias AkshuallyWeb.SessionLive.Conversing
@@ -39,8 +40,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
     case Reviewing.get_session(id) do
       {:ok, session} ->
         if connected?(socket) do
-          AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
-          AkshuallyWeb.Endpoint.subscribe("preferences")
+          PubSub.subscribe("session:" <> session.id)
+          PubSub.subscribe("preferences")
         end
 
         {:ok,

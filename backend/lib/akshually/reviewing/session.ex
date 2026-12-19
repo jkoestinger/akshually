@@ -224,7 +224,7 @@ defmodule Akshually.Reviewing.Session do
   end
 
   pub_sub do
-    module AkshuallyWeb.Endpoint
+    module Akshually.PubSub
     prefix "session"
     # The Window shows Sessions without a reload: a page for one Session listens to
     # "session:<id>", the list of them to "session:changed".
