@@ -6,6 +6,8 @@ defmodule Akshually.RuntimeDir do
   `XDG_RUNTIME_DIR` on Linux; else the state directory (macOS has no runtime directory).
   """
 
+  use Boundary, top_level?: true, deps: [Akshually.StateDir], exports: []
+
   alias Akshually.StateDir
 
   @socket_file "akshually.sock"

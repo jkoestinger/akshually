@@ -17,6 +17,23 @@ defmodule AkshuallyWeb do
   those modules here.
   """
 
+  use Boundary,
+    deps: [
+      Akshually.Changeset,
+      Akshually.Config,
+      Akshually.Forge,
+      Akshually.Highlight,
+      Akshually.Markdown,
+      Akshually.Preferences,
+      Akshually.PubSub,
+      Akshually.PullRequestWatch,
+      Akshually.Reviewing,
+      Akshually.Search,
+      Akshually.Updates,
+      Akshually.WindowState
+    ],
+    exports: [Endpoint, Telemetry]
+
   def static_paths, do: ~w(assets fonts images favicon.ico robots.txt)
 
   def router do

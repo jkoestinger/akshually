@@ -12,6 +12,8 @@ defmodule Akshually.Highlight do
   its own colours.
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   # Beyond these the colouring costs more than it is worth to the page.
   @max_bytes 512 * 1024
   @max_line_bytes 4096

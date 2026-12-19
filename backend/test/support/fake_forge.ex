@@ -12,6 +12,8 @@ defmodule Akshually.Forge.Fake do
 
   use Agent
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
   alias Akshually.Forge.GitHub

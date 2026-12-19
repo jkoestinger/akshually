@@ -4,6 +4,8 @@ defmodule Akshually.SocketClient do
   speaks the line-JSON protocol.
   """
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   alias Akshually.Poll
   alias Akshually.Reviewing
 

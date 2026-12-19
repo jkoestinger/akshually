@@ -9,6 +9,8 @@ defmodule Akshually.StateDir do
   (`akshually.db` and `install-secret`).
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   @env_var "AKSHUALLY_STATE_DIR"
 
   @doc """

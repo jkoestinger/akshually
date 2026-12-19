@@ -15,6 +15,14 @@ defmodule Akshually.PullRequestWatch do
 
   use GenServer
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.PubSub,
+      Akshually.Reviewing
+    ],
+    exports: []
+
   alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session

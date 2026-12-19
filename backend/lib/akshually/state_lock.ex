@@ -9,6 +9,8 @@ defmodule Akshually.StateLock do
   old app's files, which the backend never touches.)
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   @lock_file "akshually.lock"
 
   @doc """

@@ -7,6 +7,8 @@ defmodule Akshually.E2E do
   once); without them the helpers build them, which takes a while the first time.
   """
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   @doc "The `akshually` binary: `AKSHUALLY_BIN`, else a debug build of this checkout's."
   @spec binary!() :: Path.t()
   def binary! do

@@ -14,10 +14,18 @@ defmodule Akshually.Updates do
 
   use GenServer
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.PubSub,
+      Akshually.Reviewing,
+      Akshually.Shell
+    ],
+    exports: []
+
   alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Shell
-  alias Akshually.Socket
 
   @topic "update"
 
@@ -75,12 +83,12 @@ defmodule Akshually.Updates do
   def dismiss, do: GenServer.call(__MODULE__, :dismiss)
 
   @impl true
-  def init(_opts), do: {:ok, %{offer: nil, dismissed: false}}
+  def init(opts), do: {:ok, %{offer: nil, dismissed: false, waiters: Keyword.get(opts, :waiters)}}
 
   @impl true
   def handle_call(:notice, _from, %{offer: nil} = state), do: {:reply, nil, state}
   def handle_call(:notice, _from, %{dismissed: true} = state), do: {:reply, nil, state}
-  def handle_call(:notice, _from, state), do: {:reply, to_notice(state.offer), state}
+  def handle_call(:notice, _from, state), do: {:reply, to_notice(state), state}
 
   def handle_call({:available, version}, _from, state) do
     case state.offer do
@@ -117,14 +125,14 @@ defmodule Akshually.Updates do
     state
   end
 
-  defp to_notice(offer) do
-    Map.merge(offer, %{waiting: waiting(), shell?: Shell.attached?()})
+  defp to_notice(%{offer: offer, waiters: waiters}) do
+    Map.merge(offer, %{waiting: waiting(waiters), shell?: Shell.attached?()})
   end
 
   # The Sessions whose agent has a `review` call open, which a restart ends.
-  defp waiting do
-    registry = Socket.waiters()
+  defp waiting(nil), do: []
 
+  defp waiting(registry) do
     if Process.whereis(registry) do
       registry
       |> Registry.select([{{:"$1", :_, :_}, [], [:"$1"]}])

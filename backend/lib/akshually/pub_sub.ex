@@ -8,6 +8,8 @@ defmodule Akshually.PubSub do
   coupling the core application to `AkshuallyWeb.Endpoint`.
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   alias Phoenix.Socket.Broadcast
 
   @doc "Subscribes the calling process to `topic`."

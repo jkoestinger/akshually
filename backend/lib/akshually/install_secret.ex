@@ -8,6 +8,8 @@ defmodule Akshually.InstallSecret do
   process list.
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   @file_name "install-secret"
   # 512 random bits: more than enough, and its base64 form is 88 characters, past the 64
   # that Phoenix demands below.

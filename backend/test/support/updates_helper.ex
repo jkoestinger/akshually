@@ -4,6 +4,8 @@ defmodule Akshually.UpdatesHelper do
   application does.
   """
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   @doc "Restarts `Akshually.Updates` and waits for a shell left by an earlier test to detach."
   @spec reset_updates!() :: :ok
   def reset_updates! do

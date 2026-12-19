@@ -6,6 +6,8 @@ defmodule Akshually.Git do
   Arguments are always passed as a list and never through a shell.
   """
 
+  use Boundary, top_level?: true, deps: [], exports: []
+
   @type result :: {:ok, String.t()} | {:error, String.t()}
 
   @doc """

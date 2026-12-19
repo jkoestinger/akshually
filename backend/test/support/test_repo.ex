@@ -4,6 +4,8 @@ defmodule Akshually.TestRepo do
   own repositories or configuration.
   """
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   # Unix socket paths are limited to about 104 bytes on macOS, so a test that serves a
   # socket must not build it under a long path such as `@tag :tmp_dir`'s.
   @doc "A fresh, empty directory with a short path, removed when the test ends."

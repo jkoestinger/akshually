@@ -7,6 +7,8 @@ defmodule Akshually.DataCase do
 
   use ExUnit.CaseTemplate
 
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   setup do
     Akshually.DataCase.empty_tables()
     :ok

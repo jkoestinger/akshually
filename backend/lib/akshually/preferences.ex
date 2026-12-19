@@ -6,6 +6,14 @@ defmodule Akshually.Preferences do
 
   use Ash.Domain, otp_app: :akshually
 
+  use Boundary,
+    top_level?: true,
+    deps: [
+      Akshually.PubSub,
+      Akshually.Repo
+    ],
+    exports: [Window]
+
   alias Akshually.Preferences.Window
 
   resources do
