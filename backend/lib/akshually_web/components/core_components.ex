@@ -9,13 +9,20 @@ defmodule AkshuallyWeb.CoreComponents do
 
   alias Phoenix.LiveView.JS
 
-  attr :id, :string, doc: "the optional id of flash container"
+  attr :id, :string, default: nil, doc: "the optional id of flash container"
   attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
   attr :title, :string, default: nil
-  attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
+
+  attr :kind, :atom,
+    required: true,
+    values: [:info, :error],
+    doc: "used for styling and flash lookup"
+
   attr :rest, :global, doc: "the arbitrary HTML attributes to add to the flash container"
 
-  slot :inner_block, doc: "the optional inner block that renders the flash message"
+  slot :inner_block,
+    required: false,
+    doc: "the optional inner block that renders the flash message"
 
   @doc """
   Renders a flash notice. It sits in the toast container of `Layouts.flash_group/1`, which stacks them.
@@ -34,7 +41,7 @@ defmodule AkshuallyWeb.CoreComponents do
   """
   @spec flash(map()) :: Phoenix.LiveView.Rendered.t()
   def flash(assigns) do
-    assigns = assign_new(assigns, :id, fn -> "flash-#{assigns.kind}" end)
+    assigns = assign(assigns, :id, assigns.id || "flash-#{assigns.kind}")
 
     ~H"""
     <div

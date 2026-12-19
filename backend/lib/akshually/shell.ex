@@ -13,6 +13,7 @@ defmodule Akshually.Shell do
   use Boundary, top_level?: true, deps: [], exports: []
 
   @doc false
+  @spec start_link(term()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc """

@@ -43,6 +43,7 @@ defmodule Akshually.Updates do
   def topic, do: @topic
 
   @doc false
+  @spec start_link(term()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc "The notice to show, or `nil` when there is no newer Release or the human dismissed it."
