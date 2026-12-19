@@ -14,6 +14,7 @@ defmodule Akshually.Reviewing do
   alias Akshually.Forge
   alias Akshually.Forge.PullRequest
   alias Akshually.Git
+  alias Akshually.PubSub
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.CommentRules
@@ -448,7 +449,7 @@ defmodule Akshually.Reviewing do
          {:ok, moves} <- locate_all(threads(session), changeset) do
       Enum.each(moves, &move/1)
 
-      AkshuallyWeb.Endpoint.broadcast("session:" <> session.id, "changeset", %{by: by})
+      PubSub.broadcast("session:" <> session.id, "changeset", %{by: by})
       :ok
     end
   end

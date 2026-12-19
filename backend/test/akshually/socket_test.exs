@@ -5,6 +5,7 @@ defmodule Akshually.SocketTest do
   import Akshually.SocketClient
 
   alias Akshually.Poll
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Socket
   alias Akshually.TestRepo
@@ -277,7 +278,7 @@ defmodule Akshually.SocketTest do
     end
 
     test "tells the Window at once", %{runtime_dir: dir, repo: repo, session: session} do
-      AkshuallyWeb.Endpoint.subscribe("session:" <> session.id)
+      PubSub.subscribe("session:" <> session.id)
 
       assert %{"ok" => %{}} = reply_to(dir, repo, "T1", "Done.")
 

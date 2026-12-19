@@ -14,6 +14,7 @@ defmodule Akshually.Updates do
 
   use GenServer
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Shell
   alias Akshually.Socket
@@ -113,7 +114,7 @@ defmodule Akshually.Updates do
   defp offer(version, stage), do: %{version: version, stage: stage, error: nil}
 
   defp change(state) do
-    AkshuallyWeb.Endpoint.broadcast(@topic, "changed", %{})
+    PubSub.broadcast(@topic, "changed", %{})
     state
   end
 

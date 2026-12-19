@@ -12,6 +12,7 @@ defmodule Akshually.WindowState do
 
   use GenServer
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Turns
 
@@ -46,7 +47,7 @@ defmodule Akshually.WindowState do
 
   @impl true
   def init(_opts) do
-    AkshuallyWeb.Endpoint.subscribe("session:changed")
+    PubSub.subscribe("session:changed")
 
     {:ok, %{turns: %{}, marked: MapSet.new(), displayed: %{}, collapsed: false},
      {:continue, :load}}
@@ -97,5 +98,5 @@ defmodule Akshually.WindowState do
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state),
     do: {:noreply, %{state | displayed: Map.delete(state.displayed, pid)}}
 
-  defp announce, do: AkshuallyWeb.Endpoint.broadcast(@topic, "changed", %{})
+  defp announce, do: PubSub.broadcast(@topic, "changed", %{})
 end

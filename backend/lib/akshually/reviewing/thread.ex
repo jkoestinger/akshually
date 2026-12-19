@@ -119,7 +119,7 @@ defmodule Akshually.Reviewing.Thread do
   end
 
   pub_sub do
-    module AkshuallyWeb.Endpoint
+    module Akshually.PubSub
     prefix "session"
     publish_all :create, [:session_id], event: "changed"
     publish_all :update, [:session_id], event: "changed"

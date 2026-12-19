@@ -30,7 +30,7 @@ defmodule Akshually.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test]
+      preferred_envs: [precommit: :test, check: :test]
     ]
   end
 
@@ -138,12 +138,17 @@ defmodule Akshually.MixProject do
         "esbuild akshually --minify",
         "phx.digest"
       ],
-      # Runs what CI runs, in the same order.
+      # Fast, static-only gate suitable for a git pre-commit hook.
       precommit: [
         "deps.unlock --check-unused",
         "format --check-formatted",
         "compile --warnings-as-errors",
-        "credo --strict",
+        "ash.codegen --check",
+        "credo --strict"
+      ],
+      # Full pre-push verification: static checks followed by the ExUnit suite.
+      check: [
+        "precommit",
         "test --warnings-as-errors"
       ]
     ]

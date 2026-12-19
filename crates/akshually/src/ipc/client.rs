@@ -13,6 +13,7 @@ use crate::{Anchor, NewComment, Outcome, Paths, ThreadId};
 /// Why a request to the running app failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
+    /// Reading from or writing to the app's socket failed.
     #[error("lost the connection to akshually: {0}")]
     Io(#[from] io::Error),
     /// The CLI couldn't print what it received; the app keeps it for the next `review`.
@@ -21,8 +22,10 @@ pub enum ClientError {
     /// The app closed the connection before answering: it restarted, for an update, or quit.
     #[error("the akshually app restarted (or quit) before it answered; run the command again")]
     AppGone,
+    /// The running app sent a reply that doesn't match the wire format.
     #[error("akshually sent a reply this CLI doesn't understand: {0}")]
     Protocol(String),
+    /// The running app refused or failed the request.
     #[error(transparent)]
     App(#[from] ErrorReply),
 }

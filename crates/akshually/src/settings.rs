@@ -23,10 +23,22 @@ impl Default for Settings {
 /// Why the config file couldn't be read.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
+    /// Reading the config file from disk failed.
     #[error("can't read {path}: {source}")]
-    Read { path: PathBuf, source: std::io::Error },
+    Read {
+        /// The config file path that couldn't be read.
+        path: PathBuf,
+        /// The underlying I/O error.
+        source: std::io::Error,
+    },
+    /// Parsing the config file as TOML failed.
     #[error("{path} is not a valid akshually config: {source}")]
-    Parse { path: PathBuf, source: Box<toml::de::Error> },
+    Parse {
+        /// The config file path that couldn't be parsed.
+        path: PathBuf,
+        /// The TOML deserialisation error.
+        source: Box<toml::de::Error>,
+    },
 }
 
 impl Settings {

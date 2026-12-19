@@ -15,6 +15,7 @@ defmodule Akshually.PullRequestWatch do
 
   use GenServer
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
 
@@ -49,7 +50,7 @@ defmodule Akshually.PullRequestWatch do
 
   @impl GenServer
   def init(opts) do
-    AkshuallyWeb.Endpoint.subscribe("session:changed")
+    PubSub.subscribe("session:changed")
     poll_ms = Keyword.get(opts, :poll_ms, @default_poll_ms)
     {:ok, tasks} = Task.Supervisor.start_link()
     state = %{poll_ms: poll_ms, tasks: tasks, known: %{}, checking: %{}}
@@ -119,14 +120,14 @@ defmodule Akshually.PullRequestWatch do
     if Map.has_key?(state.known, id) do
       state
     else
-      AkshuallyWeb.Endpoint.subscribe("session:" <> id)
+      PubSub.subscribe("session:" <> id)
       state = put_in(state.known[id], %{status: unknown(), etag: nil})
       check_now(state, id)
     end
   end
 
   defp unwatch(state, id) do
-    AkshuallyWeb.Endpoint.unsubscribe("session:" <> id)
+    PubSub.unsubscribe("session:" <> id)
     %{state | known: Map.delete(state.known, id)}
   end
 
@@ -176,7 +177,7 @@ defmodule Akshually.PullRequestWatch do
   end
 
   defp announce(id, status),
-    do: AkshuallyWeb.Endpoint.broadcast("session:" <> id, "pull_request", status)
+    do: PubSub.broadcast("session:" <> id, "pull_request", status)
 
   defp schedule(%{poll_ms: poll_ms} = state) do
     Process.send_after(self(), :poll, poll_ms)

@@ -46,13 +46,18 @@ pub struct Backend {
 /// Why a backend couldn't be started.
 #[derive(Debug, Error)]
 pub enum LaunchError {
+    /// Picking a free loopback port failed.
     #[error("can't find a free port")]
     Port(#[source] io::Error),
+    /// Generating the per-launch Window token failed.
     #[error("can't make a token for this launch")]
     Token(#[source] io::Error),
+    /// Spawning the backend executable failed.
     #[error("can't start the backend {program:?}")]
     Start {
+        /// The backend executable that failed to start.
         program: std::ffi::OsString,
+        /// The underlying I/O error from spawning the process.
         #[source]
         source: io::Error,
     },

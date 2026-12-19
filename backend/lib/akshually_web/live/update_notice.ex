@@ -12,13 +12,14 @@ defmodule AkshuallyWeb.UpdateNotice do
 
   import Phoenix.LiveView
 
+  alias Akshually.PubSub
   alias Akshually.Updates
   alias Phoenix.LiveView.Socket
 
   @doc "Mounts the notice's state and hooks on a page of the Window."
   @spec on_mount(:default, map(), map(), Socket.t()) :: {:cont, Socket.t()}
   def on_mount(:default, _params, _session, socket) do
-    if connected?(socket), do: AkshuallyWeb.Endpoint.subscribe(Updates.topic())
+    if connected?(socket), do: PubSub.subscribe(Updates.topic())
 
     {:cont,
      socket

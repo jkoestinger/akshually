@@ -10,6 +10,7 @@ defmodule Akshually.Notifications do
 
   use GenServer
 
+  alias Akshually.PubSub
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Turns
   alias Akshually.Shell
@@ -20,7 +21,7 @@ defmodule Akshually.Notifications do
 
   @impl true
   def init(_opts) do
-    AkshuallyWeb.Endpoint.subscribe("session:changed")
+    PubSub.subscribe("session:changed")
     {:ok, %{}, {:continue, :load}}
   end
 
