@@ -132,6 +132,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   # The same data in a Thread and in a Forge's Thread (a reply Draft): the Thread says what differs.
   defp comment(assigns) do
     assigns = assign(assigns, :label, label(assigns.thread, assigns.comment))
+    assigns = assign(assigns, :suggestion, suggestion(assigns.thread, assigns.comment))
 
     ~H"""
     <div
@@ -145,7 +146,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         id={"edit-#{@comment.id}"}
         submit="save_comment"
         label="Save"
-        value={Reviewing.write_suggestion(@comment.body, @comment.suggestion)}
+        value={Reviewing.write_suggestion(@comment.body, @suggestion)}
         cancel="cancel_edit"
       >
         <input type="hidden" name="_id" value={@comment.id} />
@@ -153,8 +154,8 @@ defmodule AkshuallyWeb.ThreadComponents do
       <div :if={@editing != @comment.id}>
         <p :if={@label} class="text-xs font-semibold text-base-content/70">{@label}</p>
         <.markdown_body body={@comment.body} />
-        <p :if={@comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
-        <.code_excerpt :if={@comment.suggestion} code={@comment.suggestion} />
+        <p :if={@suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
+        <.code_excerpt :if={@suggestion} code={@suggestion} />
         <div
           :if={editable?(@comment) or @comment.published_at}
           class="mt-1 flex items-center gap-2 text-xs"
@@ -207,6 +208,10 @@ defmodule AkshuallyWeb.ThreadComponents do
   defp label(_thread, %{author: :agent}), do: "Agent"
   defp label(_thread, _comment), do: nil
 
+  # Publish sends a reply's body only, so a reply Draft shows no suggestion.
+  defp suggestion(%RemoteThread{}, _comment), do: nil
+  defp suggestion(_thread, comment), do: comment.suggestion
+
   # An agent's Draft is kept while its Thread is open. A Forge's Thread has none.
   defp keepable?(%RemoteThread{}), do: false
   defp keepable?(thread), do: thread.open?
@@ -257,9 +262,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       >{@value}</textarea>
       <div class="flex gap-2">
         <button type="submit" class="btn btn-primary btn-sm">{@label}</button>
-        <button :if={@cancel} type="button" class="btn btn-ghost btn-sm" phx-click={@cancel}>
-          Cancel
-        </button>
+        <button :if={@cancel} type="button" class="btn btn-ghost btn-sm" phx-click={@cancel}>Cancel</button>
         {render_slot(@actions)}
       </div>
     </form>
@@ -338,8 +341,6 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :thread, :map, required: true
   slot :inner_block, required: true
 
-  # A Resolved Thread is one line that opens to the rest. The browser keeps it open or shut,
-  # so an update of the page doesn't fold what the human opened.
   defp collapsed_when_resolved(%{thread: %{resolved_by: nil}} = assigns),
     do: ~H"{render_slot(@inner_block)}"
 

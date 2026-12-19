@@ -450,6 +450,26 @@ defmodule AkshuallyWeb.PublishLiveTest do
     end
   end
 
+  describe "a reply Draft with a suggestion fence in a Forge's Thread" do
+    test "shows its body alone, in the Comment and in its edit form", %{view: view} do
+      view |> element(~s(#{@remote} button), "Reply") |> render_click()
+      view |> element("#reply-PRT_1") |> render_submit(%{body: "Agreed."})
+      view |> element(~s(#{@remote} [data-reply-draft] button), "Edit") |> render_click()
+
+      view
+      |> element("form[id^=edit-]")
+      |> render_submit(%{body: "Agreed.\n\n```suggestion\nfn c() {}\n```\n"})
+
+      refute has_element?(view, "#{@remote} [data-reply-draft]", "Suggested change")
+      refute has_element?(view, "#{@remote} [data-reply-draft] pre")
+
+      view |> element(~s(#{@remote} [data-reply-draft] button), "Edit") |> render_click()
+      textarea = view |> element("#{@remote} form[id^=edit-] textarea") |> render()
+      refute textarea =~ "suggestion"
+      assert textarea =~ "Agreed."
+    end
+  end
+
   describe "Publish" do
     setup %{view: view} do
       line(view, "new", 2) |> render_click()
