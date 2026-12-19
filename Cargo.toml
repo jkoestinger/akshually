@@ -37,6 +37,7 @@ ureq = { version = "3.5", features = ["json"] }
 
 # CODING_STANDARDS.md, "Enforced by tooling". CI denies every warning.
 [workspace.lints.rust]
+missing_docs = "warn"
 unsafe_code = "forbid"
 unreachable_pub = "warn"
 

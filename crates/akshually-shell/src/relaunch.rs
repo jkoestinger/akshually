@@ -17,9 +17,12 @@ const SOCKET_POLL: Duration = Duration::from_millis(20);
 /// Why the app couldn't be restarted into the Update.
 #[derive(Debug, Error)]
 pub enum RelaunchError {
+    /// Spawning the updated `akshually` binary failed.
     #[error("can't start the updated akshually at {}", path.display())]
     Start {
+        /// Path of the updated `akshually` binary.
         path: PathBuf,
+        /// The underlying I/O error from spawning the process.
         #[source]
         source: std::io::Error,
     },
