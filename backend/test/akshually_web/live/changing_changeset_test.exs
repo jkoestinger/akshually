@@ -192,15 +192,19 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert render(view) =~ ~r/<pre[^>]*>fn b\(\) \{\}\s*<\/pre>/
     end
 
-    test "that remove a Thread's code move it to Outdated, a section drawn only then",
-         %{repo: repo, view: view} do
-      refute has_element?(view, "#outdated")
+    test "leave no Outdated section while every Thread has its code", %{view: view} do
       comment_on(view, 2)
+
       assert has_element?(view, ~s(#diffs [data-thread="T1"]))
       refute has_element?(view, "#outdated")
+    end
 
+    test "that remove a Thread's code move it from the diff to Outdated",
+         %{repo: repo, view: view} do
+      comment_on(view, 2)
       TestRepo.write!(repo, "lib.rs", "fn zzz() { unrelated() }\n")
       check_disk(view)
+
       view |> element("[data-reload-offer] button", "Reload") |> render_click()
       show(view)
 
@@ -208,8 +212,18 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert has_element?(view, ~s(section#outdated > article[data-thread="T1"]), "Why?")
       refute has_element?(view, ~s(#diffs [data-thread="T1"]))
       refute has_element?(view, ~s(#general [data-thread="T1"]))
+    end
+
+    test "that remove a Thread's code leave its Draft to be edited in Outdated",
+         %{repo: repo, view: view} do
+      comment_on(view, 2)
+      TestRepo.write!(repo, "lib.rs", "fn zzz() { unrelated() }\n")
+      check_disk(view)
+      view |> element("[data-reload-offer] button", "Reload") |> render_click()
+      show(view)
 
       view |> element(~s([data-thread="T1"] button), "Edit") |> render_click()
+
       assert has_element?(view, ~s(#outdated [data-thread="T1"] form[id^="edit-"]))
     end
 

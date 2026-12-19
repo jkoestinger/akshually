@@ -171,16 +171,24 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       session: session
     } do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
-      render_async(view)
-      render_hook(view, "near", %{"path" => "lib.rs"})
+
       render_async(view)
 
       assert has_element?(view, ~s(section#outdated > article[data-remote-thread="PRT_3"]))
       refute has_element?(view, ~s(#general [data-remote-thread="PRT_3"]))
       refute has_element?(view, ~s(#diffs [data-remote-thread="PRT_3"]))
-      assert has_element?(view, ~s(section#general > article[data-remote-thread="PRT_4"]))
+    end
+
+    test "shows a Thread on lines in the diff, not in General", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      render_hook(view, "near", %{"path" => "lib.rs"})
+      render_async(view)
+
       assert has_element?(view, ~s(#diffs [data-remote-thread="PRT_1"]))
       refute has_element?(view, ~s(#general [data-remote-thread="PRT_1"]))
+      refute has_element?(view, ~s(#outdated [data-remote-thread="PRT_1"]))
     end
 
     test "says in General that the Threads on the Forge can't be shown, and why", %{

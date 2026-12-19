@@ -490,19 +490,30 @@ defmodule AkshuallyWeb.SessionLiveTest do
       end
     end
 
-    test "says which Diff layout is chosen on its button, and follows the choice", %{
-      conn: conn,
-      session: session
-    } do
+    test "says which Diff layout is chosen on its button", %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
       render_async(view)
 
-      assert has_element?(view, ~s(#{@choice} > [data-layout-choice=stacked][aria-pressed=true]))
+      assert has_element?(
+               view,
+               ~s(#{@choice} > [data-layout-choice=stacked][aria-pressed=true].btn-active)
+             )
 
       assert has_element?(
                view,
                ~s(#{@choice} > [data-layout-choice=side_by_side][aria-pressed=false])
              )
+
+      refute has_element?(view, ~s(#{@choice} > [data-layout-choice=side_by_side].btn-active))
+    end
+
+    test "has the pressed button of the Diff layout choice follow the choice", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
 
       view |> element(~s(#{@choice} > [data-layout-choice=side_by_side])) |> render_click()
 
@@ -595,11 +606,12 @@ defmodule AkshuallyWeb.SessionLiveTest do
       refute has_element?(view, "[phx-click=comment_on_review]")
     end
 
-    test "has the header's buttons send what the page hears, and the Turn beside them", %{
+    test "has the header's buttons send what the page hears on the human's Turn", %{
       conn: conn,
       session: session
     } do
       {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       assert has_element?(view, "span.badge.badge-outline[data-turn=human]", "Your Turn")
@@ -608,13 +620,38 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert has_element?(view, "button.btn.btn-primary[phx-click=ask_approve]", "Approve")
       refute has_element?(view, "[phx-click=take_turn_back]")
       refute has_element?(view, "[phx-click=open_publish]")
+    end
 
-      view |> element("[phx-click=hand_over_round]") |> render_click()
+    test "has the header's buttons send what the page hears on the agent's Turn", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       assert has_element?(view, "span.badge.badge-outline[data-turn=agent]", "Agent's Turn")
       assert has_element?(view, "button.btn[phx-click=take_turn_back]", "Take the Turn back")
+      assert has_element?(view, "button.btn[phx-click=ask_close]", "Close")
       refute has_element?(view, "[phx-click=hand_over_round]")
       refute has_element?(view, "[phx-click=ask_approve]")
+    end
+
+    test "says the next Round takes the Comments written while a local Session waits", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _round} = Reviewing.hand_over_round(session)
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      assert has_element?(
+               view,
+               "p.alert.alert-info.alert-soft[data-waiting]",
+               "You can go on writing Comments: they go with the next Round."
+             )
     end
 
     test "has the header's buttons gone once the Session ended, its Ending in their place", %{

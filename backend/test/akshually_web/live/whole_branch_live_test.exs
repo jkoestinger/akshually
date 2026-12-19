@@ -51,31 +51,38 @@ defmodule AkshuallyWeb.WholeBranchLiveTest do
     refute has_element?(view, ~s([data-file="human.rs"]))
   end
 
+  @changes_shown ~s(div.join[role=group][aria-label="Changes shown"])
+  @view_button "#{@changes_shown} > button.btn.btn-sm.join-item[phx-click=show_changes]"
+
   test "has the Changes shown choice name what each button sends and which is chosen", %{
     view: view
   } do
-    choice = ~s(div.join[role=group][aria-label="Changes shown"])
-    button = "#{choice} > button.btn.btn-sm.join-item[phx-click=show_changes]"
-
     assert has_element?(
              view,
-             ~s(#{button}[phx-value-view=full][aria-pressed=true].btn-active),
+             ~s(#{@view_button}[phx-value-view=full][aria-pressed=true].btn-active),
              "Since Session base"
            )
 
     assert has_element?(
              view,
-             ~s(#{button}[phx-value-view=whole_branch][aria-pressed=false]),
+             ~s(#{@view_button}[phx-value-view=whole_branch][aria-pressed=false]),
              "Whole branch"
            )
 
-    refute has_element?(view, "#{choice} > .btn-active[phx-value-view=whole_branch]")
-    refute has_element?(view, "#{choice} > [phx-value-view=since_last_round]")
-    refute has_element?(view, "#diffs #{choice}")
+    refute has_element?(view, "#{@changes_shown} > .btn-active[phx-value-view=whole_branch]")
+    refute has_element?(view, "#{@changes_shown} > [phx-value-view=since_last_round]")
+    refute has_element?(view, "#diffs #{@changes_shown}")
+  end
 
-    view |> element("#{choice} > [phx-value-view=whole_branch]") |> render_click()
+  test "has the pressed button of the Changes shown choice follow the choice", %{view: view} do
+    view |> element("#{@changes_shown} > [phx-value-view=whole_branch]") |> render_click()
 
-    assert has_element?(view, ~s(#{button}[phx-value-view=whole_branch][aria-pressed=true]))
-    assert has_element?(view, ~s(#{button}[phx-value-view=full][aria-pressed=false]))
+    assert has_element?(
+             view,
+             ~s(#{@view_button}[phx-value-view=whole_branch][aria-pressed=true].btn-active)
+           )
+
+    assert has_element?(view, ~s(#{@view_button}[phx-value-view=full][aria-pressed=false]))
+    refute has_element?(view, "#{@changes_shown} > .btn-active[phx-value-view=full]")
   end
 end
