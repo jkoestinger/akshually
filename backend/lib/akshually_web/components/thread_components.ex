@@ -50,9 +50,9 @@ defmodule AkshuallyWeb.ThreadComponents do
       data-thread={Reviewing.thread_id(@thread)}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
-      <header class="mb-1 flex gap-2 text-xs opacity-70">
-        <span class="font-semibold">{Reviewing.thread_id(@thread)}</span>
-        <span>{describe(Reviewing.anchor(@thread))}</span>
+      <header class="mb-1 flex flex-wrap items-center gap-2 text-xs">
+        <span class="font-semibold text-base-content/70">{Reviewing.thread_id(@thread)}</span>
+        <span class="text-base-content/70">{describe(Reviewing.anchor(@thread))}</span>
         <span :if={@thread.outdated} data-outdated class="badge badge-sm badge-warning">Outdated</span>
         <span :if={@thread.reopened} class="badge badge-sm badge-outline">Reopened</span>
       </header>
@@ -62,7 +62,9 @@ defmodule AkshuallyWeb.ThreadComponents do
         phx-mounted={JS.ignore_attributes("open")}
       >
         <summary class="cursor-pointer text-xs">
-          Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
+          <span class="badge badge-success badge-sm">
+            Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
+          </span>
         </summary>
         <.conversation thread={@thread} editing={@editing} open?={@open?} />
       </details>
@@ -85,7 +87,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
     <pre
       :if={@thread.outdated and @thread.excerpt != ""}
-      class="mb-1 overflow-x-auto bg-base-200 p-2 text-xs"
+      class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
     >{@thread.excerpt}</pre>
     <div
       :for={comment <- @thread.comments}
@@ -107,13 +109,16 @@ defmodule AkshuallyWeb.ThreadComponents do
         </div>
       </form>
       <div :if={@editing != comment.id}>
-        <p :if={comment.author == :agent} class="text-xs font-semibold opacity-70">Agent</p>
+        <p :if={comment.author == :agent} class="text-xs font-semibold text-base-content/70">Agent</p>
         <div class="markdown break-words">
           {Phoenix.HTML.raw(Akshually.Markdown.to_html(comment.body))}
         </div>
-        <p :if={comment.suggestion} class="mt-1 text-xs opacity-70">Suggested change:</p>
-        <pre :if={comment.suggestion} class="overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
-        <div class="mt-1 flex items-center gap-2 text-xs">
+        <p :if={comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
+        <pre :if={comment.suggestion} class="overflow-x-auto rounded-field bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
+        <div
+          :if={editable?(comment) or comment.published_at}
+          class="mt-1 flex items-center gap-2 text-xs"
+        >
           <span :if={Reviewing.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
           <span :if={Reviewing.agent_draft?(comment)} class="badge badge-sm badge-info">
             Agent's Draft
@@ -159,7 +164,7 @@ defmodule AkshuallyWeb.ThreadComponents do
           }
         ></textarea>
         <div class="flex gap-2">
-          <button type="submit" class="btn btn-sm">
+          <button type="submit" class="btn btn-primary btn-sm">
             {if @thread.on_pull_request?, do: "Ask", else: "Reply"}
           </button>
           <button
@@ -197,7 +202,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       phx-submit="start_thread"
       class="my-1 flex flex-col gap-2 rounded-box border border-primary bg-base-100 p-3 font-sans text-sm"
     >
-      <p class="text-xs opacity-70">New Thread on {describe(@anchor)}</p>
+      <p class="text-xs text-base-content/70">New Thread on {describe(@anchor)}</p>
       <textarea
         data-enter-sends
         name="body"

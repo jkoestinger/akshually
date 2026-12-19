@@ -52,7 +52,8 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       view = open(conn, session)
 
       assert folded?(view, "Cargo.lock")
-      assert has_element?(view, file("Cargo.lock"), "Generated file")
+      assert has_element?(view, file("Cargo.lock") <> " .badge-outline", "Generated file")
+      refute has_element?(view, file("Cargo.lock") <> " .badge-ghost")
       refute has_element?(view, "#waiting-Cargo\\.lock")
       refute folded?(view, "README.md")
     end
@@ -86,7 +87,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       view = open(conn, session)
 
       assert folded?(view, "many.txt")
-      assert has_element?(view, file("many.txt"), "Large file")
+      assert has_element?(view, file("many.txt") <> " .badge-outline", "Large file")
       assert folded?(view, "wide.txt")
       refute folded?(view, "edge.txt")
       refute has_element?(view, file("edge.txt"), "Large file")
@@ -312,6 +313,27 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
               ["Ctrl+F or Cmd+F", "Shift+Enter or Alt+Enter", "Ctrl+C or Cmd+C"] do
         assert has_element?(view, "#shortcuts kbd", key), "#{key} is not listed"
       end
+    end
+
+    test "set their own text size on each row", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts dt.text-sm kbd.kbd-sm")
+      assert has_element?(view, "#shortcuts dd.text-sm")
+    end
+
+    test "are under a dialog title", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(view, "#shortcuts h2.text-lg.font-semibold", "Keyboard shortcuts")
+    end
+
+    test "are in groups under section headings", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      heading = ~s(h3.text-sm.font-semibold[class~="text-base-content/70"])
+      assert has_element?(view, "#shortcuts #{heading}")
+      refute has_element?(view, "#shortcuts h3:not(.text-sm)")
     end
 
     test "Enter sends a Comment: the composer's field is marked for the page's keys",

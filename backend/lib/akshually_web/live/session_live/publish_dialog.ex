@@ -120,12 +120,14 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
       <div class="modal-box max-w-2xl">
         <h3 class="text-lg font-semibold">Publish review</h3>
         <.async_result :let={plan} assign={@plan}>
-          <:loading><span class="loading loading-spinner"></span> Asking the Forge…</:loading>
+          <:loading>
+            <span class="text-sm"><span class="loading loading-spinner"></span> Asking the Forge…</span>
+          </:loading>
           <:failed :let={{:error, message}}>
             <div role="alert" class="alert alert-error my-2">{message}</div>
             <button class="btn" phx-click="cancel" phx-target={@myself}>Close</button>
           </:failed>
-          <p class="text-sm opacity-70">
+          <p class="text-sm text-base-content/70">
             Sent to {plan.host} as one review on {plan.reference}, under your name.
           </p>
           <form
@@ -143,7 +145,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
                 sent
               />
               <div :if={plan.discarded != []} data-left-out-section class="flex flex-col gap-2">
-                <h3 class="mt-2 text-xs font-semibold uppercase opacity-60">
+                <h3 class="mt-2 text-sm font-semibold text-base-content/70">
                   Left out: not sent
                 </h3>
                 <.draft_card
@@ -166,15 +168,15 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
                   plan.kept == [] and plan.discarded == [] and plan.resolve == [] and
                     plan.reopen == []
                 }
-                class="text-sm opacity-70"
+                class="text-sm text-base-content/70"
               >
                 No Drafts: only the Verdict and summary go out.
               </p>
             </div>
 
             <fieldset class="flex flex-wrap gap-4">
-              <legend class="text-xs font-semibold uppercase opacity-60">Verdict</legend>
-              <label :for={verdict <- plan.verdicts} class="label cursor-pointer gap-2">
+              <legend class="text-sm font-semibold text-base-content/70">Verdict</legend>
+              <label :for={verdict <- plan.verdicts} class="label cursor-pointer gap-2 text-sm">
                 <input
                   type="radio"
                   name="verdict"
@@ -185,7 +187,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
                 {verdict_label(verdict)}
               </label>
             </fieldset>
-            <p :if={plan.own?} class="text-xs opacity-70">
+            <p :if={plan.own?} class="text-xs text-base-content/70">
               Your own Pull Request: the Forge offers only the Verdicts above.
             </p>
 
@@ -195,7 +197,9 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
               rows="3"
               placeholder="Summary (optional, markdown): the review body"
             >{@summary}</textarea>
-            <p class="text-xs opacity-60">Feedback is published as the Forge's "Comment".</p>
+            <p class="text-xs text-base-content/70">
+              Feedback is published as the Forge's "Comment".
+            </p>
 
             <div :if={@error} role="alert" class="alert alert-error">{@error}</div>
 
@@ -227,14 +231,20 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
     <div
       data-sent={@sent && ""}
       data-left-out={!@sent && ""}
-      class={["rounded-box border border-base-300 p-2 text-sm", !@sent && "opacity-60"]}
+      class="rounded-box border border-base-300 bg-base-100 p-3 text-sm"
     >
-      <p class="text-xs font-semibold opacity-70">
+      <p class="text-xs font-semibold text-base-content/70">
         {label(@thread)}{if !@sent, do: " (not sent)"}
       </p>
-      <div :for={comment <- @comments}>
-        <p class="whitespace-pre-wrap">{comment.body}</p>
-        <pre :if={comment.suggestion} class="mt-1 overflow-x-auto bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
+      <div :for={comment <- @comments} class="flex flex-col gap-1">
+        <p class={["whitespace-pre-wrap", !@sent && "text-base-content/70"]}>{comment.body}</p>
+        <pre
+          :if={comment.suggestion}
+          class={[
+            "overflow-x-auto rounded-field bg-base-200 p-2 text-xs",
+            !@sent && "text-base-content/70"
+          ]}
+        >{comment.suggestion}</pre>
       </div>
     </div>
     """

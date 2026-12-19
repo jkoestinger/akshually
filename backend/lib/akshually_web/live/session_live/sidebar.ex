@@ -140,7 +140,11 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
               >
                 <span class="flex min-w-0 flex-col">
                   <span class="truncate font-medium">{Reviewing.name(row.session)}</span>
-                  <span class="truncate text-xs opacity-70">
+                  <%!-- The muted colour does not read on the shown row's neutral fill: dim its own text. --%>
+                  <span class={[
+                    "truncate text-xs",
+                    if(row.session.id == @shown, do: "opacity-70", else: "text-base-content/70")
+                  ]}>
                     {if row.session.source == :pull_request,
                       do: row.session.title,
                       else: row.session.repo}

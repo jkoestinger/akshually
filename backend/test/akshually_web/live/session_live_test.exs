@@ -13,6 +13,18 @@ defmodule AkshuallyWeb.SessionLiveTest do
   end
 
   describe "a Session's page" do
+    test "has the branch as its page title", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      assert has_element?(view, "h1.text-xl.font-semibold", session.branch)
+    end
+
+    test "names the repository under the title, muted", %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      assert has_element?(view, ~s(h1 + p.text-sm[class~="text-base-content/70"]), session.repo)
+    end
+
     test "lists the files of the Changeset, but renders none until it is near the viewport",
          %{conn: conn, session: session} do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")

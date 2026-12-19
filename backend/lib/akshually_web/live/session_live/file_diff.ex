@@ -101,8 +101,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         </button>
         {@file.path}
         <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
-        <span :if={@file.generated?} class="badge badge-sm badge-ghost">Generated file</span>
-        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-ghost">
+        <span :if={@file.generated?} class="badge badge-sm badge-outline">Generated file</span>
+        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-outline">
           Large file
         </span>
         <span class="ml-auto flex items-center gap-2 font-sans">
@@ -137,7 +137,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         </span>
       </h2>
       <div :if={!@folded} class="contents">
-        <p :if={@file.binary?} class="px-3 py-2 text-sm opacity-70">Binary file</p>
+        <p :if={@file.binary?} class="px-3 py-2 text-sm text-base-content/70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
         <.thread
           :for={thread <- shown_above(@threads, @coloured, @rendered)}
@@ -192,7 +192,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           <% end %>
         </div>
         <div :if={@rendered} data-rendered class="rendered space-y-2 p-4">
-          <p :if={@rendered.removed > 0} class="text-sm opacity-70">
+          <p :if={@rendered.removed > 0} class="text-sm text-base-content/70">
             {@rendered.removed} {if @rendered.removed == 1, do: "line", else: "lines"} removed, see the diff
           </p>
           <div

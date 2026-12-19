@@ -40,6 +40,22 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     end
   end
 
+  describe "a sent Comment" do
+    test "ends at its text, with no row for a badge and links", %{view: view, thread: thread} do
+      [comment] = Ash.load!(thread, :comments).comments
+
+      assert has_element?(view, "#comment-#{comment.id} .markdown", "Add a changelog entry.")
+      refute has_element?(view, "#comment-#{comment.id} .flex")
+    end
+
+    test "leaves the row of a Draft next to it", %{view: view, thread: thread} do
+      {:ok, _} = Reviewing.reply_in_thread(thread, "A draft reply.")
+      render_async(view)
+
+      assert has_element?(view, "#general .flex .badge", "Draft")
+    end
+  end
+
   describe "an id the page no longer has" do
     test "says so instead of crashing, for a Comment and for a Thread", %{view: view} do
       gone = Ash.UUID.generate()
@@ -98,7 +114,12 @@ defmodule AkshuallyWeb.ConversationLiveTest do
 
       view |> element("#{@t1} button", "Resolve") |> render_click()
 
-      assert has_element?(view, "details#resolved-T1:not([open])", "Resolved")
+      assert has_element?(
+               view,
+               "details#resolved-T1:not([open]) summary .badge-success",
+               "Resolved by you"
+             )
+
       assert has_element?(view, "details#resolved-T1 p", "Add a changelog entry.")
       assert Reviewing.threads(session) |> hd() |> Map.fetch!(:resolved_by) == :human
     end
@@ -116,6 +137,22 @@ defmodule AkshuallyWeb.ConversationLiveTest do
       assert has_element?(view, "#{@t1} button", "Resolve")
       assert has_element?(view, "button", "Hand over 1")
     end
+
+    test "sees the Reopened Badge at its full colour in the Thread's muted header", %{
+      view: view,
+      session: session
+    } do
+      agent_turn_over(session)
+      view |> element("#{@t1} button", "Resolve") |> render_click()
+
+      view |> element("#{@t1} button", "Reopen") |> render_click()
+
+      assert has_element?(view, ~s(#{@t1} header > span[class~="text-base-content/70"]), "T1")
+      assert has_element?(view, "#{@t1} header > .badge", "Reopened")
+      refute has_element?(view, ~s(.badge[class~="text-base-content/70"]))
+      refute has_element?(view, ~s([class~="text-base-content/70"] .badge))
+      refute has_element?(view, ~s([class*="opacity-"] .badge))
+    end
   end
 
   describe "the agent in a Thread" do
@@ -131,7 +168,11 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     test "resolving shows at once, the Thread collapsed", %{view: view, repo: repo} do
       {:ok, _} = Reviewing.agent_resolve(repo, "T1")
 
-      assert has_element?(view, "details#resolved-T1:not([open])", "Resolved by the agent")
+      assert has_element?(
+               view,
+               "details#resolved-T1:not([open]) summary .badge-success",
+               "Resolved by the agent"
+             )
     end
   end
 

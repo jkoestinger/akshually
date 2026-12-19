@@ -159,6 +159,23 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert has_element?(view, ~s([data-thread="T1"]), "Why?")
     end
 
+    test "leave the Outdated Badge at its full colour in the Thread's muted header",
+         %{repo: repo, view: view} do
+      comment_on(view, 2)
+      TestRepo.write!(repo, "lib.rs", "fn zzz() { unrelated() }\n")
+      check_disk(view)
+
+      view |> element("[data-reload-offer] button", "Reload") |> render_click()
+      show(view)
+
+      header = ~s([data-thread="T1"] header)
+      assert has_element?(view, ~s(#{header} > span[class~="text-base-content/70"]), "lib.rs")
+      assert has_element?(view, "#{header} > .badge", "Outdated")
+      refute has_element?(view, ~s(.badge[class~="text-base-content/70"]))
+      refute has_element?(view, ~s([class~="text-base-content/70"] .badge))
+      refute has_element?(view, ~s([class*="opacity-"] .badge))
+    end
+
     test "that take the Thread's file out of the Changeset leave it Outdated too",
          %{repo: repo, view: view} do
       view |> element(~s(button[data-file-comment="other.rs"])) |> render_click()

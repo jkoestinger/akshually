@@ -217,7 +217,7 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 | Comment form | A Textarea over two `btn-sm` Buttons: editing a Comment, replying, the Composer, and replying on the Forge. | **pointer**: inline in `AkshuallyWeb.ThreadComponents.composer/1`, and four more places |
 | Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk, a code block in markdown. | class `bg-base-200` (Tailwind) |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.conversation/1` |
-| Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | **pointer**: inline in `AkshuallyWeb.ThreadComponents.conversation/1` |
+| Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | **pointer**: inline in `AkshuallyWeb.ThreadComponents.conversation/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
 | Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | class `label` (daisyUI) |
 | Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | **pointer**: inline in `AkshuallyWeb.SessionLive.Sidebar.window/1` |
 | Flash | A message in the Window's corner: an Alert with an icon, the message, an optional title and a close button. | call `AkshuallyWeb.CoreComponents.flash/1` |

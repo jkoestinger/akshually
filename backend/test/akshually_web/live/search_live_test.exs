@@ -38,6 +38,15 @@ defmodule AkshuallyWeb.SearchLiveTest do
   defp text(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim()
 
   describe "Search" do
+    test "keeps its hook element out of the column, so it takes no gap", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+
+      assert has_element?(view, "#search-keys.hidden[phx-hook]")
+    end
+
     test "counts the matches in the code and goes to the first", %{conn: conn, session: session} do
       view = open(conn, session)
       search(view, "needle")

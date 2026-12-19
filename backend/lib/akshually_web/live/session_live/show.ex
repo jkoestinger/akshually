@@ -441,7 +441,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <h1 class="truncate text-xl font-semibold">
             {if @session.source == :pull_request, do: @session.title, else: @session.branch}
           </h1>
-          <p class="truncate text-sm opacity-70">
+          <p class="truncate text-sm text-base-content/70">
             {if @session.source == :pull_request,
               do: Reviewing.name(@session),
               else: @session.repo}
@@ -460,14 +460,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
               agent_turns?(@session) and @session.turn == :human and
                 Reviewing.to_hand_over(@threads) > 0
             }
-            class="btn btn-secondary"
+            class="btn"
             phx-click="hand_over_round"
           >
             {hand_over_label(@threads)}
           </button>
           <button
             :if={agent_turns?(@session) and @session.turn == :agent}
-            class="btn btn-outline"
+            class="btn"
             phx-click="take_turn_back"
           >
             Take the Turn back
@@ -523,7 +523,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           agent_turns?(@session) and @session.turn == :agent and Reviewing.outcome(@session) == nil
         }
         data-waiting
-        class="alert alert-info alert-soft text-sm"
+        class="alert alert-info alert-soft"
       >
         Waiting for the agent. You can go on writing Comments: {if @session.source == :local,
           do: "they go with the next Round.",
@@ -533,7 +533,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       <SearchBar.bar search={@search} />
 
       <section id="general" class="flex flex-col gap-1">
-        <h2 class="text-sm font-semibold opacity-70">General</h2>
+        <h2 class="text-sm font-semibold text-base-content/70">General</h2>
         <.thread
           :for={
             thread <-
@@ -571,7 +571,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         id="outdated"
         class="flex flex-col gap-1"
       >
-        <h2 class="text-sm font-semibold opacity-70">Outdated</h2>
+        <h2 class="text-sm font-semibold text-base-content/70">Outdated</h2>
         <.thread
           :for={
             thread <-
@@ -601,7 +601,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
           <:failed :let={{:error, message}}>
             <div role="alert" class="alert alert-error">{message}</div>
           </:failed>
-          <p :if={changeset.files == []} class="opacity-70">There are no changes to review.</p>
+          <p :if={changeset.files == []} class="text-base-content/70">
+            There are no changes to review.
+          </p>
           <.live_component
             :for={file <- changeset.files}
             module={FileDiff}
