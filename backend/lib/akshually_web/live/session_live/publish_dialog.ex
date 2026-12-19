@@ -120,7 +120,9 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
       <div class="modal-box max-w-2xl">
         <h3 class="text-lg font-semibold">Publish review</h3>
         <.async_result :let={plan} assign={@plan}>
-          <:loading><span class="loading loading-spinner"></span> Asking the Forge…</:loading>
+          <:loading>
+            <span class="text-sm"><span class="loading loading-spinner"></span> Asking the Forge…</span>
+          </:loading>
           <:failed :let={{:error, message}}>
             <div role="alert" class="alert alert-error my-2">{message}</div>
             <button class="btn" phx-click="cancel" phx-target={@myself}>Close</button>
@@ -174,7 +176,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
 
             <fieldset class="flex flex-wrap gap-4">
               <legend class="text-sm font-semibold text-base-content/70">Verdict</legend>
-              <label :for={verdict <- plan.verdicts} class="label cursor-pointer gap-2">
+              <label :for={verdict <- plan.verdicts} class="label cursor-pointer gap-2 text-sm">
                 <input
                   type="radio"
                   name="verdict"

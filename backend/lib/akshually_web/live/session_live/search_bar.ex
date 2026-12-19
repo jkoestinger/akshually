@@ -20,7 +20,7 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
   @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
   def bar(assigns) do
     ~H"""
-    <div id="search-keys" phx-hook=".SearchKeys"></div>
+    <div id="search-keys" class="hidden" phx-hook=".SearchKeys"></div>
     <form
       :if={@search}
       id="search-bar"

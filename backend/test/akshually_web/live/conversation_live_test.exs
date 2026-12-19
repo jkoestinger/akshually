@@ -40,6 +40,22 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     end
   end
 
+  describe "a sent Comment" do
+    test "ends at its text, with no row for a badge and links", %{view: view, thread: thread} do
+      [comment] = Ash.load!(thread, :comments).comments
+
+      assert has_element?(view, "#comment-#{comment.id} .markdown", "Add a changelog entry.")
+      refute has_element?(view, "#comment-#{comment.id} .flex")
+    end
+
+    test "leaves the row of a Draft next to it", %{view: view, thread: thread} do
+      {:ok, _} = Reviewing.reply_in_thread(thread, "A draft reply.")
+      render_async(view)
+
+      assert has_element?(view, "#general .flex .badge", "Draft")
+    end
+  end
+
   describe "an id the page no longer has" do
     test "says so instead of crashing, for a Comment and for a Thread", %{view: view} do
       gone = Ash.UUID.generate()

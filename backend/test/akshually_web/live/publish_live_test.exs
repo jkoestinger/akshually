@@ -278,6 +278,14 @@ defmodule AkshuallyWeb.PublishLiveTest do
       view
     end
 
+    test "sets the Forge wait and the Verdict labels at text-sm", %{view: view} do
+      view |> element("button", "Publish…") |> render_click()
+      assert has_element?(view, "#publish .text-sm", "Asking the Forge")
+
+      render_async(view)
+      assert has_element?(view, "#publish label.text-sm", "Approve")
+    end
+
     test "opens a dialog saying where the review goes and listing the Drafts sent", %{view: view} do
       open_dialog(view)
 
