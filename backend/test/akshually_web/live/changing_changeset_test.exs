@@ -176,6 +176,22 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       refute has_element?(view, ~s([class*="opacity-"] .badge))
     end
 
+    test "that remove a Thread's code show it as a Code excerpt under the header",
+         %{repo: repo, view: view} do
+      comment_on(view, 2)
+      TestRepo.write!(repo, "lib.rs", "fn zzz() { unrelated() }\n")
+      check_disk(view)
+
+      view |> element("[data-reload-offer] button", "Reload") |> render_click()
+      show(view)
+
+      excerpt =
+        ~s([data-thread="T1"] > pre.overflow-x-auto.rounded-field.bg-base-200.p-2.text-xs.mb-1)
+
+      assert has_element?(view, excerpt, "fn b() {}")
+      assert render(view) =~ ~r/<pre[^>]*>fn b\(\) \{\}\s*<\/pre>/
+    end
+
     test "that take the Thread's file out of the Changeset leave it Outdated too",
          %{repo: repo, view: view} do
       view |> element(~s(button[data-file-comment="other.rs"])) |> render_click()

@@ -56,6 +56,203 @@ defmodule AkshuallyWeb.ConversationLiveTest do
     end
   end
 
+  describe "what a Thread's markup holds in place" do
+    test "is an article named by its id, with its header before its Comments", %{
+      view: view,
+      thread: thread
+    } do
+      [comment] = comments(thread)
+
+      assert has_element?(view, ~s(article#thread-#{thread.id}[data-thread="T1"]))
+      assert has_element?(view, ~s(#{@t1} > header), "T1")
+      assert has_element?(view, ~s(#{@t1} > [data-author="human"]#comment-#{comment.id}))
+      refute has_element?(view, ~s(#{@t1} > details))
+    end
+
+    test "has a Comment in a wrapper of its own, whose text is a Markdown body", %{
+      view: view,
+      thread: thread
+    } do
+      [comment] = comments(thread)
+      box = ~s(#{@t1} > div#comment-#{comment.id}[data-author="human"].mt-1)
+
+      assert has_element?(view, "#{box} > div > div.markdown.break-words > p", "Add a changelog")
+      refute has_element?(view, "#{box} p.font-semibold")
+    end
+
+    test "labels the agent's Comment, and only that", %{view: view, repo: repo} do
+      {:ok, _} = Reviewing.agent_reply(repo, "T1", "Added.")
+
+      agent = ~s(#{@t1} [data-author="agent"])
+      assert has_element?(view, "#{agent} p.text-xs.font-semibold", "Agent")
+      assert has_element?(view, "#{agent} .markdown", "Added.")
+      refute has_element?(view, ~s(#{@t1} [data-author="human"] p.font-semibold))
+    end
+
+    test "has its reply form hold the field the page's keys send, and the buttons", %{
+      view: view,
+      session: session,
+      thread: thread
+    } do
+      agent_turn_over(session)
+
+      form = "#{@t1} form#reply-T1[phx-submit=reply]"
+
+      assert has_element?(
+               view,
+               ~s(#{form} > input[type=hidden][name=thread][value="#{thread.id}"])
+             )
+
+      assert has_element?(
+               view,
+               ~s|#{form} > textarea[data-enter-sends][name=body][rows="2"][placeholder="Reply (markdown)"]|
+             )
+
+      assert has_element?(view, ~s(#{form} button[type=submit].btn-primary), "Reply")
+
+      assert has_element?(
+               view,
+               ~s(#{form} button[phx-click=resolve][phx-value-id="#{thread.id}"]),
+               "Resolve"
+             )
+
+      refute has_element?(view, "#{form} button[phx-click=reopen]")
+    end
+
+    test "has the reply form of a Resolved Thread offer Reopen, inside the details", %{
+      view: view,
+      session: session,
+      thread: thread
+    } do
+      agent_turn_over(session)
+      view |> element("#{@t1} button", "Resolve") |> render_click()
+
+      form = "#{@t1} > details#resolved-T1 form#reply-T1"
+
+      assert has_element?(
+               view,
+               ~s(#{form} button[phx-click=reopen][phx-value-id="#{thread.id}"]),
+               "Reopen"
+             )
+
+      refute has_element?(view, "#{form} button[phx-click=resolve]")
+      assert has_element?(view, "#{@t1} > details#resolved-T1[phx-mounted]")
+      assert has_element?(view, "#{@t1} > details > summary.cursor-pointer .badge-success")
+      refute has_element?(view, "#{@t1} > form")
+    end
+
+    test "has the Comment on the Review's composer hold the field the page's keys send", %{
+      view: view
+    } do
+      view |> element("button", "Comment on the Review") |> render_click()
+
+      form = "section#general > form#composer[phx-submit=start_thread]"
+      assert has_element?(view, "#{form} > p", "New Thread on whole Review")
+
+      assert has_element?(
+               view,
+               ~s|#{form} > textarea[data-enter-sends][name=body][rows="3"][placeholder="Write a Comment (markdown)"][phx-mounted*=focus]|
+             )
+
+      assert has_element?(view, "#{form} button[type=submit].btn-primary", "Comment")
+
+      assert has_element?(
+               view,
+               "#{form} button[type=button][phx-click=cancel_composer]",
+               "Cancel"
+             )
+
+      assert has_element?(view, "#{form}.my-1.rounded-box.border-primary.p-3.font-sans.text-sm")
+
+      view |> element("#composer button", "Cancel") |> render_click()
+      refute has_element?(view, "#composer")
+    end
+
+    test "has a Draft's edit form hold the field the page's keys send, and Cancel", %{
+      view: view,
+      session: session,
+      thread: thread
+    } do
+      agent_turn_over(session)
+      {:ok, _} = Reviewing.reply_in_thread(thread, "A draft reply.")
+      render_async(view)
+
+      view |> element("#{@t1} button", "Edit") |> render_click()
+
+      [_sent, draft] = comments(thread)
+      form = "#{@t1} form#edit-#{draft.id}[phx-submit=save_comment]"
+      assert has_element?(view, ~s(#{form} > input[type=hidden][name=_id][value="#{draft.id}"]))
+
+      assert has_element?(
+               view,
+               ~s(#{form} > textarea[data-enter-sends][name=body][rows="3"]),
+               "A draft reply."
+             )
+
+      assert has_element?(view, "#{form} button[type=submit].btn-primary", "Save")
+      refute has_element?(view, "#{@t1} #comment-#{draft.id} button", "Edit")
+
+      view |> element("#{form} button[phx-click=cancel_edit]", "Cancel") |> render_click()
+
+      refute has_element?(view, "form[id^=edit-]")
+      assert has_element?(view, "#{@t1} #comment-#{draft.id} p", "A draft reply.")
+    end
+
+    test "has a Draft's edit form save what was written", %{
+      view: view,
+      session: session,
+      thread: thread
+    } do
+      agent_turn_over(session)
+      {:ok, _} = Reviewing.reply_in_thread(thread, "A draft reply.")
+      render_async(view)
+      view |> element("#{@t1} button", "Edit") |> render_click()
+
+      view |> element("form[id^=edit-]") |> render_submit(%{body: "A better reply."})
+
+      refute has_element?(view, "form[id^=edit-]")
+      assert has_element?(view, "#{@t1} p", "A better reply.")
+    end
+
+    test "has a Draft's buttons ask for the Comment by its id", %{
+      view: view,
+      session: session,
+      thread: thread
+    } do
+      agent_turn_over(session)
+      {:ok, _} = Reviewing.reply_in_thread(thread, "A draft reply.")
+      render_async(view)
+      [_sent, draft] = comments(thread)
+
+      row = "#{@t1} #comment-#{draft.id} div.mt-1.flex.items-center.gap-2.text-xs"
+      edit = ~s(button.link[phx-click=edit_comment][phx-value-id="#{draft.id}"])
+      discard = ~s(button.link[phx-click=discard_comment][phx-value-id="#{draft.id}"])
+
+      assert has_element?(view, "#{row} #{edit}", "Edit")
+      assert has_element?(view, "#{row} #{discard}", "Discard")
+      refute has_element?(view, "#{row} button[phx-click=keep_comment]")
+    end
+
+    test "offers no Edit or Discard of a Draft once the Session ended", %{
+      view: view,
+      session: session,
+      thread: thread
+    } do
+      agent_turn_over(session)
+      {:ok, _} = Reviewing.reply_in_thread(thread, "A draft reply.")
+      render_async(view)
+      assert has_element?(view, "#{@t1} button", "Edit")
+
+      {:ok, _} = Reviewing.approve(session)
+
+      assert has_element?(view, "#{@t1} .badge", "Draft")
+      refute has_element?(view, "#{@t1} button", "Edit")
+      refute has_element?(view, "#{@t1} button", "Discard")
+    end
+  end
+
+  defp comments(thread), do: Enum.sort_by(Ash.load!(thread, :comments).comments, & &1.inserted_at)
+
   describe "an id the page no longer has" do
     test "says so instead of crashing, for a Comment and for a Thread", %{view: view} do
       gone = Ash.UUID.generate()

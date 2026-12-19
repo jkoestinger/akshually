@@ -129,10 +129,10 @@
       "component": "Code excerpt",
       "language": "raw",
       "importPath": "",
-      "name": "bg_base_200",
-      "source": "backend/assets/css/app.css",
-      "notes": "class: bg-base-200 (Tailwind)\nUtility classes. It has no margin of its own: the place that uses it sets one (mb-1, my-1, mt-1).",
-      "template": "<pre class=\"overflow-x-auto bg-base-200 p-2 text-xs\">{code}</pre>"
+      "name": "CoreComponents.code_excerpt",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "notes": "AkshuallyWeb.CoreComponents.code_excerpt/1\nThe code is an attribute, so no caller can put whitespace into the pre. It has no margin of its own: the place that uses it passes one in `class` (mb-1 on an Outdated Thread's excerpt), or the Draft card's muted colour. A code block in markdown is not drawn by it: its pre is styled by the `.markdown` rules of backend/assets/css/app.css.",
+      "template": "<.code_excerpt code=\"{code}\" />"
     },
     {
       "component": "Code text",
@@ -156,19 +156,19 @@
       "component": "Comment",
       "language": "raw",
       "importPath": "",
-      "name": "ThreadComponents.conversation",
+      "name": "ThreadComponents.comment",
       "source": "backend/lib/akshually_web/components/thread_components.ex",
-      "notes": "private: AkshuallyWeb.ThreadComponents.conversation/1\nThe Forge's Thread draws its Comments inline in AkshuallyWeb.RemoteThreadComponents.remote_thread/1, with no function component.\nin, author and status come from the data: the Thread kind, `comment.author` and the Comment's Draft, Agent's Draft and published state.",
-      "template": "<.conversation thread={@thread} editing={@editing} open?={@open?} />"
+      "notes": "private: AkshuallyWeb.ThreadComponents.comment/1\nOne for a Thread's Comments and for the human's reply Drafts in a Forge's Thread (the Forge's own Comments are an author label and a Markdown body, drawn by forges_thread/1). It reads from the Thread it is in the label (Agent, or You), its wrapper and whether a Draft can be kept.\nAuthor and status come from the data: `comment.author` and the Comment's Draft, Agent's Draft and published state. Its edit form is a Comment form.",
+      "template": "<.comment comment={comment} thread={@thread} editing={@editing} open?={@open?} />"
     },
     {
       "component": "Comment form",
       "language": "raw",
       "importPath": "",
-      "name": "CommentForm",
+      "name": "ThreadComponents.comment_form",
       "source": "backend/lib/akshually_web/components/thread_components.ex",
-      "notes": "inline in AkshuallyWeb.ThreadComponents.composer/1\nThe first of five places: the composer's form. The others are the edit form and the reply form in AkshuallyWeb.ThreadComponents.conversation/1, and the edit form and the reply form in AkshuallyWeb.RemoteThreadComponents.remote_thread/1. A textarea over two btn-sm Buttons; use picks the textarea's rows and placeholder and the Buttons' labels.",
-      "template": "<%!-- Comment form: inline in ThreadComponents.composer/1 (and four more places), no function component --%>"
+      "notes": "private: AkshuallyWeb.ThreadComponents.comment_form/1\nUsed five times: the Composer (AkshuallyWeb.ThreadComponents.composer/1), the edit form in comment/1 for both Threads, the Thread's reply form and the Forge's Thread's reply form. A textarea over two btn-sm Buttons; the call picks the id, the event, the rows, the placeholder, the text of an edit, the focus, the Cancel button, what stands before the textarea (the hidden input, the Composer's line) and the buttons after the submit (Resolve or Reopen).",
+      "template": "<.comment_form id={\"reply-#{@thread.id}\"} submit=\"save_reply\" label=\"Reply\" placeholder=\"Reply (markdown)\" focus cancel=\"cancel_reply\" class=\"mt-2\">\n  <input type=\"hidden\" name=\"_id\" value={@thread.id} />\n</.comment_form>"
     },
     {
       "component": "Composer",
@@ -276,10 +276,10 @@
       "component": "Forge's Thread",
       "language": "raw",
       "importPath": "",
-      "name": "ThreadComponents.thread",
-      "source": "backend/lib/akshually_web/components/remote_thread_components.ex",
-      "notes": "AkshuallyWeb.RemoteThreadComponents.remote_thread/1\nReached through AkshuallyWeb.ThreadComponents.thread/1, the only entry: a thread that is an Akshually.Forge.RemoteThread is drawn by remote_thread/1.\nVariants come from the data: resolved is `thread.resolved_by` set, outdated `thread.outdated`, pending resolution `thread.resolution`, reply drafts `thread.drafts`.",
-      "template": "<.thread thread={@thread} editing={@editing} open?={@open?} />"
+      "name": "ThreadComponents.forges_thread",
+      "source": "backend/lib/akshually_web/components/thread_components.ex",
+      "notes": "private: AkshuallyWeb.ThreadComponents.forges_thread/1\nReached through AkshuallyWeb.ThreadComponents.thread/1, the only entry: a thread that is an Akshually.Forge.RemoteThread is drawn by forges_thread/1.\nVariants come from the data: resolved is `thread.resolved_by` set, outdated `thread.outdated`, pending resolution `thread.resolution`, reply drafts `thread.drafts`.",
+      "template": "<.forges_thread thread={@thread} editing={@editing} open?={@open?} />"
     },
     {
       "component": "General",
@@ -506,10 +506,10 @@
       "component": "Markdown body",
       "language": "raw",
       "importPath": "",
-      "name": "MarkdownBody",
+      "name": "ThreadComponents.markdown_body",
       "source": "backend/lib/akshually_web/components/thread_components.ex",
-      "notes": "inline in AkshuallyWeb.ThreadComponents.conversation/1\nAlso inline in AkshuallyWeb.RemoteThreadComponents.remote_thread/1: div.markdown holding Phoenix.HTML.raw(Akshually.Markdown.to_html(comment.body)). The class .markdown has no rules in backend/assets/css/app.css yet.",
-      "template": "<%!-- Markdown body: inline in ThreadComponents.conversation/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.ThreadComponents.markdown_body/1\nThe body is markdown from anyone, drawn by Akshually.Markdown.to_html/1 in a div.markdown; raw HTML in it is dropped. Its styles are the .markdown rules in backend/assets/css/app.css, which it shares with .rendered.",
+      "template": "<.markdown_body body={comment.body} />"
     },
     {
       "component": "Menu row",
@@ -729,7 +729,7 @@
       "name": "textarea",
       "source": "backend/assets/css/app.css",
       "notes": "class: textarea (daisyUI)\nIn the filled state `text` is the content, not the placeholder; focus is the browser's.",
-      "template": "<textarea data-enter-sends name=\"body\" class=\"textarea textarea-bordered w-full\" rows=\"3\" placeholder=\"{text}\"></textarea>"
+      "template": "<textarea data-enter-sends name=\"body\" class=\"textarea w-full\" rows=\"3\" placeholder=\"{text}\"></textarea>"
     },
     {
       "component": "Thread",
