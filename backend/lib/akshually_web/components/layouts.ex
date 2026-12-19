@@ -69,7 +69,7 @@ defmodule AkshuallyWeb.Layouts do
   @spec flash_group(map()) :: Phoenix.LiveView.Rendered.t()
   def flash_group(assigns) do
     ~H"""
-    <div id={@id} aria-live="polite">
+    <div id={@id} aria-live="polite" class="toast toast-top toast-end z-50">
       <.flash kind={:info} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
 

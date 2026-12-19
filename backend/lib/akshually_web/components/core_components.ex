@@ -10,7 +10,7 @@ defmodule AkshuallyWeb.CoreComponents do
   alias Phoenix.LiveView.JS
 
   @doc """
-  Renders flash notices.
+  Renders a flash notice. It sits in the toast container of `Layouts.flash_group/1`, which stacks them.
 
   ## Examples
 
@@ -42,7 +42,6 @@ defmodule AkshuallyWeb.CoreComponents do
       id={@id}
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
-      class="toast toast-top toast-end z-50"
       {@rest}
     >
       <div class={[
