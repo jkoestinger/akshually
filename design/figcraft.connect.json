@@ -463,7 +463,7 @@
           "false": ""
         }
       },
-      "notes": "AkshuallyWeb.CoreComponents.labelled_control/1\ncheckbox is Viewed (checkbox-xs, text-xs, gap-1); radio is a Verdict (radio-sm, text-sm, gap-2), which AkshuallyWeb.SessionLive.PublishDialog still writes out as a label and an input. The input's classes come from the type; its events and data attributes are passed with the call.",
+      "notes": "AkshuallyWeb.CoreComponents.labelled_control/1\ncheckbox is Viewed (checkbox-xs, text-xs, gap-1); radio is a Verdict (radio-sm, text-sm, gap-2) in AkshuallyWeb.SessionLive.PublishDialog. The input's classes come from the type; its events and data attributes are passed with the call.",
       "template": "<.labelled_control {control}{checked}>\n  {label}\n</.labelled_control>"
     },
     {
@@ -540,16 +540,16 @@
       "component": "Modal box",
       "language": "raw",
       "importPath": "",
-      "name": "modal_box",
-      "source": "backend/assets/css/app.css",
+      "name": "CoreComponents.modal_box",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
       "values": {
         "width": {
           "default": "",
-          "2xl": " max-w-2xl"
+          "2xl": " class=\"max-w-2xl\""
         }
       },
-      "notes": "class: modal-box (daisyUI)\nInside a dialog.modal (the Shortcuts dialog) or a div.modal.modal-open (the Publish dialog).",
-      "template": "<div class=\"modal-box{width}\">\n  <%!-- content --%>\n</div>"
+      "notes": "AkshuallyWeb.CoreComponents.modal_box/1\nThe component carries the Dialog title (an h2). The dialog's own element stays with the caller: a dialog.modal the browser opens (the Shortcuts dialog), or a div.modal.modal-open the server draws (the Publish dialog). So do the backdrop and the modal-action, which the component has no slot for.",
+      "template": "<.modal_box title=\"Keyboard shortcuts\"{width}>\n  <%!-- content --%>\n</.modal_box>"
     },
     {
       "component": "No Session",
@@ -608,7 +608,7 @@
       "importPath": "",
       "name": "ReadingAids.reading_aids",
       "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
-      "notes": "AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nThe Shortcuts dialog is inside this component (see its pointer link).",
+      "notes": "AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nThe Shortcuts dialog is inside this component (see its private link).",
       "template": "<ReadingAids.reading_aids changeset={@changeset} />"
     },
     {
@@ -675,19 +675,19 @@
       "component": "Shortcut row",
       "language": "raw",
       "importPath": "",
-      "name": "ShortcutRow",
+      "name": "ReadingAids.shortcut_row",
       "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nA dt with a Kbd and a dd, in the dl of each group of the Shortcuts dialog.",
-      "template": "<%!-- Shortcut row: inline in ReadingAids.reading_aids/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.ReadingAids.shortcut_row/1\nA dt with a Kbd and a dd, in the dl of each group of the Shortcuts dialog. It has no root element: the dt and the dd are the dl's own grid items.",
+      "template": "<.shortcut_row :for={{key, what} <- keys} key={key} what={what} />"
     },
     {
       "component": "Shortcuts dialog",
       "language": "raw",
       "importPath": "",
-      "name": "ShortcutsDialog",
+      "name": "ReadingAids.shortcuts_dialog",
       "source": "backend/lib/akshually_web/live/session_live/reading_aids.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1\nA dialog.modal with a Modal box inside the Reading aids bar, opened by its Shortcuts button or the ? key.",
-      "template": "<%!-- Shortcuts dialog: inline in ReadingAids.reading_aids/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.ReadingAids.shortcuts_dialog/1\nA dialog.modal with a Modal box inside the Reading aids bar, opened by its Shortcuts button or the ? key.",
+      "template": "<.shortcuts_dialog shortcuts={@shortcuts} />"
     },
     {
       "component": "Side by side row",
