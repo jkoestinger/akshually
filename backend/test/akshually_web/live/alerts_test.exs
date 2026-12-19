@@ -11,7 +11,7 @@ defmodule AkshuallyWeb.AlertsTest do
 
   test "the Update notice, the Confirm and the reload offer have text left and buttons right" do
     notice =
-      render_component(&UpdateNotice.notice/1,
+      render_component(&UpdateNotice.update_notice/1,
         notice: %{stage: :available, version: "1.2.3", error: nil, shell?: true, waiting: []}
       )
 
@@ -19,7 +19,7 @@ defmodule AkshuallyWeb.AlertsTest do
       render_component(&Confirming.confirm/1, what: :close, session: %{source: :local}, drafts: 0)
 
     offer =
-      render_component(&Reloading.bar/1, offered: true, view: :all, since_available: false)
+      render_component(&Reloading.reload_bar/1, offered: true, view: :all, since_available: false)
 
     for html <- [notice, confirm, offer] do
       assert html =~ ~r/class="alert [^"]*\bjustify-between\b/

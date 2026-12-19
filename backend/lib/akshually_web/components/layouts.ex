@@ -16,14 +16,14 @@ defmodule AkshuallyWeb.Layouts do
   @spec window(map()) :: Phoenix.LiveView.Rendered.t()
   def window(assigns) do
     ~H"""
-    <AkshuallyWeb.SessionLive.Sidebar.window
+    <AkshuallyWeb.SessionLive.Sidebar.sidebar
       sessions={@sidebar_sessions}
       collapsed={@sidebar_collapsed}
       shown={@shown_session}
     >
-      <AkshuallyWeb.UpdateNotice.notice notice={@update_notice} error={@update_error} />
+      <AkshuallyWeb.UpdateNotice.update_notice notice={@update_notice} error={@update_error} />
       {@inner_content}
-    </AkshuallyWeb.SessionLive.Sidebar.window>
+    </AkshuallyWeb.SessionLive.Sidebar.sidebar>
     """
   end
 
@@ -73,36 +73,32 @@ defmodule AkshuallyWeb.Layouts do
       <.flash kind={:info} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
 
-      <.flash
-        id="client-error"
-        kind={:error}
-        title="We can't find the internet"
-        phx-disconnected={
-          show(".phx-client-error #client-error")
-          |> JS.remove_attribute("hidden", to: ".phx-client-error #client-error")
-        }
-        phx-connected={hide("#client-error") |> JS.set_attribute({"hidden", ""})}
-        hidden
-      >
-        Attempting to reconnect
-        <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
-      </.flash>
-
-      <.flash
-        id="server-error"
-        kind={:error}
-        title="Something went wrong!"
-        phx-disconnected={
-          show(".phx-server-error #server-error")
-          |> JS.remove_attribute("hidden", to: ".phx-server-error #server-error")
-        }
-        phx-connected={hide("#server-error") |> JS.set_attribute({"hidden", ""})}
-        hidden
-      >
-        Attempting to reconnect
-        <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
-      </.flash>
+      <.reconnect_flash id="client-error" title="We can't find the internet" />
+      <.reconnect_flash id="server-error" title="Something went wrong!" />
     </div>
+    """
+  end
+
+  attr :id, :string, values: ~w(client-error server-error), required: true
+  attr :title, :string, required: true
+
+  # The id is also the class LiveView puts on the page when that connection drops (`phx-client-error`).
+  defp reconnect_flash(assigns) do
+    ~H"""
+    <.flash
+      id={@id}
+      kind={:error}
+      title={@title}
+      phx-disconnected={
+        show(".phx-#{@id} ##{@id}")
+        |> JS.remove_attribute("hidden", to: ".phx-#{@id} ##{@id}")
+      }
+      phx-connected={hide("##{@id}") |> JS.set_attribute({"hidden", ""})}
+      hidden
+    >
+      Attempting to reconnect
+      <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
+    </.flash>
     """
   end
 end

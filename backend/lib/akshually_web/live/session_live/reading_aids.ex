@@ -70,8 +70,6 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
   def dom_id(%Akshually.Forge.RemoteThread{id: id}), do: "remote-thread-" <> id
   def dom_id(%{id: id}), do: "thread-" <> id
 
-  attr :changeset, :any, required: true, doc: "the page's Changeset, an async result"
-
   # The keys of the Window, as the dialog lists them. Search's own live in `SearchBar`.
   @shortcuts [
     {"Threads", [{"n", "Next unresolved Thread"}, {"p", "Previous unresolved Thread"}]},
@@ -99,9 +97,11 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
     {"Help", [{"?", "Show these shortcuts"}]}
   ]
 
-  @doc "The header's row of aids."
-  @spec bar(map()) :: Phoenix.LiveView.Rendered.t()
-  def bar(assigns) do
+  attr :changeset, :any, required: true, doc: "the page's Changeset, an async result"
+
+  @doc "The Reading aids: the Changeset's totals, Previous and Next Thread, and the Shortcuts button."
+  @spec reading_aids(map()) :: Phoenix.LiveView.Rendered.t()
+  def reading_aids(assigns) do
     assigns = assign(assigns, totals: totals(assigns.changeset), shortcuts: @shortcuts)
 
     ~H"""

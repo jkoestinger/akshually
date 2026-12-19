@@ -38,6 +38,19 @@ defmodule AkshuallyWeb.SidebarTest do
       assert_redirect(view, ~p"/sessions/#{two.id}")
     end
 
+    test "lay out the name, the detail line and the badges in the link", %{conn: conn} do
+      one = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
+
+      assert has_element?(
+               view,
+               ~s(#sidebar li > a[data-session="#{one.id}"][data-attention=false] > span.flex.flex-col > span.truncate.font-medium)
+             )
+
+      assert has_element?(view, ~s(#{row(one)} > span.flex-col > span.truncate.text-xs), one.repo)
+      assert has_element?(view, ~s(#{row(one)} > span.badge.badge-outline.badge-sm), "Your Turn")
+    end
+
     test "say when it is the agent's Turn", %{conn: conn} do
       one = agent_turn!(open_session!())
       {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
@@ -172,6 +185,45 @@ defmodule AkshuallyWeb.SidebarTest do
   end
 
   describe "collapsing" do
+    test "says that the sidebar is open and that its button collapses it", %{conn: conn} do
+      one = open_session!()
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
+
+      assert has_element?(
+               view,
+               ".drawer.drawer-open > input#sidebar-toggle.drawer-toggle[type=checkbox]"
+             )
+
+      assert has_element?(
+               view,
+               ~s(button#sidebar-collapse[phx-click=toggle_sidebar][aria-label="Collapse the sidebar"][aria-expanded=true])
+             )
+
+      assert has_element?(
+               view,
+               ~s(.drawer-side > aside#sidebar[aria-label=Sessions] li.menu-title),
+               "Sessions"
+             )
+    end
+
+    test "says that the sidebar is collapsed and that its button shows it", %{conn: conn} do
+      one = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
+
+      view |> element("#sidebar-collapse") |> render_click()
+
+      assert has_element?(view, ".drawer:not(.drawer-open)")
+
+      assert has_element?(
+               view,
+               ~s(#sidebar-collapse[aria-label="Show the sidebar"][aria-expanded=false])
+             )
+
+      # The Window remembers that it is collapsed beyond this test: open it again for the next one.
+      view |> element("#sidebar-collapse") |> render_click()
+    end
+
     test "hides the rows, and stays collapsed on the next page", %{conn: conn} do
       one = open_session!()
       {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")

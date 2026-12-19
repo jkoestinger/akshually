@@ -60,12 +60,12 @@ defmodule AkshuallyWeb.UpdateNotice do
     end
   end
 
-  @doc "The notice, above the page."
   attr :notice, :map, default: nil
   attr :error, :string, default: nil
 
-  @spec notice(map()) :: Phoenix.LiveView.Rendered.t()
-  def notice(assigns) do
+  @doc "The Update notice: an Update on offer, being installed, installed or failed, above the page."
+  @spec update_notice(map()) :: Phoenix.LiveView.Rendered.t()
+  def update_notice(assigns) do
     ~H"""
     <div
       :if={@notice}
