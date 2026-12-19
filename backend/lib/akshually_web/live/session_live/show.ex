@@ -358,8 +358,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
     do: Enum.filter(threads, &(&1.kind == :lines and &1.path == path and not &1.outdated))
 
   # Every Thread the page shows: the ones the Forge already has, then the Session's. It is
-  # called in `render/1`, not kept in an assign: an assign set there would be new on every
-  # render, and every file would be sent its Threads again whatever changed.
+  # not kept in an assign: one set in `render/1` would be new on every render, and every file
+  # would be sent its Threads again whatever changed.
   defp all_threads(remote_threads, replies, replying, session, threads),
     do: remote(remote_threads, replies, replying, session) ++ threads
 
@@ -703,11 +703,13 @@ defmodule AkshuallyWeb.SessionLive.Show do
   attr :session, Akshually.Reviewing.Session, required: true
 
   defp outdated(assigns) do
+    assigns = assign(assigns, :threads, outdated_threads(assigns.threads))
+
     ~H"""
-    <section :if={outdated_threads(@threads) != []} id="outdated" class="flex flex-col gap-1">
+    <section :if={@threads != []} id="outdated" class="flex flex-col gap-1">
       <h2 class="text-sm font-semibold text-base-content/70">Outdated</h2>
       <.thread
-        :for={thread <- outdated_threads(@threads)}
+        :for={thread <- @threads}
         thread={thread}
         editing={@editing}
         open?={reviewable?(@session)}
