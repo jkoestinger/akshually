@@ -129,8 +129,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :editing, :string, default: nil
   attr :open?, :boolean, default: true
 
-  # A Comment of a Thread, or the human's reply Draft in a Forge's Thread: the same data, and
-  # the Thread says what differs.
+  # The same data in a Thread and in a Forge's Thread (a reply Draft): the Thread says what differs.
   defp comment(assigns) do
     assigns = assign(assigns, :label, label(assigns.thread, assigns.comment))
 

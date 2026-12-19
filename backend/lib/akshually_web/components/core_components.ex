@@ -1,8 +1,8 @@
 defmodule AkshuallyWeb.CoreComponents do
   @moduledoc """
   The Window's smallest building blocks: the Flash (`flash/1`), a Heroicon (`icon/1`), the
-  Labelled control (`labelled_control/1`), the Code excerpt (`code_excerpt/1`), and the transitions that show and hide an element
-  (`show/2`, `hide/2`).
+  Labelled control (`labelled_control/1`), the Code excerpt (`code_excerpt/1`), and the
+  transitions that show and hide an element (`show/2`, `hide/2`).
 
   Styled with Tailwind CSS and daisyUI.
   """
