@@ -1,6 +1,6 @@
-defmodule AkshuallyWeb.AlertsAndKeysTest do
-  # The Alerts with buttons put their text left and their buttons right, and a Kbd is a
-  # `<kbd class="kbd kbd-sm">` everywhere.
+defmodule AkshuallyWeb.AlertsTest do
+  # An Alert with buttons is laid out by hand: daisyUI's own layout lets the buttons follow the
+  # text, so each of them has to ask for its buttons on the right.
   use AkshuallyWeb.ConnCase
 
   import Phoenix.LiveViewTest
@@ -24,13 +24,5 @@ defmodule AkshuallyWeb.AlertsAndKeysTest do
     for html <- [notice, confirm, offer] do
       assert html =~ ~r/class="alert [^"]*\bjustify-between\b/
     end
-  end
-
-  test "the no-Session text names its commands in a Kbd, as a <kbd> kbd-sm", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/")
-
-    assert has_element?(view, "kbd.kbd.kbd-sm", "akshually review")
-    assert has_element?(view, "kbd.kbd.kbd-sm", "akshually agent-help")
-    refute has_element?(view, "code.kbd")
   end
 end

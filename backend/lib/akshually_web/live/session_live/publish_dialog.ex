@@ -236,12 +236,12 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
       <p class="text-xs font-semibold text-base-content/70">
         {label(@thread)}{if !@sent, do: " (not sent)"}
       </p>
-      <div :for={comment <- @comments}>
+      <div :for={comment <- @comments} class="flex flex-col gap-1">
         <p class={["whitespace-pre-wrap", !@sent && "text-base-content/70"]}>{comment.body}</p>
         <pre
           :if={comment.suggestion}
           class={[
-            "mt-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs",
+            "overflow-x-auto rounded-field bg-base-200 p-2 text-xs",
             !@sent && "text-base-content/70"
           ]}
         >{comment.suggestion}</pre>

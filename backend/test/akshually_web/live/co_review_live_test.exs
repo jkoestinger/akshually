@@ -151,11 +151,22 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     refute has_element?(view, ~s(#{sent}[class*="opacity-"]))
   end
 
+  # The whole class list, so a margin of its own would show.
+  @code_excerpt "overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
+
   test "a suggestion is a Code excerpt with no margin of its own", %{view: view} do
-    excerpt = "[data-thread=T1] pre.bg-base-200.p-2.text-xs.rounded-field.overflow-x-auto"
+    excerpt = ~s([data-thread=T1] pre[class="#{@code_excerpt}"])
+
     assert has_element?(view, excerpt, "fn named() {}")
-    refute has_element?(view, ~s([data-thread=T1] pre[class*="m-"]))
-    refute has_element?(view, ~s([data-thread=T1] pre[class*="my-"]))
+  end
+
+  test "a Draft card's suggestion is a Code excerpt with no margin of its own", %{view: view} do
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    excerpt = ~s(#publish [data-left-out] pre[class="#{@code_excerpt} text-base-content/70"])
+
+    assert has_element?(view, excerpt, "fn named() {}")
   end
 
   test "a Thread and a Draft card are the one Card", %{view: view} do
@@ -163,11 +174,9 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     render_async(view)
 
     card = ".rounded-box.border.border-base-300.bg-base-100.p-3"
+
     assert has_element?(view, "[data-thread=T1]#{card}")
     assert has_element?(view, "#publish [data-left-out]#{card}")
-
-    excerpt = "#publish [data-left-out] pre.bg-base-200.p-2.text-xs.rounded-field"
-    assert has_element?(view, excerpt, "fn named() {}")
   end
 
   test "the Publish dialog anchors a Draft with a label, sent or left out", %{view: view} do

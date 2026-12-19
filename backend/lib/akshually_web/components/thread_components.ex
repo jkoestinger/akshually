@@ -116,7 +116,7 @@ defmodule AkshuallyWeb.ThreadComponents do
         <p :if={comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
         <pre :if={comment.suggestion} class="overflow-x-auto rounded-field bg-base-200 p-2 text-xs">{comment.suggestion}</pre>
         <div
-          :if={Reviewing.draft?(comment) or Reviewing.agent_draft?(comment) or comment.published_at}
+          :if={editable?(comment) or comment.published_at}
           class="mt-1 flex items-center gap-2 text-xs"
         >
           <span :if={Reviewing.draft?(comment)} class="badge badge-sm badge-outline">Draft</span>
