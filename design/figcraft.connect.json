@@ -544,12 +544,12 @@
       "source": "backend/lib/akshually_web/components/core_components.ex",
       "values": {
         "width": {
-          "default": "",
-          "2xl": " class=\"max-w-2xl\""
+          "default": " title=\"Keyboard shortcuts\"",
+          "2xl": " title=\"Publish review\" class=\"max-w-2xl\""
         }
       },
       "notes": "AkshuallyWeb.CoreComponents.modal_box/1\nThe component carries the Dialog title (an h2). The dialog's own element stays with the caller: a dialog.modal the browser opens (the Shortcuts dialog), or a div.modal.modal-open the server draws (the Publish dialog). So do the backdrop and the modal-action, which the component has no slot for.",
-      "template": "<.modal_box title=\"Keyboard shortcuts\"{width}>\n  <%!-- content --%>\n</.modal_box>"
+      "template": "<.modal_box{width}>\n  <%!-- content --%>\n</.modal_box>"
     },
     {
       "component": "No Session",
