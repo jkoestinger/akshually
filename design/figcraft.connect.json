@@ -242,10 +242,10 @@
       "component": "File header",
       "language": "raw",
       "importPath": "",
-      "name": "FileHeader",
+      "name": "FileDiff.file_header",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "inline in AkshuallyWeb.SessionLive.FileDiff.render/1\nThe h2 of a file's section: fold toggle, path, status Badge, Generated file and Large file Badges (badge-outline in the design, badge-ghost in the code today), Rendered or Diff, Comment on file, Viewed.",
-      "template": "<%!-- File header: inline in FileDiff.render/1, no function component --%>"
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.file_header/1\nThe h2 of a file's section: fold toggle, path, status Badge, Generated file and Large file Badges (badge-outline), Rendered or Diff, Comment on file, Viewed. folded, the Rendered view and Viewed are the File's state; the fold toggle's event goes to `target`, the File.",
+      "template": "<.file_header\n  file={@file}\n  folded={@folded}\n  rendered?={@rendered != nil}\n  open?={@open?}\n  viewed?={@viewed?}\n  target={@myself}\n/>"
     },
     {
       "component": "Flash",
@@ -451,29 +451,29 @@
       "component": "Labelled control",
       "language": "raw",
       "importPath": "",
-      "name": "label",
-      "source": "backend/assets/css/app.css",
+      "name": "CoreComponents.labelled_control",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
       "values": {
         "control": {
-          "checkbox": "type=\"checkbox\" class=\"checkbox checkbox-xs\"",
-          "radio": "type=\"radio\" name=\"verdict\" class=\"radio radio-sm\""
+          "checkbox": "type=\"checkbox\" class=\"gap-1 text-xs\"",
+          "radio": "type=\"radio\" class=\"gap-2 text-sm\" name=\"verdict\""
         },
         "checked": {
           "true": " checked",
           "false": ""
         }
       },
-      "notes": "class: label (daisyUI)\ncheckbox is Viewed (checkbox-xs, text-xs, gap-1); radio is a Verdict (radio-sm, gap-2).",
-      "template": "<label class=\"label cursor-pointer gap-1\">\n  <input {control}{checked} /> {label}\n</label>"
+      "notes": "AkshuallyWeb.CoreComponents.labelled_control/1\ncheckbox is Viewed (checkbox-xs, text-xs, gap-1); radio is a Verdict (radio-sm, text-sm, gap-2), which AkshuallyWeb.SessionLive.PublishDialog still writes out as a label and an input. The input's classes come from the type; its events and data attributes are passed with the call.",
+      "template": "<.labelled_control {control}{checked}>\n  {label}\n</.labelled_control>"
     },
     {
       "component": "Line button",
       "language": "raw",
       "importPath": "",
-      "name": "FileDiff.hit",
+      "name": "FileDiff.line_button",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.hit/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover is that rule's, mapped to nothing.",
-      "template": "<.hit path={@path} side=\"new\" number={@line.new} />"
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.line_button/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover is that rule's, mapped to nothing.",
+      "template": "<.line_button path={@path} side=\"new\" number={@line.new} />"
     },
     {
       "component": "Link",
@@ -624,10 +624,10 @@
       "component": "Rendered block",
       "language": "raw",
       "importPath": "",
-      "name": "RenderedBlock",
-      "source": "backend/assets/css/app.css",
-      "notes": "inline in AkshuallyWeb.SessionLive.FileDiff.render/1\nThe HTML of a block of the markdown file, made by Akshually.Markdown.to_html/1 and drawn in div.rendered-block (data-changed when it holds changed lines). Its styles are the .rendered rules in backend/assets/css/app.css.",
-      "template": "<%!-- Rendered block: HTML from markdown in div.rendered-block in FileDiff.render/1, styled by the .rendered rules of backend/assets/css/app.css, no function component --%>"
+      "name": "FileDiff.rendered_block",
+      "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.rendered_block/1\nThe HTML of a block of the markdown file, made by Akshually.Markdown.to_html/1 and drawn in div.rendered-block (data-changed when it holds changed lines). Its styles are the .rendered rules in backend/assets/css/app.css.",
+      "template": "<.rendered_block :for={block <- @rendered.blocks} block={block} marks={@marks} />"
     },
     {
       "component": "Search bar",
@@ -693,10 +693,10 @@
       "component": "Side by side row",
       "language": "raw",
       "importPath": "",
-      "name": "FileDiff.row",
+      "name": "FileDiff.side_by_side_row",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.row/1\nDraws each side with the private AkshuallyWeb.SessionLive.FileDiff.cell/1; a hunk header or note across both is a diff_line.",
-      "template": "<.row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />"
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1\nDraws each side with the private AkshuallyWeb.SessionLive.FileDiff.cell/1; a hunk header or note across both is a diff_line.",
+      "template": "<.side_by_side_row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />"
     },
     {
       "component": "Sidebar",

@@ -194,7 +194,7 @@ Seen on [`renders/atoms.png`](renders/atoms.png). The nine Icons are on [`render
 | Card | A bordered box on `base-100` with `p-3`: the Thread, the Forge's Thread, the Draft card and the Composer; a File keeps the border without padding or fill. | class `rounded-box` (Tailwind) |
 | Loading bar | The bar at the top of the Window while a page loads. | **pointer**: the topbar library, configured in `backend/assets/js/app.js` |
 | Gutter | The line numbers and the `+` or `-` mark of a diff line, stacked or side by side. | class `viewer-line` (app.css; the gutter is its `::before`) |
-| Line button | The invisible button over a line number that starts a Thread on that line, tinted on hover. | private `AkshuallyWeb.SessionLive.FileDiff.hit/1` |
+| Line button | The invisible button over a line number that starts a Thread on that line, tinted on hover. | private `AkshuallyWeb.SessionLive.FileDiff.line_button/1` |
 | Wrapped-line arrow | The arrow repeated in the gutter for each further visual line of a wrapped line. | class `viewer-sbs` (app.css; the arrow is the `::after` of a `viewer-code` inside it) |
 | Search match | The outline laid over a line that holds a Search match; the current match is filled. | class (an attribute selector of `app.css`): `data-search="match"` or `data-search="current"` |
 | Code text | Code in the mono font, one text layer per syntax colour. | class `viewer-code` (app.css) |
@@ -218,15 +218,15 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 | Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk, a code block in markdown. | class `bg-base-200` (Tailwind) |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.conversation/1` |
 | Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | **pointer**: inline in `AkshuallyWeb.ThreadComponents.conversation/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
-| Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | class `label` (daisyUI) |
+| Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed; the Verdicts are still written out in `AkshuallyWeb.SessionLive.PublishDialog`) |
 | Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | **pointer**: inline in `AkshuallyWeb.SessionLive.Sidebar.window/1` |
 | Flash | A message in the Window's corner: an Alert with an icon, the message, an optional title and a close button. | call `AkshuallyWeb.CoreComponents.flash/1` |
-| File header | The header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, Rendered or Diff, Comment on file, Viewed. | **pointer**: inline in `AkshuallyWeb.SessionLive.FileDiff.render/1` |
+| File header | The header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, Rendered or Diff, Comment on file, Viewed. | private `AkshuallyWeb.SessionLive.FileDiff.file_header/1` |
 | Draft card | A Draft in the Publish dialog: a Card with where the Draft is, its body and its suggestion. | private `AkshuallyWeb.SessionLive.PublishDialog.draft_card/1` |
 | Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.bar/1` |
 | Diff line | One line of a file in the stacked layout: Gutter, Line buttons and Code text; context, added, removed, hunk header and note. | private `AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
-| Side by side row | One row of a file in the side by side layout: two cells with a rule between them; an empty cell, a wrapped line, a hunk header. | private `AkshuallyWeb.SessionLive.FileDiff.row/1` |
-| Rendered block | One block of a markdown file's Rendered view: heading, paragraph, list, code, table or quote, tinted when it holds changed lines. | **pointer**: inline in `AkshuallyWeb.SessionLive.FileDiff.render/1`; its styles are `.rendered` in `backend/assets/css/app.css` |
+| Side by side row | One row of a file in the side by side layout: two cells with a rule between them; an empty cell, a wrapped line, a hunk header. | private `AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1` |
+| Rendered block | One block of a markdown file's Rendered view: heading, paragraph, list, code, table or quote, tinted when it holds changed lines. | private `AkshuallyWeb.SessionLive.FileDiff.rendered_block/1`; its styles are `.rendered` in `backend/assets/css/app.css` |
 ### Organisms
 
 Seen on [`renders/organisms.png`](renders/organisms.png).
