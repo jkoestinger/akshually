@@ -136,25 +136,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
       >
         Shortcuts
       </button>
-      <%!-- Its open state belongs to the browser. --%>
-      <dialog id="shortcuts" phx-update="ignore" class="modal">
-        <div class="modal-box">
-          <h2 class="text-lg font-semibold">Keyboard shortcuts</h2>
-          <section :for={{group, keys} <- @shortcuts} class="mt-3">
-            <h3 class="text-sm font-semibold text-base-content/70">{group}</h3>
-            <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <%= for {key, what} <- keys do %>
-                <dt class="text-sm"><kbd class="kbd kbd-sm">{key}</kbd></dt>
-                <dd class="text-sm">{what}</dd>
-              <% end %>
-            </dl>
-          </section>
-          <form method="dialog" class="modal-action">
-            <button class="btn">Done</button>
-          </form>
-        </div>
-        <form method="dialog" class="modal-backdrop"><button>close</button></form>
-      </dialog>
+      <.shortcuts_dialog shortcuts={@shortcuts} />
       <script :type={Phoenix.LiveView.ColocatedHook} name=".ReadingKeys">
         // The keys of the diff, Thread to Thread and hunk to hunk and file to file. What they
         // do is the server's (Threads) or the page's (scrolling); they are ignored while a
@@ -276,6 +258,38 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
         }
       </script>
     </div>
+    """
+  end
+
+  attr :shortcuts, :list, required: true, doc: "`{group, [{key, what}]}`, in order"
+
+  # Its open state belongs to the browser.
+  defp shortcuts_dialog(assigns) do
+    ~H"""
+    <dialog id="shortcuts" phx-update="ignore" class="modal">
+      <.modal_box title="Keyboard shortcuts">
+        <section :for={{group, keys} <- @shortcuts} class="mt-3">
+          <h3 class="text-sm font-semibold text-base-content/70">{group}</h3>
+          <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <.shortcut_row :for={{key, what} <- keys} key={key} what={what} />
+          </dl>
+        </section>
+        <form method="dialog" class="modal-action">
+          <button class="btn">Done</button>
+        </form>
+      </.modal_box>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
+    """
+  end
+
+  attr :key, :string, required: true
+  attr :what, :string, required: true
+
+  defp shortcut_row(assigns) do
+    ~H"""
+    <dt class="text-sm"><kbd class="kbd kbd-sm">{@key}</kbd></dt>
+    <dd class="text-sm">{@what}</dd>
     """
   end
 end

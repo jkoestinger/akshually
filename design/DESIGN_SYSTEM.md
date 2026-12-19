@@ -44,7 +44,7 @@ The terms of atomic design live here and nowhere else. The product's terms are i
 - **Scale step**: a step of Tailwind's spacing, type, border-width or opacity scale that the app uses (`p-3`, `text-sm`, `border-l-4`, `opacity-70`), and its variable in the file.
 - **Muted**: text in `base-content` at 70 %, set on the text and not on its element.
 - **The four text roles**: section heading, label, page title and dialog title ([Text](#text)).
-- **Link**: what ties a component to the code that draws it. Five kinds, in [section 6](#6-components). A **pointer** is a link that only says where the markup lives, because no function component draws it.
+- **Link**: what ties a component to the code that draws it. Five kinds, in [section 6](#6-components). A **pointer** is a link that only says where the markup lives, because no template draws it: a library does.
 
 A component name that is not a glossary term (Code excerpt, Card, Comment form) is defined by its line in the Components tables.
 
@@ -61,7 +61,7 @@ A **Template** is the arrangement of Organisms in the Window, with placeholder c
 Two more rules:
 
 - **One design component per function component**, and one shared component for markup that has none. Two function components that draw the same thing stay two components (the Thread and the Forge's Thread), with their differences drawn as they are.
-- **Inline markup is a component anyway**, named after its glossary term. That it has no function component only shows in its link, which is a pointer.
+- **Markup that no template draws is a component anyway**, named after its glossary term, with a pointer for its link. The Loading bar is the only one: the topbar library draws it.
 
 The Icons are Atoms by these tests. They are built on the Tokens page, beside the variables they are drawn with, and their rows are in the Atoms table.
 
@@ -167,9 +167,9 @@ The **link** of a component is in the file's code connect and in `design/figcraf
 | LiveComponent | a LiveComponent | the `<.live_component module={...} id={...} ... />` call |
 | private | a `defp` function component | its call inside its module; it can't be called from elsewhere |
 | class | an element with a daisyUI or Tailwind class, or a class or attribute selector of `app.css` | the markup to write, with variants and sizes mapped to classes |
-| **pointer** | inline markup with no function component | a HEEx comment saying where the markup lives |
+| **pointer** | markup that no template draws | a HEEx comment saying where the markup lives |
 
-A pointer marks a place where the refactoring of the markup into function components is still to do; a real call replaces it then. Window states have no link: they are Templates with content.
+A pointer is for what the Phoenix code does not draw but configures. Window states have no link: they are Templates with content.
 
 ### Atoms
 
@@ -187,7 +187,7 @@ Seen on [`renders/atoms.png`](renders/atoms.png). The nine Icons are on [`render
 | Kbd | A key cap: `kbd-sm` on a `<kbd>`. | class `kbd` (daisyUI) |
 | Link | A daisyUI link, underlined, with a focus state. | class `link` (daisyUI) |
 | Loading | A daisyUI loading spinner. | class `loading` (daisyUI) |
-| Modal box | A daisyUI modal box, drawn empty: 512 px wide for the shortcuts, 672 px for the Publish dialog. | class `modal-box` (daisyUI) |
+| Modal box | A daisyUI modal box, with its Dialog title (an `h2`) at the top and the rest drawn empty: 512 px wide for the shortcuts, 672 px for the Publish dialog. | call `AkshuallyWeb.CoreComponents.modal_box/1`, which carries the title; each dialog draws its own outer element and its own backdrop and actions |
 | Menu row | A row of a daisyUI menu (default, hover, active), drawn empty. | class `menu` (daisyUI) |
 | Menu title | The title of a daisyUI menu. | class `menu-title` (daisyUI) |
 | Join | A daisyUI join, which holds buttons side by side, drawn empty. | class `join` (daisyUI) |
@@ -218,12 +218,12 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 | Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.comment/1` |
 | Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | private `AkshuallyWeb.ThreadComponents.markdown_body/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
-| Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed; the Verdicts are still written out in `AkshuallyWeb.SessionLive.PublishDialog`) |
+| Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed, and the Verdicts in `AkshuallyWeb.SessionLive.PublishDialog`) |
 | Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | private `AkshuallyWeb.SessionLive.Sidebar.sidebar_row/1` |
 | Flash | A message in the Window's corner: an Alert with an icon, the message, an optional title and a close button. | call `AkshuallyWeb.CoreComponents.flash/1` |
 | File header | The header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, Rendered or Diff, Comment on file, Viewed. | private `AkshuallyWeb.SessionLive.FileDiff.file_header/1` |
 | Draft card | A Draft in the Publish dialog: a Card with where the Draft is, its body and its suggestion. | private `AkshuallyWeb.SessionLive.PublishDialog.draft_card/1` |
-| Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` |
+| Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | private `AkshuallyWeb.SessionLive.ReadingAids.shortcut_row/1` |
 | Diff line | One line of a file in the stacked layout: Gutter, Line buttons and Code text; context, added, removed, hunk header and note. | private `AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
 | Side by side row | One row of a file in the side by side layout: two cells with a rule between them; an empty cell, a wrapped line, a hunk header. | private `AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1` |
 | Rendered block | One block of a markdown file's Rendered view: heading, paragraph, list, code, table or quote, tinted when it holds changed lines. | private `AkshuallyWeb.SessionLive.FileDiff.rendered_block/1`; its styles are `.rendered` in `backend/assets/css/app.css` |
@@ -251,7 +251,7 @@ Seen on [`renders/organisms.png`](renders/organisms.png).
 | Reading aids | The Changeset's totals, Previous and Next Thread, and the Shortcuts button. | call `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` |
 | Reload bar | The Pull Request's state on its Forge, the reload offer, and the Changes shown choice. | call `AkshuallyWeb.SessionLive.Reloading.reload_bar/1` |
 | Search bar | The sticky bar Search opens: the field, the count of matches, Previous, Next and Close. | call `AkshuallyWeb.SessionLive.SearchBar.search_bar/1` |
-| Shortcuts dialog | The keyboard shortcuts, in a native dialog inside the Reading aids. | **pointer**: inline in `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` |
+| Shortcuts dialog | The keyboard shortcuts, in a native dialog inside the Reading aids. | private `AkshuallyWeb.SessionLive.ReadingAids.shortcuts_dialog/1` |
 | Publish dialog | The plan for Publishing a Pull Request's review: Drafts that go out and are left out, Threads to resolve or reopen, the Verdict, the summary. | LiveComponent `AkshuallyWeb.SessionLive.PublishDialog` |
 ### Templates
 

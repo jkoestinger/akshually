@@ -563,4 +563,142 @@ defmodule AkshuallyWeb.PublishLiveTest do
       assert Fake.published() == []
     end
   end
+
+  describe "what the Publish dialog's markup holds in place" do
+    test "is a dialog the server draws: open, with its role and modality", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(
+               view,
+               ~s(div#publish.modal.modal-open[role="dialog"][aria-modal="true"])
+             )
+    end
+
+    test "has a wide box", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(view, "#publish > .modal-box.max-w-2xl")
+    end
+
+    test "has nothing in the dialog but the box", %{view: view} do
+      open_dialog(view)
+
+      refute has_element?(view, "#publish > :not(.modal-box)")
+    end
+
+    test "has no backdrop, so that a click outside does not lose it", %{view: view} do
+      open_dialog(view)
+
+      refute has_element?(view, "#publish .modal-backdrop")
+    end
+
+    test "has its title as the first child of the box, before the Forge's answer", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(
+               view,
+               "#publish > .modal-box > .text-lg.font-semibold:first-child",
+               "Publish review"
+             )
+    end
+
+    test "has a form with the id its tests and styles find it by", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(view, "#publish .modal-box > form#publish-form")
+    end
+
+    test "has its form send a change and a publish to the dialog", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(view, ~s(form#publish-form[phx-change="change"][phx-submit="publish"]))
+    end
+
+    test "has each Verdict as a radio called verdict, in a label that ticks it", %{view: view} do
+      open_dialog(view)
+
+      for verdict <- ~w(approve request_changes feedback) do
+        radio = ~s(input.radio.radio-sm[type="radio"][name="verdict"][value="#{verdict}"])
+        assert has_element?(view, "fieldset > label.label.cursor-pointer > #{radio}")
+      end
+    end
+
+    test "ticks the Verdict the human picked", %{view: view} do
+      open_dialog(view)
+
+      view |> element("#publish-form") |> render_change(%{verdict: "request_changes"})
+
+      assert has_element?(
+               view,
+               ~s(#publish input[name="verdict"][value="request_changes"][checked])
+             )
+
+      refute has_element?(view, ~s(#publish input[name="verdict"][value="approve"][checked]))
+    end
+
+    test "has the summary as a field called summary, which keeps what was typed", %{view: view} do
+      open_dialog(view)
+
+      view |> element("#publish-form") |> render_change(%{summary: "Two things."})
+
+      assert has_element?(
+               view,
+               ~s(#publish-form textarea.textarea.w-full[name="summary"]),
+               "Two things."
+             )
+    end
+
+    test "has its buttons in a row inside the form, Cancel before Publish", %{view: view} do
+      open_dialog(view)
+
+      cancel = ~s(button.btn.btn-ghost[type="button"][phx-click="cancel"])
+
+      assert has_element?(
+               view,
+               ~s(#publish-form > .modal-action > #{cancel} + button.btn.btn-primary[type="submit"])
+             )
+    end
+
+    test "holds Publish back while no Verdict is picked", %{view: view} do
+      open_dialog(view)
+
+      assert has_element?(view, ~s(#publish-form button[type="submit"][disabled]))
+    end
+
+    test "lets Publish go once a Verdict is picked", %{view: view} do
+      open_dialog(view)
+
+      view |> element("#publish-form") |> render_change(%{verdict: "feedback"})
+
+      refute has_element?(view, ~s(#publish-form button[type="submit"][disabled]))
+    end
+
+    test "says in an Alert in the box why the Forge can't be asked", %{view: view, pr: pr} do
+      Fake.fail(pr, {:http, %Host{host: "github.com"}, "timeout"})
+
+      open_dialog(view)
+
+      assert has_element?(view, "#publish .modal-box > div[role=alert].alert.alert-error")
+    end
+
+    test "draws no form when the Forge can't be asked", %{view: view, pr: pr} do
+      Fake.fail(pr, {:http, %Host{host: "github.com"}, "timeout"})
+
+      open_dialog(view)
+
+      refute has_element?(view, "#publish-form")
+    end
+
+    test "has a Close button in the box when the Forge can't be asked, which cancels",
+         %{view: view, pr: pr} do
+      Fake.fail(pr, {:http, %Host{host: "github.com"}, "timeout"})
+      open_dialog(view)
+
+      view
+      |> element(~s(#publish .modal-box > button.btn[phx-click="cancel"]), "Close")
+      |> render_click()
+
+      refute has_element?(view, "#publish")
+    end
+  end
 end
