@@ -35,10 +35,22 @@ pub struct Asset {
 pub enum UpdateError {
     /// The request to `url` got no answer, or its body couldn't be read.
     #[error("can't reach {url}: {message}")]
-    Http { url: String, message: String },
+    Http {
+        /// The URL that couldn't be reached.
+        url: String,
+        /// The underlying HTTP or transport error message.
+        message: String,
+    },
     /// `url` answered with a status other than 2xx; `message` is GitHub's, or the body.
     #[error("{url} answered {status}: {message}")]
-    Api { url: String, status: u16, message: String },
+    Api {
+        /// The URL that answered with an error status.
+        url: String,
+        /// The non-2xx HTTP status code.
+        status: u16,
+        /// GitHub's error message or the response body.
+        message: String,
+    },
     /// The releases list isn't the JSON GitHub sends.
     #[error("GitHub's list of akshually Releases makes no sense: {0}")]
     Unexpected(String),
@@ -47,7 +59,12 @@ pub enum UpdateError {
     NoPlatform,
     /// The Release has no asset `name`, this platform's.
     #[error("Release {tag} has no {name} for this platform")]
-    NoAsset { tag: String, name: String },
+    NoAsset {
+        /// The Release's tag, such as `v0.1.0`.
+        tag: String,
+        /// The expected asset file name for this platform.
+        name: String,
+    },
     /// The Release, by tag, has no `SHA256SUMS`.
     #[error("Release {0} has no SHA256SUMS to check its assets against")]
     NoChecksums(String),
@@ -63,13 +80,26 @@ pub enum UpdateError {
          script: {INSTALL_SCRIPT}",
         path.display()
     )]
-    NotWritable { path: std::path::PathBuf },
+    NotWritable {
+        /// The install path or directory that couldn't be written to.
+        path: std::path::PathBuf,
+    },
     /// The asset `name` couldn't be unpacked, or doesn't hold akshually.
     #[error("can't unpack {name}: {message}")]
-    Unpack { name: String, message: String },
+    Unpack {
+        /// The asset file name that failed to unpack.
+        name: String,
+        /// Why unpacking or locating the binary failed.
+        message: String,
+    },
     /// Writing the Update at `path` failed.
     #[error("can't install to {}: {source}", path.display())]
-    Io { path: std::path::PathBuf, source: std::io::Error },
+    Io {
+        /// The path where installing the Update failed.
+        path: std::path::PathBuf,
+        /// The underlying I/O error.
+        source: std::io::Error,
+    },
 }
 
 /// The install script, which installs where an Update can write (ADR 0003).

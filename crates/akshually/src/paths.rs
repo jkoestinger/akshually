@@ -13,6 +13,7 @@ pub struct Paths {
 }
 
 impl Paths {
+    /// Builds [`Paths`] from explicit `state` and `runtime` directories.
     pub fn new(state: impl Into<PathBuf>, runtime: impl Into<PathBuf>) -> Self {
         Paths { state: state.into(), runtime: runtime.into() }
     }
