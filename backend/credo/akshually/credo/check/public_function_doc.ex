@@ -15,6 +15,8 @@ defmodule Akshually.Credo.Check.PublicFunctionDoc do
       """
     ]
 
+  alias Akshually.Credo.AstHelpers
+
   @public_defs [:def, :defmacro, :defdelegate]
   @private_defs [:defp, :defmacrop]
 
@@ -40,11 +42,7 @@ defmodule Akshually.Credo.Check.PublicFunctionDoc do
   defp walk_top(_, ctx), do: ctx
 
   defp walk_module_body(body, ctx) do
-    statements =
-      case body do
-        {:__block__, _, list} when is_list(list) -> list
-        single -> [single]
-      end
+    statements = AstHelpers.unwrap_block(body)
 
     state = %{ctx: ctx, documented: MapSet.new(), pending_doc?: false, pending_impl?: false}
     final = Enum.reduce(statements, state, &check_statement/2)
@@ -72,7 +70,7 @@ defmodule Akshually.Credo.Check.PublicFunctionDoc do
   end
 
   defp check_statement({keyword, meta, [head | _]}, state) when keyword in @public_defs do
-    case extract_signature(head) do
+    case AstHelpers.extract_signature(head) do
       {:ok, {name, arity} = sig} ->
         cond do
           state.pending_doc? or state.pending_impl? ->
@@ -109,22 +107,10 @@ defmodule Akshually.Credo.Check.PublicFunctionDoc do
 
   defp check_statement(_other, state), do: state
 
-  defp extract_signature({:when, _, [head | _]}), do: extract_signature(head)
-
-  defp extract_signature({name, _, args}) when is_atom(name) and is_list(args) do
-    {:ok, {name, length(args)}}
-  end
-
-  defp extract_signature({name, _, nil}) when is_atom(name) do
-    {:ok, {name, 0}}
-  end
-
-  defp extract_signature(_), do: :error
-
   defp issue_for(ctx, meta, name, arity) do
     format_issue(
       ctx,
-      message: "Public function `#{name}/#{arity}` should have a `@doc` attribute.",
+      message: "public function `#{name}/#{arity}` should have a `@doc` attribute",
       trigger: name,
       line_no: meta[:line]
     )

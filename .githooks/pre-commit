@@ -26,7 +26,7 @@ has_backend=0
 has_rust=0
 staged_scripts=()
 
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
     [[ -n $path ]] || continue
     case "$path" in
         backend/*) has_backend=1 ;;
@@ -34,14 +34,14 @@ while IFS= read -r path; do
     case "$path" in
         crates/* | Cargo.toml | Cargo.lock | rustfmt.toml | rust-toolchain.toml | *.rs) has_rust=1 ;;
     esac
-done < <(git diff --cached --name-only)
+done < <(git diff --cached --name-only -z)
 
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
     [[ -n $path ]] || continue
     case "$path" in
-        *.sh | .githooks/*) staged_scripts+=("$path") ;;
+        *.sh | .githooks/pre-commit | .githooks/commit-msg) staged_scripts+=("$path") ;;
     esac
-done < <(git diff --cached --name-only --diff-filter=ACMR)
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
 
 if [[ $has_backend -eq 1 ]]; then
     start_ms=$(now_ms)

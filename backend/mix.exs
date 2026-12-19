@@ -156,15 +156,21 @@ defmodule Akshually.MixProject do
   end
 
   # Configures git to use the repository's tracked hooks in `.githooks/`.
-  # Skips when not inside a git worktree (such as an exported source archive).
+  # Skips when `git` is unavailable or when not inside a git worktree (such as an exported source archive).
   defp configure_git_hooks(_args) do
-    case System.cmd("git", ["rev-parse", "--git-dir"], stderr_to_stdout: true) do
-      {_, 0} ->
-        {_out, 0} = System.cmd("git", ["config", "core.hooksPath", ".githooks"])
+    case System.find_executable("git") do
+      nil ->
         :ok
 
-      _ ->
-        :ok
+      git ->
+        case System.cmd(git, ["rev-parse", "--git-dir"], stderr_to_stdout: true) do
+          {_, 0} ->
+            {_out, 0} = System.cmd(git, ["config", "core.hooksPath", ".githooks"])
+            :ok
+
+          _ ->
+            :ok
+        end
     end
   end
 end

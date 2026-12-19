@@ -50,23 +50,25 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandardsTest do
     ])
   end
 
-  test "flags slot missing required: option" do
+  test "flags slot missing required: option, including when default: is given" do
     """
     defmodule SampleComponents do
       use Phoenix.Component
 
       slot :inner_block
       slot :actions, doc: "buttons"
+      slot :footer, default: []
 
       def card(assigns), do: ~H"<div>{render_slot(@inner_block)}</div>"
     end
     """
     |> to_source_file()
     |> run_check(LiveViewComponentStandards)
-    |> assert_issues(2)
+    |> assert_issues(3)
     |> assert_issues_match([
       %{line_no: 4, trigger: "slot"},
-      %{line_no: 5, trigger: "slot"}
+      %{line_no: 5, trigger: "slot"},
+      %{line_no: 6, trigger: "slot"}
     ])
   end
 
@@ -150,6 +152,21 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandardsTest do
     |> refute_issues()
   end
 
+  test "allows a static function component with literal @ such as an email address" do
+    """
+    defmodule SampleComponents do
+      use Phoenix.Component
+
+      defp contact_link(assigns) do
+        ~H"<a href=\\"mailto:hi@example.com\\">hi@example.com</a>"
+      end
+    end
+    """
+    |> to_source_file()
+    |> run_check(LiveViewComponentStandards)
+    |> refute_issues()
+  end
+
   test "flags atomic-design level terminology in doc strings and identifiers of UI modules" do
     """
     defmodule SampleAtomComponents do
@@ -172,6 +189,34 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandardsTest do
       %{line_no: 2, trigger: "organism"},
       %{line_no: 7, trigger: "molecule"},
       %{line_no: 8, trigger: "atom_card"}
+    ])
+  end
+
+  test "flags atomic-design terminology in UI function bodies without flagging Elixir atom builtins" do
+    """
+    defmodule SampleComponents do
+      use Phoenix.Component
+
+      attr :kind, :atom, required: true
+      attr :label, :string, required: true
+
+      def card(assigns) do
+        molecule_class = "organism-panel"
+        _ = is_atom(assigns.kind)
+        _ = Atom.to_string(assigns.kind)
+        _ = String.to_atom(assigns.label)
+        _ = String.to_existing_atom(assigns.label)
+
+        ~H"<div class={molecule_class}>{@label}</div>"
+      end
+    end
+    """
+    |> to_source_file()
+    |> run_check(LiveViewComponentStandards)
+    |> assert_issues(2)
+    |> assert_issues_match([
+      %{line_no: 8, trigger: "molecule_class"},
+      %{line_no: 8, trigger: "organism"}
     ])
   end
 

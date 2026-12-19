@@ -24,7 +24,7 @@ pub enum Anchor {
     Lines {
         /// Path of the file in the Changeset.
         path: String,
-        /// Which side of the diff (`Old` or `New`) the line numbers refer to.
+        /// Which side of the Changeset (`Old` or `New`) the line numbers refer to.
         side: Side,
         /// First anchored line (1-based, inclusive).
         start: u32,

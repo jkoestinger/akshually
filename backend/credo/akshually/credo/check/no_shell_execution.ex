@@ -37,7 +37,7 @@ defmodule Akshually.Credo.Check.NoShellExecution do
   defp issue_for(ctx, meta, trigger) do
     format_issue(
       ctx,
-      message: "Avoid `#{trigger}`; pass arguments as a list with `System.cmd/3`.",
+      message: "avoid `#{trigger}`; pass arguments as a list with `System.cmd/3`",
       trigger: trigger,
       line_no: meta[:line]
     )

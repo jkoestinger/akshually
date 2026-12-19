@@ -4,11 +4,12 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
 
   - Every `attr` declaration includes `required: true` or `default:` (global `:global`
     attributes are exempt).
-  - Every `slot` declaration includes an explicit `required:` option (or `default:`).
+  - Every `slot` declaration includes an explicit `required:` option.
   - Every function component rendering `~H` declares at least one `attr` or `slot`,
     exempting `Layouts.window/1` and LiveView `render/1` callbacks.
   - Atomic-design level terminology (`atom`, `molecule`, `organism`) does not appear in
-    UI module names, function names, attribute/slot names, or `@moduledoc`/`@doc` strings.
+    UI module names, function names, function bodies, attribute/slot names, or
+    `@moduledoc`/`@doc` strings.
   """
 
   use Credo.Check,
@@ -22,7 +23,10 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
       """
     ]
 
+  alias Akshually.Credo.AstHelpers
+
   @atomic_word_regex ~r/\b(atoms?|molecules?|organisms?)\b/i
+  @heex_assign_regex ~r/(?<![a-zA-Z0-9_])@[a-z_][a-zA-Z0-9_?!]*/
   @atomic_ident_segments MapSet.new([
                            "atom",
                            "atoms",
@@ -31,7 +35,6 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
                            "organism",
                            "organisms"
                          ])
-  @elixir_atom_builtins MapSet.new(["is_atom", "to_atom", "to_existing_atom"])
   @ui_use_modules [
     [:Phoenix, :Component],
     [:Phoenix, :LiveView],
@@ -53,7 +56,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   end
 
   defp walk_top({:defmodule, mod_meta, [mod_alias, [do: body]]}, ctx) do
-    statements = unwrap_block(body)
+    statements = AstHelpers.unwrap_block(body)
 
     if ui_module?(statements) do
       mod_parts = alias_parts(mod_alias)
@@ -131,9 +134,12 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   end
 
   defp check_statement({kind, meta, [head, [do: body]]}, state) when kind in [:def, :defp] do
-    case extract_signature(head) do
+    case AstHelpers.extract_signature(head) do
       {:ok, {name, arity}} ->
-        ctx = check_identifier_name(state.ctx, name, meta[:line])
+        ctx =
+          state.ctx
+          |> check_identifier_name(name, meta[:line])
+          |> check_body(body, meta[:line])
 
         state =
           if arity == 1 and state.pending_decl? do
@@ -159,7 +165,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   end
 
   defp check_statement({kind, meta, [head]}, state) when kind in [:def, :defp] do
-    case extract_signature(head) do
+    case AstHelpers.extract_signature(head) do
       {:ok, {name, _arity}} ->
         ctx = check_identifier_name(state.ctx, name, meta[:line])
         %{state | ctx: ctx}
@@ -189,7 +195,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
         issue =
           format_issue(
             state.ctx,
-            message: "Function component `#{name}/1` should declare its `attr` or `slot` inputs.",
+            message: "function component `#{name}/1` should declare its `attr` or `slot` inputs",
             trigger: name,
             line_no: line_no
           )
@@ -259,7 +265,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
       |> check_identifier_name(name, meta[:line])
       |> check_doc_opt([opts], meta[:line])
 
-    if Keyword.has_key?(opts, :required) or Keyword.has_key?(opts, :default) do
+    if Keyword.has_key?(opts, :required) do
       ctx
     else
       put_issue(ctx, slot_issue(ctx, meta[:line], name))
@@ -269,7 +275,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   defp check_slot_block(ctx, nil), do: ctx
 
   defp check_slot_block(ctx, block) do
-    Enum.reduce(unwrap_block(block), ctx, fn
+    Enum.reduce(AstHelpers.unwrap_block(block), ctx, fn
       {:attr, meta, args}, acc when is_list(args) -> check_attr(acc, meta, args)
       _, acc -> acc
     end)
@@ -294,7 +300,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   defp check_identifier_name(ctx, name, line_no) when is_atom(name) do
     name_str = Atom.to_string(name)
 
-    if not MapSet.member?(@elixir_atom_builtins, name_str) and atomic_identifier?(name_str) do
+    if atomic_identifier?(name_str) do
       put_issue(ctx, atomic_term_issue(ctx, line_no, name_str))
     else
       ctx
@@ -302,6 +308,78 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   end
 
   defp check_identifier_name(ctx, _, _), do: ctx
+
+  defp check_body(ctx, {:sigil_H, meta, [{:<<>>, _, parts}, _]}, line_no) when is_list(parts) do
+    sigil_line = meta[:line] || line_no
+
+    Enum.reduce(parts, ctx, fn
+      part, acc when is_binary(part) ->
+        sanitised = Regex.replace(~r/\bAtom\.[a-z_][a-zA-Z0-9_?!]*|:atom\b/, part, "")
+        check_doc_string(acc, sanitised, sigil_line)
+
+      part, acc ->
+        check_body(acc, part, sigil_line)
+    end)
+  end
+
+  defp check_body(ctx, str, line_no) when is_binary(str) do
+    check_doc_string(ctx, str, line_no)
+  end
+
+  defp check_body(ctx, {:__aliases__, meta, parts} = node, line_no) when is_list(parts) do
+    if parts in [[:Atom], [:"Elixir", :Atom]] do
+      ctx
+    else
+      check_module_name(ctx, node, Keyword.put_new(meta, :line, line_no))
+    end
+  end
+
+  defp check_body(ctx, {{:., dot_meta, [target, fun]}, call_meta, args}, line_no)
+       when is_atom(fun) and is_list(args) do
+    call_line = call_meta[:line] || dot_meta[:line] || line_no
+
+    ctx =
+      if fun in [:is_atom, :to_atom, :to_existing_atom] do
+        ctx
+      else
+        check_identifier_name(ctx, fun, call_line)
+      end
+
+    ctx
+    |> check_body(target, call_line)
+    |> check_body(args, call_line)
+  end
+
+  defp check_body(ctx, {name, meta, context}, line_no)
+       when is_atom(name) and is_atom(context) do
+    var_line = meta[:line] || line_no
+    check_identifier_name(ctx, name, var_line)
+  end
+
+  defp check_body(ctx, {name, meta, args}, line_no) when is_atom(name) and is_list(args) do
+    call_line = meta[:line] || line_no
+
+    ctx =
+      if name in [:is_atom, :to_atom, :to_existing_atom] do
+        ctx
+      else
+        check_identifier_name(ctx, name, call_line)
+      end
+
+    check_body(ctx, args, call_line)
+  end
+
+  defp check_body(ctx, {left, right}, line_no) do
+    ctx
+    |> check_body(left, line_no)
+    |> check_body(right, line_no)
+  end
+
+  defp check_body(ctx, list, line_no) when is_list(list) do
+    Enum.reduce(list, ctx, &check_body(&2, &1, line_no))
+  end
+
+  defp check_body(ctx, _other, _line_no), do: ctx
 
   defp atomic_identifier?(str) do
     str
@@ -332,7 +410,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
         {:sigil_H, _, [{:<<>>, _, parts}, _]} = node, acc ->
           reads? =
             Enum.any?(parts, fn
-              part when is_binary(part) -> String.contains?(part, "@")
+              part when is_binary(part) -> Regex.match?(@heex_assign_regex, part)
               _ -> false
             end)
 
@@ -345,28 +423,13 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
     found?
   end
 
-  defp unwrap_block({:__block__, _, list}) when is_list(list), do: list
-  defp unwrap_block(single), do: [single]
-
   defp alias_parts({:__aliases__, _, parts}) when is_list(parts), do: parts
   defp alias_parts(_), do: []
-
-  defp extract_signature({:when, _, [head | _]}), do: extract_signature(head)
-
-  defp extract_signature({name, _, args}) when is_atom(name) and is_list(args) do
-    {:ok, {name, length(args)}}
-  end
-
-  defp extract_signature({name, _, nil}) when is_atom(name) do
-    {:ok, {name, 0}}
-  end
-
-  defp extract_signature(_), do: :error
 
   defp attr_issue(ctx, line_no, name) do
     format_issue(
       ctx,
-      message: "`attr :#{name}` must specify `required: true` or a `default:` value.",
+      message: "`attr :#{name}` must specify `required: true` or a `default:` value",
       trigger: "attr",
       line_no: line_no
     )
@@ -375,7 +438,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
   defp slot_issue(ctx, line_no, name) do
     format_issue(
       ctx,
-      message: "`slot :#{name}` must specify `required: true` or `required: false`.",
+      message: "`slot :#{name}` must specify `required: true` or `required: false`",
       trigger: "slot",
       line_no: line_no
     )
@@ -385,7 +448,7 @@ defmodule Akshually.Credo.Check.LiveViewComponentStandards do
     format_issue(
       ctx,
       message:
-        "Avoid atomic-design level terminology (`#{trigger}`) in UI code and docs; keep levels in `design/DESIGN_SYSTEM.md`.",
+        "avoid atomic-design level terminology (`#{trigger}`) in UI code and docs; keep levels in `design/DESIGN_SYSTEM.md`",
       trigger: trigger,
       line_no: line_no
     )

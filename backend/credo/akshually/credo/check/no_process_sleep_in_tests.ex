@@ -64,7 +64,7 @@ defmodule Akshually.Credo.Check.NoProcessSleepInTests do
     format_issue(
       ctx,
       message:
-        "Avoid `Process.sleep/1` in tests; synchronise on a message or condition, or document why with `# credo:allow-sleep: <reason>`.",
+        "avoid `Process.sleep/1` in tests; synchronise on a message or condition, or document why with `# credo:allow-sleep: <reason>`",
       trigger: "Process.sleep",
       line_no: line_no
     )

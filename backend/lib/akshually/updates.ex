@@ -84,7 +84,8 @@ defmodule Akshually.Updates do
   def dismiss, do: GenServer.call(__MODULE__, :dismiss)
 
   @impl true
-  def init(opts), do: {:ok, %{offer: nil, dismissed: false, waiters: Keyword.get(opts, :waiters)}}
+  def init(opts),
+    do: {:ok, %{offer: nil, dismissed: false, waiters: Keyword.fetch!(opts, :waiters)}}
 
   @impl true
   def handle_call(:notice, _from, %{offer: nil} = state), do: {:reply, nil, state}
@@ -131,8 +132,6 @@ defmodule Akshually.Updates do
   end
 
   # The Sessions whose agent has a `review` call open, which a restart ends.
-  defp waiting(nil), do: []
-
   defp waiting(registry) do
     if Process.whereis(registry) do
       registry

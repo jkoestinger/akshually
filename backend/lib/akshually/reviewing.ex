@@ -912,6 +912,9 @@ defmodule Akshually.Reviewing do
   The human hands every Draft over as the next Round, and the Turn passes to the agent. On a
   Pull Request only the questions on the co-Reviewer's Drafts go: the human's own Drafts wait
   for Publish.
+
+  `tree` is the git tree of the Changeset the human was shown; when `nil`, it falls back to
+  the current Changeset's tree on disk (blocking on `git`), or `nil` if unavailable.
   Errors when there is no Draft, it isn't the human's Turn or the Session has ended.
   """
   @spec hand_over_round(Session.t(), String.t() | nil) ::

@@ -74,21 +74,28 @@ EOF
     chmod 755 "$fakebin/$tool"
 }
 
-run_pre_commit() {
+capture() {
     set +e
-    output=$(cd "$repo" && PATH="$fakebin:$PATH" "$root/.githooks/pre-commit" 2>&1)
+    output=$("$@" 2>&1)
     status=$?
     set -e
+}
+
+in_repo() {
+    local custom_path=$1
+    shift
+    (cd "$repo" && PATH="$custom_path" "$@")
+}
+
+run_pre_commit() {
+    capture in_repo "$fakebin:$PATH" "$root/.githooks/pre-commit"
 }
 
 run_commit_msg() {
     local message=$1
     local msg_file="$work/commit-msg-$name"
     printf '%s\n' "$message" >"$msg_file"
-    set +e
-    output=$("$root/.githooks/commit-msg" "$msg_file" 2>&1)
-    status=$?
-    set -e
+    capture "$root/.githooks/commit-msg" "$msg_file"
 }
 
 test_pre_commit_skips_all_checks_for_unrelated_files() {
@@ -211,10 +218,7 @@ test_pre_commit_warns_and_skips_when_shellcheck_is_missing() {
         ln -sf "$(command -v "$cmd")" "$clean_bin/$cmd"
     done
 
-    set +e
-    output=$(cd "$repo" && PATH="$clean_bin" "$root/.githooks/pre-commit" 2>&1)
-    status=$?
-    set -e
+    capture in_repo "$clean_bin" "$root/.githooks/pre-commit"
 
     [[ $status -eq 0 ]] || fail "expected exit 0 when shellcheck missing, got $status: $output"
     [[ $output == *"warning:"* && $output == *"shellcheck"* ]] || fail "expected shellcheck warning, got: $output"
@@ -248,6 +252,33 @@ test_pre_commit_skips_deleted_shell_scripts() {
 
     [[ $status -eq 0 ]] || fail "expected exit 0 for deleted script, got $status: $output"
     [[ ! -s $calls_log ]] || fail "expected no shellcheck call for deleted script, got: $(cat "$calls_log")"
+}
+
+test_pre_commit_handles_non_ascii_staged_paths() {
+    setup_repo
+    git -C "$repo" config core.quotepath true
+    mkdir -p "$repo/backend/lib" "$repo/scripts"
+    echo "defmodule Cafe, do: nil" >"$repo/backend/lib/café.ex"
+    printf '#!/usr/bin/env bash\necho ok\n' >"$repo/scripts/résumé.sh"
+    git -C "$repo" add "backend/lib/café.ex" "scripts/résumé.sh"
+
+    run_pre_commit
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for non-ASCII paths, got $status: $output"
+    grep -Fxq "mix precommit" "$calls_log" || fail "expected mix precommit call, got: $(cat "$calls_log")"
+    grep -Fxq "shellcheck scripts/résumé.sh" "$calls_log" || fail "expected shellcheck call for scripts/résumé.sh, got: $(cat "$calls_log")"
+}
+
+test_pre_commit_ignores_non_script_files_in_githooks() {
+    setup_repo
+    mkdir -p "$repo/.githooks"
+    echo "notes" >"$repo/.githooks/README.md"
+    git -C "$repo" add .githooks/README.md
+
+    run_pre_commit
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for non-script file in .githooks, got $status: $output"
+    [[ ! -s $calls_log ]] || fail "expected no tool calls for .githooks/README.md, got: $(cat "$calls_log")"
 }
 
 test_commit_msg_accepts_official_gitmoji_with_and_without_issue_suffix() {
@@ -298,16 +329,10 @@ test_git_commit_invokes_both_hooks_via_core_hooks_path() {
     echo "docs" >"$repo/README.md"
     git -C "$repo" add README.md
 
-    set +e
-    output=$(cd "$repo" && PATH="$fakebin:$PATH" git commit -m "Missing gitmoji" 2>&1)
-    status=$?
-    set -e
+    capture in_repo "$fakebin:$PATH" git commit -m "Missing gitmoji"
     [[ $status -ne 0 ]] || fail "expected git commit with invalid message to be rejected"
 
-    set +e
-    output=$(cd "$repo" && PATH="$fakebin:$PATH" git commit -m "📝 Update README (#229)" 2>&1)
-    status=$?
-    set -e
+    capture in_repo "$fakebin:$PATH" git commit -m "📝 Update README (#229)"
     [[ $status -eq 0 ]] || fail "expected git commit with valid message to succeed, got $status: $output"
 }
 
