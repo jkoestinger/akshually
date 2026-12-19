@@ -61,85 +61,67 @@ defmodule AkshuallyWeb.ThreadComponents do
         <span :if={@thread.outdated} data-outdated class="badge badge-sm badge-warning">Outdated</span>
         <span :if={@thread.reopened} class="badge badge-sm badge-outline">Reopened</span>
       </header>
-      <details
-        :if={@thread.resolved_by}
-        id={"resolved-#{Reviewing.thread_id(@thread)}"}
-        phx-mounted={JS.ignore_attributes("open")}
-      >
-        <summary class="cursor-pointer text-xs">
-          <span class="badge badge-success badge-sm">
-            Resolved by {if @thread.resolved_by == :agent, do: "the agent", else: "you"}
-          </span>
-        </summary>
-        <.conversation thread={@thread} editing={@editing} open?={@open?} />
-      </details>
-      <.conversation :if={!@thread.resolved_by} thread={@thread} editing={@editing} open?={@open?} />
+      <.collapsed_when_resolved thread={@thread}>
+        <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
+        <pre
+          :if={@thread.outdated and @thread.excerpt != ""}
+          class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
+        >{@thread.excerpt}</pre>
+        <.comment
+          :for={comment <- @thread.comments}
+          comment={comment}
+          thread={@thread}
+          editing={@editing}
+          open?={@open?}
+        />
+        <div :if={@thread.open? and Reviewing.sent?(@thread)} class="mt-2 flex flex-col gap-2">
+          <form
+            id={"reply-#{Reviewing.thread_id(@thread)}"}
+            phx-submit="reply"
+            class="flex flex-col gap-2"
+          >
+            <input type="hidden" name="thread" value={@thread.id} />
+            <textarea
+              data-enter-sends
+              name="body"
+              class="textarea w-full"
+              rows="2"
+              placeholder={
+                if @thread.on_pull_request?, do: "Ask the agent (markdown)", else: "Reply (markdown)"
+              }
+            ></textarea>
+            <div class="flex gap-2">
+              <button type="submit" class="btn btn-primary btn-sm">
+                {if @thread.on_pull_request?, do: "Ask", else: "Reply"}
+              </button>
+              <button
+                :if={!@thread.resolved_by}
+                type="button"
+                class="btn btn-ghost btn-sm"
+                phx-click="resolve"
+                phx-value-id={@thread.id}
+              >
+                Resolve
+              </button>
+              <button
+                :if={@thread.resolved_by}
+                type="button"
+                class="btn btn-ghost btn-sm"
+                phx-click="reopen"
+                phx-value-id={@thread.id}
+              >
+                Reopen
+              </button>
+            </div>
+          </form>
+        </div>
+      </.collapsed_when_resolved>
     </article>
     """
   end
 
   # The human can edit or discard their own Draft, and a co-Reviewer's.
   defp editable?(comment), do: Reviewing.draft?(comment) or Reviewing.agent_draft?(comment)
-
-  attr :thread, :map, required: true
-  attr :editing, :string, default: nil
-  attr :open?, :boolean, default: true
-
-  defp conversation(assigns) do
-    assigns = assign(assigns, :name, Reviewing.thread_id(assigns.thread))
-
-    ~H"""
-    <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
-    <pre
-      :if={@thread.outdated and @thread.excerpt != ""}
-      class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
-    >{@thread.excerpt}</pre>
-    <.comment
-      :for={comment <- @thread.comments}
-      comment={comment}
-      thread={@thread}
-      editing={@editing}
-      open?={@open?}
-    />
-    <div :if={@thread.open? and Reviewing.sent?(@thread)} class="mt-2 flex flex-col gap-2">
-      <form id={"reply-#{@name}"} phx-submit="reply" class="flex flex-col gap-2">
-        <input type="hidden" name="thread" value={@thread.id} />
-        <textarea
-          data-enter-sends
-          name="body"
-          class="textarea w-full"
-          rows="2"
-          placeholder={
-            if @thread.on_pull_request?, do: "Ask the agent (markdown)", else: "Reply (markdown)"
-          }
-        ></textarea>
-        <div class="flex gap-2">
-          <button type="submit" class="btn btn-primary btn-sm">
-            {if @thread.on_pull_request?, do: "Ask", else: "Reply"}
-          </button>
-          <button
-            :if={!@thread.resolved_by}
-            type="button"
-            class="btn btn-ghost btn-sm"
-            phx-click="resolve"
-            phx-value-id={@thread.id}
-          >
-            Resolve
-          </button>
-          <button
-            :if={@thread.resolved_by}
-            type="button"
-            class="btn btn-ghost btn-sm"
-            phx-click="reopen"
-            phx-value-id={@thread.id}
-          >
-            Reopen
-          </button>
-        </div>
-      </form>
-    </div>
-    """
-  end
 
   attr :comment, Akshually.Reviewing.Comment, required: true
   attr :thread, :map, required: true
@@ -348,14 +330,21 @@ defmodule AkshuallyWeb.ThreadComponents do
 
   defp collapsed_when_resolved(assigns) do
     ~H"""
-    <details id={"remote-resolved-#{@thread.id}"} phx-mounted={JS.ignore_attributes("open")}>
+    <details id={resolved_id(@thread)} phx-mounted={JS.ignore_attributes("open")}>
       <summary class="cursor-pointer text-xs">
-        <span class="badge badge-success badge-sm">Resolved by {@thread.resolved_by}</span>
+        <span class="badge badge-success badge-sm">Resolved by {resolved_by(@thread)}</span>
       </summary>
       {render_slot(@inner_block)}
     </details>
     """
   end
+
+  defp resolved_id(%RemoteThread{id: id}), do: "remote-resolved-#{id}"
+  defp resolved_id(thread), do: "resolved-#{Reviewing.thread_id(thread)}"
+
+  defp resolved_by(%RemoteThread{resolved_by: by}), do: by
+  defp resolved_by(%{resolved_by: :agent}), do: "the agent"
+  defp resolved_by(_thread), do: "you"
 
   # The button asks for the other of what the Thread will be after Publish.
   defp wants_resolved?(%{resolution: nil, resolved_by: resolved_by}), do: resolved_by == nil
