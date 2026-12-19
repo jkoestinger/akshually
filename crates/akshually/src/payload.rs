@@ -19,8 +19,14 @@ const STALE_UNPACK: Duration = Duration::from_secs(3600);
 /// Why a payload couldn't be unpacked.
 #[derive(Debug, thiserror::Error)]
 pub enum PayloadError {
+    /// Unpacking the embedded payload into `path` failed.
     #[error("can't unpack the akshually backend into {}: {reason}", path.display())]
-    Unpack { path: PathBuf, reason: String },
+    Unpack {
+        /// The target root directory for unpacking.
+        path: PathBuf,
+        /// What went wrong while creating, extracting or moving the payload.
+        reason: String,
+    },
 }
 
 /// A payload unpacked on disk.

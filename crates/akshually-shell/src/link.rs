@@ -17,20 +17,28 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Why the link to the backend failed.
 #[derive(Debug, Error)]
 pub enum LinkError {
+    /// Connecting to the backend's Unix socket failed.
     #[error("can't reach the backend's socket")]
     Connect(#[source] io::Error),
+    /// Configuring the socket's read timeout failed.
     #[error("can't set the read timeout")]
     Timeout(#[source] io::Error),
+    /// Writing a request line to the backend failed.
     #[error("can't write to the backend")]
     Write(#[source] io::Error),
+    /// Reading a message line from the backend failed.
     #[error("can't read from the backend")]
     Read(#[source] io::Error),
+    /// Parsing a JSON line from the backend failed.
     #[error("the backend's message makes no sense")]
     Malformed(#[source] serde_json::Error),
+    /// The backend rejected the shell's attach handshake.
     #[error("the backend refused the shell: {0}")]
     Refused(String),
+    /// The backend answered a one-shot request with an error.
     #[error("{0}")]
     Failed(String),
+    /// The backend's reply contained neither an `ok` nor an `err` field.
     #[error("the backend's reply is neither ok nor an error")]
     NoReply,
 }
