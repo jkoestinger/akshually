@@ -112,6 +112,7 @@
   --diff-removed: oklch(0.8 0.12 20 / 0.3);
   --diff-hunk: oklch(0.85 0.05 250 / 0.25);
   --diff-gutter: oklch(0.55 0.02 260);
+  --diff-empty: oklch(0.55 0.02 260 / 0.08);
   --syn-keyword: oklch(0.5 0.2 310);
   --syn-string: oklch(0.5 0.14 150);
   --syn-comment: oklch(0.58 0.02 260);
@@ -126,6 +127,7 @@
   --diff-removed: oklch(0.45 0.13 20 / 0.3);
   --diff-hunk: oklch(0.4 0.05 250 / 0.3);
   --diff-gutter: oklch(0.65 0.02 260);
+  --diff-empty: oklch(0.65 0.02 260 / 0.08);
   --syn-keyword: oklch(0.78 0.14 310);
   --syn-string: oklch(0.8 0.13 150);
   --syn-comment: oklch(0.65 0.02 260);
@@ -147,6 +149,7 @@
 .viewer .viewer-line::before {
   content: attr(data-gutter);
   display: inline-block;
+  box-sizing: content-box; /* an empty gutter (a hunk header, a note) is as wide as a line's: the padding is not inside the minimum */
   min-width: 11ch;
   margin-right: 0.75rem;
   padding-left: 0.5rem;
@@ -208,7 +211,7 @@
 .viewer-sbs .line-hit[data-hit] { bottom: auto; height: var(--viewer-line-h); }
 .viewer-sbs .viewer-row > .viewer-line[data-kind=hunk],
 .viewer-sbs .viewer-row > .viewer-line[data-kind=note] { grid-column: 1 / -1; }
-.viewer-sbs .viewer-line[data-kind=empty] { align-self: stretch; background: var(--diff-gutter); opacity: 0.08; }
+.viewer-sbs .viewer-line[data-kind=empty] { align-self: stretch; background: var(--diff-empty); }
 /* A press on one side selects only that side, so a copy has one side's lines. */
 [data-selecting=old] .viewer-sbs [data-side=new],
 [data-selecting=new] .viewer-sbs [data-side=old] { user-select: none; -webkit-user-select: none; }

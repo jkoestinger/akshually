@@ -52,7 +52,8 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       view = open(conn, session)
 
       assert folded?(view, "Cargo.lock")
-      assert has_element?(view, file("Cargo.lock"), "Generated file")
+      assert has_element?(view, file("Cargo.lock") <> " .badge-outline", "Generated file")
+      refute has_element?(view, file("Cargo.lock") <> " .badge-ghost")
       refute has_element?(view, "#waiting-Cargo\\.lock")
       refute folded?(view, "README.md")
     end
@@ -86,7 +87,7 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       view = open(conn, session)
 
       assert folded?(view, "many.txt")
-      assert has_element?(view, file("many.txt"), "Large file")
+      assert has_element?(view, file("many.txt") <> " .badge-outline", "Large file")
       assert folded?(view, "wide.txt")
       refute folded?(view, "edge.txt")
       refute has_element?(view, file("edge.txt"), "Large file")

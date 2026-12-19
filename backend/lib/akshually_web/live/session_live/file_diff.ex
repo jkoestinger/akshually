@@ -101,8 +101,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         </button>
         {@file.path}
         <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
-        <span :if={@file.generated?} class="badge badge-sm badge-ghost">Generated file</span>
-        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-ghost">
+        <span :if={@file.generated?} class="badge badge-sm badge-outline">Generated file</span>
+        <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-outline">
           Large file
         </span>
         <span class="ml-auto flex items-center gap-2 font-sans">
