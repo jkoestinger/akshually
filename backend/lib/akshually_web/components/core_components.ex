@@ -1,7 +1,7 @@
 defmodule AkshuallyWeb.CoreComponents do
   @moduledoc """
   The Window's smallest building blocks: the Flash (`flash/1`), a Heroicon (`icon/1`), the
-  Labelled control (`labelled_control/1`), and the transitions that show and hide an element
+  Labelled control (`labelled_control/1`), the Code excerpt (`code_excerpt/1`), and the transitions that show and hide an element
   (`show/2`, `hide/2`).
 
   Styled with Tailwind CSS and daisyUI.
@@ -124,6 +124,24 @@ defmodule AkshuallyWeb.CoreComponents do
 
   defp control_class("checkbox"), do: "checkbox checkbox-xs"
   defp control_class("radio"), do: "radio radio-sm"
+
+  attr :code, :string, required: true, doc: "set tight in the element: no whitespace around it"
+  attr :class, :any, default: nil, doc: "its margin or colour"
+
+  @doc """
+  The Code excerpt: a few lines of code, shown as they are and scrolled sideways when they run
+  long.
+
+  ## Examples
+
+      <.code_excerpt code={@thread.excerpt} class="mb-1" />
+  """
+  @spec code_excerpt(map()) :: Phoenix.LiveView.Rendered.t()
+  def code_excerpt(assigns) do
+    ~H"""
+    <pre class={["overflow-x-auto rounded-field bg-base-200 p-2 text-xs" | List.wrap(@class)]}>{@code}</pre>
+    """
+  end
 
   ## JS Commands
 

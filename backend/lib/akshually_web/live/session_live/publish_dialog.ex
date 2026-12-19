@@ -238,13 +238,11 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
       </p>
       <div :for={comment <- @comments} class="flex flex-col gap-1">
         <p class={["whitespace-pre-wrap", !@sent && "text-base-content/70"]}>{comment.body}</p>
-        <pre
+        <.code_excerpt
           :if={comment.suggestion}
-          class={[
-            "overflow-x-auto rounded-field bg-base-200 p-2 text-xs",
-            !@sent && "text-base-content/70"
-          ]}
-        >{comment.suggestion}</pre>
+          code={comment.suggestion}
+          class={!@sent && "text-base-content/70"}
+        />
       </div>
     </div>
     """

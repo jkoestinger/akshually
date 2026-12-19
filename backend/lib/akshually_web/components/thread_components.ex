@@ -63,10 +63,11 @@ defmodule AkshuallyWeb.ThreadComponents do
       </header>
       <.collapsed_when_resolved thread={@thread}>
         <%!-- Its code is gone from the Changeset: show the code it was written against. --%>
-        <pre
+        <.code_excerpt
           :if={@thread.outdated and @thread.excerpt != ""}
-          class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
-        >{@thread.excerpt}</pre>
+          code={@thread.excerpt}
+          class="mb-1"
+        />
         <.comment
           :for={comment <- @thread.comments}
           comment={comment}
@@ -115,6 +116,14 @@ defmodule AkshuallyWeb.ThreadComponents do
   # The human can edit or discard their own Draft, and a co-Reviewer's.
   defp editable?(comment), do: Reviewing.draft?(comment) or Reviewing.agent_draft?(comment)
 
+  attr :body, :string, required: true, doc: "markdown, from anyone: raw HTML in it is dropped"
+
+  defp markdown_body(assigns) do
+    ~H"""
+    <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(@body))}</div>
+    """
+  end
+
   attr :comment, Akshually.Reviewing.Comment, required: true
   attr :thread, :map, required: true
   attr :editing, :string, default: nil
@@ -144,11 +153,9 @@ defmodule AkshuallyWeb.ThreadComponents do
       </.comment_form>
       <div :if={@editing != @comment.id}>
         <p :if={@label} class="text-xs font-semibold text-base-content/70">{@label}</p>
-        <div class="markdown break-words">
-          {Phoenix.HTML.raw(Akshually.Markdown.to_html(@comment.body))}
-        </div>
+        <.markdown_body body={@comment.body} />
         <p :if={@comment.suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
-        <pre :if={@comment.suggestion} class="overflow-x-auto rounded-field bg-base-200 p-2 text-xs">{@comment.suggestion}</pre>
+        <.code_excerpt :if={@comment.suggestion} code={@comment.suggestion} />
         <div
           :if={editable?(@comment) or @comment.published_at}
           class="mt-1 flex items-center gap-2 text-xs"
@@ -278,13 +285,14 @@ defmodule AkshuallyWeb.ThreadComponents do
       </header>
       <.collapsed_when_resolved thread={@thread}>
         <%!-- The code an Outdated Thread was written against may be gone from the Changeset. --%>
-        <pre
+        <.code_excerpt
           :if={@thread.outdated and @thread.diff_hunk != ""}
-          class="mb-1 overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
-        >{@thread.diff_hunk}</pre>
+          code={@thread.diff_hunk}
+          class="mb-1"
+        />
         <div :for={comment <- @thread.comments} class="mt-1">
           <p class="text-xs font-semibold text-base-content/70">{comment.author}</p>
-          <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(comment.body))}</div>
+          <.markdown_body body={comment.body} />
         </div>
         <%!-- The human's replies in it: Drafts until a Publish sends them. --%>
         <.comment
