@@ -16,6 +16,7 @@ defmodule Akshually.Reviewing do
       Akshually.Config,
       Akshually.Forge,
       Akshually.Git,
+      Akshually.Highlight,
       Akshually.PubSub,
       Akshually.Repo
     ],
@@ -26,7 +27,9 @@ defmodule Akshually.Reviewing do
       Review,
       Round,
       Session,
-      Thread
+      Step,
+      Thread,
+      Walkthrough
     ]
 
   alias Akshually.Changeset
@@ -42,10 +45,13 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.SessionBase
   alias Akshually.Reviewing.Sessions
+  alias Akshually.Reviewing.Step
   alias Akshually.Reviewing.SuggestionMarkdown
   alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.Turns
   alias Akshually.Reviewing.ViewedFile
+  alias Akshually.Reviewing.Walkthrough
+  alias Akshually.Reviewing.Walkthroughs
   alias Akshually.Reviewing.Wire
 
   resources do
@@ -63,6 +69,7 @@ defmodule Akshually.Reviewing do
       define :list_sessions, action: :listed
       define :pull_request_sessions, action: :for_pull_request, args: [:host, :number]
       define :create_pull_request_session, action: :open_pull_request
+      define :open_walkthrough_session, action: :open_walkthrough
       define :approve, action: :approve
       define :abandon, action: :abandon
       define :acknowledge, action: :acknowledge
@@ -81,6 +88,9 @@ defmodule Akshually.Reviewing do
     resource Round
 
     resource ViewedFile
+
+    resource Walkthrough
+    resource Step
 
     resource SessionBase do
       define :record_session_base, action: :record, args: [:repo, :branch, :tree]
@@ -374,4 +384,27 @@ defmodule Akshually.Reviewing do
   @doc "The Threads `round` carries, by number, each with the Comments it carries."
   @spec round_threads(Round.t()) :: [{Thread.t(), [Comment.t()]}]
   defdelegate round_threads(round), to: Conversations
+
+  # --- Walkthroughs ---
+
+  @doc "Opens a standalone Walkthrough Session in `cwd`. See `Akshually.Reviewing.Walkthroughs.open_walkthrough/2`."
+  @spec open_walkthrough(Path.t(), map()) ::
+          {:ok, {Session.t(), Walkthrough.t()}} | {:error, String.t() | Exception.t()}
+  defdelegate open_walkthrough(cwd, doc), to: Walkthroughs
+
+  @doc "The primary Walkthrough of `session`, with its Steps in order, or `nil`."
+  @spec walkthrough(Session.t()) :: Walkthrough.t() | nil
+  defdelegate walkthrough(session), to: Walkthroughs
+
+  @doc "Every Walkthrough of `session`, by number, with its Steps in order."
+  @spec walkthroughs(Session.t()) :: [Walkthrough.t()]
+  defdelegate walkthroughs(session), to: Walkthroughs
+
+  @doc "Marks `step` as visited by the human."
+  @spec mark_step_visited(Step.t()) :: {:ok, Step.t()} | {:error, Exception.t()}
+  defdelegate mark_step_visited(step), to: Walkthroughs
+
+  @doc "Resolves a Step's code `pointer` against `session`'s repository. See `Akshually.Reviewing.Walkthroughs.resolve_pointer/3`."
+  @spec resolve_pointer(Session.t(), map(), keyword()) :: map()
+  defdelegate resolve_pointer(session, pointer, opts \\ []), to: Walkthroughs
 end

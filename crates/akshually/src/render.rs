@@ -17,7 +17,10 @@ pub(crate) fn outcome_markdown(outcome: &Outcome, pr: Option<&str>) -> String {
             format!("Published with the Verdict {verdict}: {url}\n")
         }
         Outcome::Published { pull_requests, .. } => stack_published_markdown(pull_requests),
-        Outcome::Closed => "Closed: the human finished with your co-review. There is nothing left to do.\n".to_owned(),
+        Outcome::Closed { session: Some(_) } => "Closed.\n".to_owned(),
+        Outcome::Closed { session: None } => {
+            "Closed: the human finished with your co-review. There is nothing left to do.\n".to_owned()
+        }
     }
 }
 

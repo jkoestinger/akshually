@@ -27,7 +27,9 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     <div class="flex items-center justify-between gap-4">
       <div class="min-w-0">
         <h1 class="truncate text-xl font-semibold">
-          {if @session.source == :pull_request, do: @session.title, else: @session.branch}
+          {if @session.source in [:pull_request, :walkthrough],
+            do: @session.title,
+            else: @session.branch}
         </h1>
         <p class="truncate text-sm text-base-content/70">
           {if @session.source == :pull_request,
@@ -229,9 +231,10 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     Enum.map(files, &{&1, Map.get(threads_by_file, &1.path, [])})
   end
 
-  # Whether the Session passes the Turn to an agent: local work always, a Pull Request once a
-  # co-Reviewer is in it (the human's questions go to it).
-  defp agent_turns?(session), do: session.source == :local or session.agent == :co_reviewer
+  # Whether the Session passes the Turn to an agent: local work and standalone Walkthroughs
+  # always, a Pull Request once a co-Reviewer is in it (the human's questions go to it).
+  defp agent_turns?(session),
+    do: session.source in [:local, :walkthrough] or session.agent == :co_reviewer
 
   # Comments are written while the Session is open.
   defp reviewable?(session), do: Reviewing.outcome(session) == nil

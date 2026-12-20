@@ -21,6 +21,9 @@ defmodule Akshually.Reviewing.Wire do
     %{outcome: :published, verdict: verdict, url: url}
   end
 
+  def ending(%Session{source: :walkthrough, id: id}, :closed),
+    do: %{outcome: :closed, session: id}
+
   def ending(%Session{}, outcome), do: %{outcome: outcome}
 
   @doc """

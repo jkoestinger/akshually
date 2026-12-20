@@ -87,6 +87,19 @@ impl Connection {
         self.wait(request, deliver)
     }
 
+    /// Opens or reconnects to a standalone Walkthrough Session and blocks until the human
+    /// answers or closes it, handing the outcome to `deliver` before acknowledging it.
+    pub fn walkthrough(
+        self,
+        cwd: &Path,
+        session: Option<&str>,
+        walkthrough: Option<serde_json::Value>,
+        deliver: impl FnOnce(&Outcome) -> io::Result<()>,
+    ) -> Result<Outcome, ClientError> {
+        let request = Request::Walkthrough { cwd: cwd.to_owned(), session: session.map(Into::into), walkthrough };
+        self.wait(request, deliver)
+    }
+
     /// Adds a co-Reviewer Draft at `anchor` on the Pull Request at `pr`, or without one on the
     /// local work in `cwd`, and returns its Thread.
     pub fn draft(

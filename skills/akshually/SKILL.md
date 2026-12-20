@@ -36,6 +36,7 @@ The human can take minutes or hours. Run `review` without a timeout if your shel
   - The body is markdown; `-` reads it from stdin. A ```` ```suggestion ```` fence in it proposes the exact replacement for new-side `--lines`.
   - Your Drafts are only proposals: the human keeps, edits, discards or questions each one, and only what they keep is published, under their name.
 - `akshually review --pr <url> [--format markdown|json]`: once you've added your Drafts, hand them to the human and **block** until they finish the Review: see [Co-reviewing](#co-reviewing).
+- `akshually walkthrough <file-or-stdin> [--format markdown|json]`: open a standalone concept Walkthrough from a JSON file (or `-` for stdin) and **block** until the human closes it (`Closed.`). Exits 2 on invalid Walkthrough JSON.
 - `akshually agent-help`: print this guide.
 
 `reply` and `resolve` act on Threads already handed to you in a Round. They fail with exit 1 when there is no such Session, or no such Thread.

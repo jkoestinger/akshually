@@ -33,8 +33,13 @@ pub enum Outcome {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pull_requests: Vec<MemberOutcome>,
     },
-    /// The human closed a co-review of local work, which has no Verdict: a normal end.
-    Closed,
+    /// The human closed a co-review of local work or a standalone Walkthrough, which has no
+    /// Verdict: a normal end.
+    Closed {
+        /// The standalone Walkthrough Session ID, when closing a standalone Walkthrough.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
 }
 
 /// What became of one Pull Request of a Stack when its Session ended.

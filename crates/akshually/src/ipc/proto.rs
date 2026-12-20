@@ -48,6 +48,15 @@ pub(crate) enum Request {
         #[serde(skip_serializing_if = "Option::is_none")]
         pr: Option<String>,
     },
+    /// Opens or reconnects to a standalone Walkthrough Session and blocks until a Round or
+    /// `Closed`; replies with an `Outcome`.
+    Walkthrough {
+        cwd: PathBuf,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        walkthrough: Option<serde_json::Value>,
+    },
     /// The co-Reviewer adds a Draft at `anchor` on the Pull Request `pr`, or without one on
     /// the local work in `cwd`. Replies `{"thread":"T1"}` once the Draft is in the Session.
     Draft {

@@ -24,6 +24,7 @@ defmodule Akshually.Reviewing.Session do
   alias Akshually.Reviewing.Review
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Thread
+  alias Akshually.Reviewing.Walkthrough
 
   sqlite do
     table "sessions"
@@ -98,6 +99,13 @@ defmodule Akshually.Reviewing.Session do
       change set_attribute(:source, :pull_request)
       change Changes.StartForAgent
       change Changes.OpenPullRequestReview
+    end
+
+    create :open_walkthrough do
+      description "Opens a standalone Walkthrough Session, keyed by its Session ID."
+      accept [:repo, :branch, :title]
+      change set_attribute(:source, :walkthrough)
+      change set_attribute(:agent, :author)
     end
 
     update :join do
@@ -236,12 +244,12 @@ defmodule Akshually.Reviewing.Session do
   attributes do
     uuid_v7_primary_key :id
 
-    # The Review of local work, or of a Pull Request on a Forge. Set when the Session opens.
+    # The Review of local work, of a Pull Request on a Forge, or a standalone Walkthrough.
     attribute :source, :atom,
       allow_nil?: false,
       default: :local,
       public?: true,
-      constraints: [one_of: [:local, :pull_request]]
+      constraints: [one_of: [:local, :pull_request, :walkthrough]]
 
     # Local work: the repository's root and the branch. A Pull Request: `owner/repo` on its
     # Forge and its head branch.
@@ -283,5 +291,6 @@ defmodule Akshually.Reviewing.Session do
     has_many :reviews, Review
     has_many :threads, Thread, sort: [number: :asc]
     has_many :rounds, Round, sort: [number: :asc]
+    has_many :walkthroughs, Walkthrough, sort: [number: :asc]
   end
 end

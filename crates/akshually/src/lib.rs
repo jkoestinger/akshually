@@ -12,9 +12,11 @@ pub mod payload;
 mod settings;
 mod thread;
 pub mod update;
+pub mod walkthrough;
 
 pub use ipc::LocalOptions;
 pub use outcome::{MemberOutcome, Outcome, Verdict};
 pub use paths::Paths;
 pub use settings::{Settings, SettingsError};
 pub use thread::{Anchor, Comment, NewComment, Party, PullRequestMark, Round, Side, Thread, ThreadId, fence_for};
+pub use walkthrough::{WalkthroughValidationError, validate_walkthrough_json};

@@ -82,6 +82,9 @@ defmodule AkshuallyWeb.SessionLive.Confirming do
       "Approve with #{drafts} #{if drafts == 1, do: "Draft", else: "Drafts"} not handed over? " <>
         "They are discarded and the agent never sees them."
 
+  defp question(:close, %{source: :walkthrough}, _drafts),
+    do: "Close this Walkthrough?"
+
   defp question(:close, %{agent: :co_reviewer}, _drafts),
     do: "Close this Session? Your unsent Drafts are discarded. The co-Reviewer is told to stop."
 
@@ -91,6 +94,7 @@ defmodule AkshuallyWeb.SessionLive.Confirming do
   defp question(:close, _local, _drafts), do: "Abandon this Session? The agent is told to stop."
 
   defp confirm_label(:approve, _session), do: "Approve"
+  defp confirm_label(:close, %{source: :walkthrough}), do: "Close Walkthrough"
   defp confirm_label(:close, %{agent: :co_reviewer}), do: "Close Session"
   defp confirm_label(:close, %{source: :pull_request}), do: "Close Session"
   defp confirm_label(:close, _local), do: "Abandon"

@@ -16,19 +16,22 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use akshually::{
-    Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId,
+    Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId, WalkthroughValidationError,
     backend_start::current_exe,
     ipc::{self, ClientError, Connection, ErrorCode},
     update::{Releases, Updater},
+    validate_walkthrough_json,
 };
 
 /// The agent skill `agent-help` prints.
 const SKILL: &str = include_str!("../../../skills/akshually/SKILL.md");
 
 /// What a call that fails exits with, its error explained on stderr. 2 is left to usage errors,
-/// which clap reports with it. Every outcome of `review` exits 0: agent shells show any other
-/// code as a failed command, so stdout tells the outcomes apart (ADR 0002).
+/// which clap reports with it (and upfront Walkthrough JSON validation uses it too). Every
+/// outcome of `review` or `walkthrough` exits 0: agent shells show any other code as a failed
+/// command, so stdout tells the outcomes apart (ADR 0002).
 const EXIT_ERROR: u8 = 1;
+const EXIT_USAGE: u8 = 2;
 
 #[derive(Parser)]
 #[command(version, about = "Human-in-the-loop code review for agents")]
@@ -79,6 +82,9 @@ enum Command {
     /// `akshually draft --pr <url> --lines src/lib.rs:2-3 "…"`. Prints its Thread ID. Then run
     /// `akshually review` (with the same `--pr`) to hand your Drafts to the human.
     Draft(DraftArgs),
+    /// Open a standalone concept Walkthrough from a JSON file (or `-` for stdin) and block until
+    /// the human closes it (`Closed.`), exiting 0. Exits 2 on invalid Walkthrough JSON.
+    Walkthrough(WalkthroughArgs),
     /// Print the guide for agents: the review loop, the commands and the exit codes. It is
     /// also a `SKILL.md` you can install as an agent skill.
     AgentHelp,
@@ -104,7 +110,9 @@ impl Command {
             | Command::Draft(DraftArgs { pr, .. })
             | Command::Reply { pr, .. }
             | Command::Resolve { pr, .. } => pr.as_deref(),
-            Command::Start | Command::AgentHelp | Command::Update | Command::App { .. } => None,
+            Command::Start | Command::Walkthrough(_) | Command::AgentHelp | Command::Update | Command::App { .. } => {
+                None
+            }
         }
     }
 }
@@ -179,6 +187,19 @@ fn parse_lines(value: &str) -> Result<(String, u32, u32), String> {
     Ok((path.to_owned(), start, end))
 }
 
+#[derive(clap::Args)]
+struct WalkthroughArgs {
+    /// Reconnect to an existing standalone Walkthrough Session by ID.
+    #[arg(long, value_name = "ID")]
+    session: Option<String>,
+    /// How to print the outcome: markdown, or JSON (`{"outcome":"closed",...}`).
+    #[arg(long, value_enum, default_value_t = Format::Markdown)]
+    format: Format,
+    /// Path to a Walkthrough JSON document, or `-` to read it from stdin.
+    #[arg(value_name = "FILE", required_unless_present = "session")]
+    file: Option<String>,
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Format {
     Markdown,
@@ -210,6 +231,7 @@ fn main() -> ExitCode {
             }
         }
         Some(Command::Draft(args)) => draft(args),
+        Some(Command::Walkthrough(args)) => walkthrough(args),
         Some(Command::Reply { pr, thread, body }) => read_body(body).and_then(|body| {
             agent_call(|conn, cwd| conn.reply(cwd, pr.as_deref(), &ThreadId::new(thread), &body).map_err(Into::into))
         }),
@@ -225,8 +247,9 @@ fn main() -> ExitCode {
         None => backend::run(&Paths::from_env(), false),
     };
     result.unwrap_or_else(|error| {
+        let code = if error.chain().any(|e| e.is::<WalkthroughValidationError>()) { EXIT_USAGE } else { EXIT_ERROR };
         eprintln!("akshually: {error:#}{}", hint(&error, pr.as_deref(), reviewing));
-        ExitCode::from(EXIT_ERROR)
+        ExitCode::from(code)
     })
 }
 
@@ -281,6 +304,28 @@ fn draft(args: DraftArgs) -> Result<ExitCode> {
     let thread = launch::connect_or_launch(&Paths::from_env())?.draft(&cwd, args.pr.as_deref(), anchor, comment)?;
     println!("{thread}");
     Ok(ExitCode::SUCCESS)
+}
+
+fn walkthrough(args: WalkthroughArgs) -> Result<ExitCode> {
+    let doc = match args.file {
+        Some(source) => {
+            let raw = read_walkthrough_source(&source)?;
+            Some(validate_walkthrough_json(&raw, true)?)
+        }
+        None => None,
+    };
+    let cwd = std::env::current_dir().context("can't read the current directory")?;
+    let format = args.format;
+    launch::connect_or_launch(&Paths::from_env())?
+        .walkthrough(&cwd, args.session.as_deref(), doc, |o| print_outcome(o, None, format))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn read_walkthrough_source(source: &str) -> Result<String> {
+    match source {
+        "-" => io::read_to_string(io::stdin()).context("can't read the Walkthrough from stdin"),
+        path => std::fs::read_to_string(path).with_context(|| format!("can't read Walkthrough file `{path}`")),
+    }
 }
 
 /// The markdown body of a `reply` or `draft`: `body` as given, or all of stdin when it is `-`.

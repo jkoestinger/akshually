@@ -29,6 +29,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias AkshuallyWeb.SessionLive.Searching
   alias AkshuallyWeb.SessionLive.Sections
   alias AkshuallyWeb.SessionLive.Threads
+  alias AkshuallyWeb.SessionLive.WalkthroughView
+  alias Phoenix.LiveView.AsyncResult
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -39,22 +41,41 @@ defmodule AkshuallyWeb.SessionLive.Show do
           PubSub.subscribe("preferences")
         end
 
-        {:ok,
-         socket
-         |> assign(:diff_layout, Preferences.diff_layout())
-         |> assign(:search, nil)
-         |> assign(:visiting, nil)
-         |> assign(composer: nil, editing: nil, replying: nil, publishing: false, confirming: nil)
-         |> FileViewer.init()
-         |> Reloading.init()
-         |> Threads.load(session)
-         |> Reloading.start_view()
-         |> Reloading.load_changeset()
-         |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)}
+        socket =
+          socket
+          |> assign(:diff_layout, Preferences.diff_layout())
+          |> assign(:search, nil)
+          |> assign(:visiting, nil)
+          |> assign(
+            composer: nil,
+            editing: nil,
+            replying: nil,
+            publishing: false,
+            confirming: nil
+          )
+          |> FileViewer.init()
+          |> Reloading.init()
+          |> Threads.load(session)
+          |> mount_source(session)
+
+        {:ok, socket}
 
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
     end
+  end
+
+  defp mount_source(socket, %{source: :walkthrough} = session) do
+    socket
+    |> assign(:remote_threads, AsyncResult.ok([]))
+    |> WalkthroughView.init(session)
+  end
+
+  defp mount_source(socket, session) do
+    socket
+    |> Reloading.start_view()
+    |> Reloading.load_changeset()
+    |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)
   end
 
   @impl true
@@ -175,6 +196,23 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("toggle_rendered", %{"path" => path}, socket),
     do: {:noreply, FileViewer.toggle_rendered(socket, path)}
 
+  def handle_event("select_step", %{"step" => step_id}, socket),
+    do: {:noreply, WalkthroughView.select_step(socket, step_id)}
+
+  def handle_event("step_nav", %{"direction" => direction}, socket) do
+    dir = if direction == "previous", do: :previous, else: :next
+    {:noreply, WalkthroughView.step_nav(socket, dir)}
+  end
+
+  def handle_event("expand_pointer", %{"index" => index, "direction" => direction}, socket) do
+    dir = if direction == "above", do: :above, else: :below
+
+    case Integer.parse(index) do
+      {idx, ""} when idx >= 0 -> {:noreply, WalkthroughView.expand_pointer(socket, idx, dir)}
+      _invalid -> {:noreply, socket}
+    end
+  end
+
   @impl true
   # A colour or a Rendered view carries the generation of the Changeset it was made from. One
   # that finishes after the Changeset was replaced is of the old one, and is dropped.
@@ -217,10 +255,39 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
-    {:noreply, Threads.load(socket, Reviewing.get_session!(socket.assigns.session.id))}
+    session = Reviewing.get_session!(socket.assigns.session.id)
+    socket = Threads.load(socket, session)
+
+    socket =
+      if session.source == :walkthrough,
+        do: WalkthroughView.reload(socket, session),
+        else: socket
+
+    {:noreply, socket}
   end
 
   @impl true
+  def render(%{session: %{source: :walkthrough}} = assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} wide>
+      <Sections.session_header session={@session} threads={@threads} />
+
+      <Confirming.confirm
+        :if={@confirming && Reviewing.outcome(@session) == nil}
+        what={@confirming}
+        session={@session}
+        drafts={Reviewing.to_hand_over(@threads)}
+      />
+
+      <WalkthroughView.stepper
+        walkthrough={@walkthrough}
+        active_step_id={@active_step_id}
+        resolved_pointers={@resolved_pointers}
+      />
+    </Layouts.app>
+    """
+  end
+
   def render(assigns) do
     assigns =
       assign(

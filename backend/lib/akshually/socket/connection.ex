@@ -11,6 +11,7 @@ defmodule Akshually.Socket.Connection do
 
   alias Akshually.PubSub
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Session
   alias Akshually.Shell
   alias Akshually.Socket
   alias Akshually.Socket.ShellLink
@@ -55,6 +56,9 @@ defmodule Akshually.Socket.Connection do
     do: "this akshually speaks protocol #{Socket.version()}; restart akshually"
 
   defp dispatch({:ok, %{"op" => "review"} = request}, socket), do: review(request, socket)
+
+  defp dispatch({:ok, %{"op" => "walkthrough"} = request}, socket),
+    do: walkthrough(request, socket)
 
   defp dispatch({:ok, %{"op" => "shell"} = request}, socket),
     do: ShellLink.serve(request, socket)
@@ -277,6 +281,56 @@ defmodule Akshually.Socket.Connection do
 
   defp review(_request, socket),
     do: send_reply(socket, {:error, :bad_request, "`review` needs a `cwd`"})
+
+  # --- walkthrough ---
+
+  defp walkthrough(%{"session" => session_id}, socket) when is_binary(session_id) do
+    with {:ok, %Session{source: :walkthrough} = session} <- Reviewing.get_session(session_id),
+         :ok <- wait_on(session.id) do
+      PubSub.subscribe("session:" <> session.id)
+      await_outcome(session.id, socket)
+    else
+      {:ok, _other_session} ->
+        send_reply(
+          socket,
+          {:error, :failed, "Session #{session_id} is not a standalone Walkthrough"}
+        )
+
+      {:error, :busy} ->
+        send_reply(
+          socket,
+          {:error, :busy, "another agent's `walkthrough` call is already waiting on this Session"}
+        )
+
+      {:error, error} ->
+        send_reply(socket, {:error, :failed, message(error)})
+    end
+  end
+
+  defp walkthrough(%{"cwd" => cwd, "walkthrough" => doc}, socket)
+       when is_binary(cwd) and is_map(doc) do
+    with {:ok, {session, _walkthrough}} <- Reviewing.open_walkthrough(cwd, doc),
+         :ok <- wait_on(session.id) do
+      PubSub.subscribe("session:" <> session.id)
+      await_outcome(session.id, socket)
+    else
+      {:error, :busy} ->
+        send_reply(
+          socket,
+          {:error, :busy, "another agent's `walkthrough` call is already waiting on this Session"}
+        )
+
+      {:error, error} ->
+        send_reply(socket, {:error, :failed, message(error)})
+    end
+  end
+
+  defp walkthrough(_request, socket),
+    do:
+      send_reply(
+        socket,
+        {:error, :bad_request, "`walkthrough` needs `cwd` and `walkthrough`, or `session`"}
+      )
 
   # The options the CLI sends when the agent gave them, as `Reviewing.request_review/2` takes them.
   defp review_options(request) do
