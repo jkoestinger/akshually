@@ -287,7 +287,7 @@
       "importPath": "",
       "name": "Show.general",
       "source": "backend/lib/akshually_web/live/session_live/show.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.Show.general/1\nsection#general: its heading, the Threads, the warning when the Forge's Threads can't be shown, the Composer and the Comment on the Review button. It is given all the page's Threads and draws the ones on the whole Review or a whole file that are not Outdated.",
+      "notes": "private: AkshuallyWeb.SessionLive.Show.general/1\nsection#general: its heading, the Threads, the warning when the Forge's Threads can't be shown, the Composer and the Comment on the Review button. It is given all the page's Threads and draws the ones on the whole Review that are not Outdated.",
       "template": "<.general\n  threads={all_threads(@remote_threads, @replies, @replying, @session, @threads)}\n  remote_threads={@remote_threads}\n  editing={@editing}\n  composer={@composer}\n  changeset={@changeset}\n  session={@session}\n/>"
     },
     {

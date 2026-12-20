@@ -168,7 +168,7 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
 
       assert has_element?(
                view,
-               ~s([data-file="lib.rs"] > h2 + article[data-remote-thread="PRT_4"]),
+               ~s([data-file="lib.rs"] > h2 + article[data-remote-thread="PRT_4"][data-anchor-kind="file"]),
                "Split this file"
              )
 

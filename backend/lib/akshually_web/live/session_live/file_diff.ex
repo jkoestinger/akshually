@@ -2,9 +2,10 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   @moduledoc """
   One file of the Changeset in the Window: a placeholder as tall as the file will be until the
   page says the file is near the viewport, then its coloured lines, stacked or side by side,
-  with the file's Threads after the lines they are anchored on and the composer where a new
-  Thread is being written. A markdown file can be switched to its Rendered view, rendered text
-  with the blocks of changed lines tinted.
+  with whole-file Threads and a file composer directly under its header, and line Threads and
+  line composers after the lines they are anchored on. A markdown file can be switched to its
+  Rendered view, rendered text with the blocks of changed lines tinted; whole-file Threads and
+  a file composer still appear above the rendered content.
 
   A component of its own, so that showing one file patches that file and not all of them.
   The page tells it, with `send_update`, its coloured lines, its Rendered view and the marks
@@ -12,8 +13,10 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   A file can be folded to its header: it starts folded when it is generated or ticked as
   viewed, the human can fold and unfold it by hand, and the page unfolds it (`folded: false`)
-  when it takes the human to a Search match or a Thread in it. A folded file draws nothing
-  below its header, so it is not coloured until it is unfolded.
+  when it takes the human to a Search match or a line Thread in it (visiting a whole-file
+  Thread leaves it folded). A folded file still renders its whole-file Threads and file
+  composer under its header, while drawing no diff body and not colouring its lines until
+  unfolded.
   """
 
   use AkshuallyWeb, :live_component
@@ -489,22 +492,23 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   defp whole_file_threads(threads), do: Enum.filter(threads, &(&1.kind == :file))
 
+  defp line_threads(threads), do: Enum.filter(threads, &(&1.kind == :lines))
+
   defp file_composer?(%{anchor: %{kind: :file}}), do: true
   defp file_composer?(_composer), do: false
 
   defp after_numbers(threads, old, new) do
-    Enum.filter(
-      threads,
-      &(&1.kind == :lines and &1.end_line == number_on(%{old: old, new: new}, &1.side))
-    )
+    threads
+    |> line_threads()
+    |> Enum.filter(&(&1.end_line == number_on(%{old: old, new: new}, &1.side)))
   end
 
   # A Rendered view has no lines to put a line Thread after, so line Threads are not shown in it.
   defp shown_above(_threads, _coloured, rendered) when rendered != nil, do: []
-  defp shown_above(threads, nil, _rendered), do: Enum.filter(threads, &(&1.kind == :lines))
+  defp shown_above(threads, nil, _rendered), do: line_threads(threads)
 
   defp shown_above(threads, coloured, _rendered),
-    do: threads |> Enum.filter(&(&1.kind == :lines)) |> unplaced(coloured)
+    do: threads |> line_threads() |> unplaced(coloured)
 
   # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
   defp unplaced(threads, coloured) do

@@ -295,28 +295,44 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert has_element?(view, ~s([data-thread="T1"]), "README.md, old line 1")
     end
 
-    test "on the Review shows in General, while on a file opens its composer and shows under that file's header",
-         %{view: view} do
+    test "on the Review opens its composer in General", %{view: view} do
       view |> element("button", "Comment on the Review") |> render_click()
+
       assert has_element?(view, "#general #composer")
       refute has_element?(view, "#diffs #composer")
-      comment(view, "Add a changelog entry.")
+    end
 
-      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
-      assert has_element?(view, ~s([data-file="lib.rs"] > h2 + form#composer))
-      refute has_element?(view, "#general #composer")
-      comment(view, "Split this file.")
+    test "on the Review shows its submitted Thread in General", %{view: view} do
+      view |> element("button", "Comment on the Review") |> render_click()
+
+      comment(view, "Add a changelog entry.")
 
       assert has_element?(view, ~s(#general [data-thread="T1"]), "Add a changelog entry.")
       refute has_element?(view, ~s(#diffs [data-thread="T1"]))
+    end
+
+    test "on a file opens its composer directly under that file's header, not in General", %{
+      view: view
+    } do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+
+      assert has_element?(view, ~s([data-file="lib.rs"] > h2 + form#composer))
+      refute has_element?(view, "#general #composer")
+    end
+
+    test "on a file shows its submitted Thread directly under that file's header, not in General",
+         %{view: view} do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+
+      comment(view, "Split this file.")
 
       assert has_element?(
                view,
-               ~s([data-file="lib.rs"] > h2 + article[data-thread="T2"]),
+               ~s([data-file="lib.rs"] > h2 + article[data-thread="T1"]),
                "Split this file."
              )
 
-      refute has_element?(view, ~s(#general [data-thread="T2"]))
+      refute has_element?(view, ~s(#general [data-thread="T1"]))
     end
 
     test "puts existing file Threads above an open file composer and above the diff body", %{
@@ -363,11 +379,10 @@ defmodule AkshuallyWeb.SessionLiveTest do
     } do
       File.write!(Path.join(repo, "logo.bin"), <<0, 1, 2, 255, 0, 0>>)
       {:ok, session} = Reviewing.request_review(repo)
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :file, path: "logo.bin"}, "Too large.")
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       render_async(view)
 
-      view |> element(~s(button[data-file-comment="logo.bin"])) |> render_click()
-      comment(view, "Too large.")
       view |> element(~s(button[data-file-comment="logo.bin"])) |> render_click()
 
       section_html = view |> element(~s([data-file="logo.bin"])) |> render()

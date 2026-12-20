@@ -138,17 +138,23 @@ defmodule AkshuallyWeb.FileLiveTest do
              )
     end
 
-    test "keeps a folded file folded when Comment on file is clicked, showing file Threads and the composer under its header",
+    test "keeps a folded file folded when Comment on file is clicked, opening the composer under its header",
          %{conn: conn, session: session} do
       view = open(conn, session)
       view |> element(fold_button("doc.md")) |> render_click()
-      assert has_element?(view, file("doc.md") <> ~s([data-folded="true"]))
 
       view |> element(~s(button[data-file-comment="doc.md"])) |> render_click()
 
       assert has_element?(view, file("doc.md") <> ~s([data-folded="true"]))
       assert has_element?(view, file("doc.md") <> " > h2 + form#composer")
       refute has_element?(view, "#general #composer")
+    end
+
+    test "shows a submitted file Thread under a folded file's header while keeping the diff folded",
+         %{conn: conn, session: session} do
+      view = open(conn, session)
+      view |> element(fold_button("doc.md")) |> render_click()
+      view |> element(~s(button[data-file-comment="doc.md"])) |> render_click()
 
       view |> element("#composer") |> render_submit(%{body: "Reviewing whole doc."})
 

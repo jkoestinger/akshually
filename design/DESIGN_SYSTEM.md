@@ -236,9 +236,9 @@ Seen on [`renders/organisms.png`](renders/organisms.png).
 | Thread | A Thread: header, the excerpt of an Outdated one, its Comments, and the reply form; a Resolved one collapses to a Badge saying who resolved it. | call `AkshuallyWeb.ThreadComponents.thread/1` |
 | Forge's Thread | A Thread already on the Forge, with the Thread's look; the human's reply Drafts sit under its Comments. | private `AkshuallyWeb.ThreadComponents.forges_thread/1`, reached through `AkshuallyWeb.ThreadComponents.thread/1` |
 | Composer | The form a new Thread's first Comment is written in, on a Card with a primary border. | call `AkshuallyWeb.ThreadComponents.composer/1` |
-| General | The section of Threads on the whole Review or a whole file, with the Composer and the Comment on the Review button. | private `AkshuallyWeb.SessionLive.Show.general/1` |
+| General | The section of Threads on the whole Review, with the Composer and the Comment on the Review button. | private `AkshuallyWeb.SessionLive.Show.general/1` |
 | Outdated | The section of Threads whose code is gone from the Changeset, each with its excerpt. | private `AkshuallyWeb.SessionLive.Show.outdated/1` |
-| File | One file of the Changeset: its File header and, unless folded, lines, rows, a Rendered view, or a note that it is binary or waiting to be drawn. | LiveComponent `AkshuallyWeb.SessionLive.FileDiff` |
+| File | One file of the Changeset: its File header, any whole-file Threads or Composer, and, unless folded, lines, rows, a Rendered view, or a note that it is binary or waiting to be drawn. | LiveComponent `AkshuallyWeb.SessionLive.FileDiff` |
 | Changeset | The changes under review: while they are read, the error when they can't be read, a note when there are none, or the Files. | private `AkshuallyWeb.SessionLive.Show.changeset/1` |
 | Diff layout choice | The choice between the stacked and the side by side Diff layout, with "Reading the changes" beside it while the Changeset is read. | private `AkshuallyWeb.SessionLive.Show.diff_layout_choice/1`, which calls the Button group; the words are the Changeset's |
 | Sidebar | The Window's list of Sessions, and the button that collapses it. | call `AkshuallyWeb.SessionLive.Sidebar.sidebar/1` |

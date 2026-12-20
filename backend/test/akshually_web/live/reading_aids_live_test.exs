@@ -299,6 +299,11 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       assert_push_event(view, "visit_thread", %{id: ^file_id})
       assert folded?(view, "Cargo.lock")
 
+      assert has_element?(
+               view,
+               ~s([data-file="Cargo.lock"] article[id="#{file_id}"][data-anchor-kind="file"])
+             )
+
       visit(view, "next", file_id)
 
       line_id = dom_id(t.lock)
