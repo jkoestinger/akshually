@@ -138,7 +138,14 @@
 }
 
 /* The diff viewer is not named `diff`: daisyUI's `.diff` is an image-comparison component whose rules would apply to it (#145). */
-.viewer { tab-size: 4; }
+.viewer {
+  tab-size: 4;
+  /* Reserves room for the `:focus-visible` outline on the last line so `overflow-x: auto` doesn't
+     clip it vertically in stacked layout and it doesn't spill outside the File card side by side. */
+  padding-bottom: 0.25rem;
+  /* heroicons' plus, outline: inlined once for the same reason as --wrap-arrow below (#166). */
+  --line-hit-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke-width='1.5' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M12 4.5v15m7.5-7.5h-15'/%3E%3C/svg%3E");
+}
 /* Stacked: every line is as wide as the longest, so a tint and the selection outline run the whole
    scroll width. A Thread or the composer is held to the visible width instead of stretching with them. */
 .viewer:not(.viewer-sbs) { display: grid; grid-template-columns: minmax(max-content, 1fr); container-type: inline-size; }
@@ -160,14 +167,39 @@
 /* Over each line number, a button that starts a Thread on that side of the line. It holds no
    text, so a copy leaves it behind. */
 .viewer .viewer-line { position: relative; }
+/* Lifts the focused line above the following tinted diff line so it doesn't paint over the `outline-offset: 2px` focus ring. */
+.viewer .viewer-line:focus-within { z-index: 1; }
 .viewer .line-hit {
   position: absolute; top: 0; bottom: 0; width: 4ch; padding: 0; border: 0;
+  border-radius: var(--radius-field);
   background: transparent; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
 }
 .viewer .line-hit[data-hit=old] { left: 0.5rem; }
 .viewer .line-hit[data-hit=new] { left: calc(0.5rem + 5ch); }
 .viewer-sbs .line-hit[data-hit] { left: 0.5rem; }
-.viewer .line-hit:hover { background: var(--diff-hunk); }
+/* Hovering a commentable line reveals the primary `+` badge on the default side (`new` when both
+   sides exist) unless a button on that line is already hovered or focused; direct `:hover` or
+   `:focus-visible` reveals that button's badge. */
+.viewer .viewer-line:hover:not(:has(> .line-hit:is(:hover, :focus-visible))) > .line-hit:last-of-type,
+.viewer .line-hit:is(:hover, :focus-visible) {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+}
+.viewer .viewer-line:hover:not(:has(> .line-hit:is(:hover, :focus-visible))) > .line-hit:last-of-type::after,
+.viewer .line-hit:is(:hover, :focus-visible)::after {
+  content: "";
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  background-color: currentColor;
+  -webkit-mask: var(--line-hit-plus) center / contain no-repeat;
+  mask: var(--line-hit-plus) center / contain no-repeat;
+}
+.viewer .line-hit:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
 .viewer .viewer-line-selected { outline: 1px solid var(--diff-gutter); outline-offset: -1px; }
 
 /* Side by side: a row is two cells, so a long line wraps and the row grows for both. */
