@@ -60,19 +60,4 @@ defmodule Akshually.Reviewing.Drafts do
   @spec reopening_to_carry?(Thread.t()) :: boolean()
   def reopening_to_carry?(%Thread{reopened: reopened, co_review?: co_review?}),
     do: reopened and not co_review?
-
-  @doc "The Anchor of `thread`, as a map."
-  @spec anchor(Thread.t()) :: map()
-  def anchor(%Thread{kind: :lines} = thread) do
-    %{
-      kind: :lines,
-      path: thread.path,
-      side: thread.side,
-      start: thread.start_line,
-      end: thread.end_line
-    }
-  end
-
-  def anchor(%Thread{kind: :file, path: path}), do: %{kind: :file, path: path}
-  def anchor(%Thread{kind: :review}), do: %{kind: :review}
 end

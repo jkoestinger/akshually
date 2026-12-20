@@ -6,6 +6,7 @@ defmodule Akshually.Reviewing.Changes.EditDraft do
 
   use Ash.Resource.Change
 
+  alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.CommentRules
   alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Thread
@@ -31,7 +32,7 @@ defmodule Akshually.Reviewing.Changes.EditDraft do
   # Thread, not on its lines: it takes no suggestion. Every local Comment in a Forge's Thread
   # is a reply, because the Forge already holds the Comment that opened it.
   defp anchor_of(%Thread{forge_id: nil, comments: [%{id: id} | _]} = thread, %{id: id}),
-    do: Drafts.anchor(thread)
+    do: Anchor.of(thread)
 
   defp anchor_of(_thread, _reply), do: %{kind: :review}
 end

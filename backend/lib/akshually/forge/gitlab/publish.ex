@@ -7,6 +7,7 @@ defmodule Akshually.Forge.GitLab.Publish do
 
   require Logger
 
+  alias Akshually.Changeset
   alias Akshually.Forge
   alias Akshually.Forge.GitLab.Client
   alias Akshually.Forge.Host
@@ -19,8 +20,6 @@ defmodule Akshually.Forge.GitLab.Publish do
 
   # GitLab took file comments (a `file` position) from 17.0.
   @file_comments_since {17, 0}
-
-  @hunk ~r/^@@ -(?<os>\d+)(?:,(?<ol>\d+))? \+(?<ns>\d+)(?:,(?<nl>\d+))? @@/
 
   @doc """
   The GitLab version `{major, minor}` from which bulk publish accepts `reviewer_state` for
@@ -280,20 +279,30 @@ defmodule Akshually.Forge.GitLab.Publish do
   defp unchanged(:new, line, shift), do: %{kind: nil, old: max(line - shift, 0), new: line}
 
   defp step("@@ " <> _ = header, state, side, line) do
-    case Regex.named_captures(@hunk, header) do
-      nil ->
+    case Changeset.hunk_header(header) do
+      :error ->
         {:cont, state}
 
-      %{"os" => os, "ol" => ol, "ns" => ns, "nl" => nl} ->
-        [os, ol, ns, nl] = Enum.map([os, ol, ns, nl], &count/1)
+      {:ok,
+       %{
+         old_start: old_start,
+         old_count: old_count,
+         new_start: new_start,
+         new_count: new_count
+       }} ->
         # A side without lines names the line before the hunk.
-        old_first = if ol == 0, do: os + 1, else: os
-        new_first = if nl == 0, do: ns + 1, else: ns
+        old_first = if old_count == 0, do: old_start + 1, else: old_start
+        new_first = if new_count == 0, do: new_start + 1, else: new_start
 
         if line < on(side, old_first, new_first) do
           {:halt, state}
         else
-          {:cont, %{old: os, new: ns, shift: new_first + nl - (old_first + ol)}}
+          {:cont,
+           %{
+             old: old_start,
+             new: new_start,
+             shift: new_first + new_count - (old_first + old_count)
+           }}
         end
     end
   end
@@ -312,9 +321,6 @@ defmodule Akshually.Forge.GitLab.Publish do
       _other -> {:cont, state}
     end
   end
-
-  defp count(""), do: 1
-  defp count(number), do: String.to_integer(number)
 
   defp on(:old, old, _new), do: old
   defp on(:new, _old, new), do: new

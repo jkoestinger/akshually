@@ -19,6 +19,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   import Phoenix.LiveView
 
+  alias Akshually.Changeset
   alias Akshually.PullRequestWatch
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
@@ -198,7 +199,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
     # In the view shown, to compare like with like.
     if checking?(session) and changeset.ok? do
-      shown = changeset.result.tree
+      shown = Changeset.tree(changeset.result)
 
       socket
       |> assign(:disk_check_running, true)
@@ -335,7 +336,9 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   @doc "The tree of the Changeset on screen, which a Round handed over now is compared against."
   @spec shown_tree(Phoenix.LiveView.Socket.t()) :: String.t() | nil
-  def shown_tree(%{assigns: %{changeset: %{ok?: true, result: changeset}}}), do: changeset.tree
+  def shown_tree(%{assigns: %{changeset: %{ok?: true, result: changeset}}}),
+    do: Changeset.tree(changeset)
+
   def shown_tree(_socket), do: nil
 
   @doc """
