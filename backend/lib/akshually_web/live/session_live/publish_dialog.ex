@@ -13,6 +13,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
   use AkshuallyWeb, :live_component
 
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Messages
   alias AkshuallyWeb.ThreadComponents
 
   @doc "How a Verdict is named to the human."
@@ -122,8 +123,8 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
           <:loading>
             <span class="text-sm"><span class="loading loading-spinner"></span> Asking the Forge…</span>
           </:loading>
-          <:failed :let={{:error, message}}>
-            <div role="alert" class="alert alert-error my-2">{message}</div>
+          <:failed :let={reason}>
+            <div role="alert" class="alert alert-error my-2">{Messages.async_error(reason)}</div>
             <button class="btn" phx-click="cancel" phx-target={@myself}>Close</button>
           </:failed>
           <p class="text-sm text-base-content/70">

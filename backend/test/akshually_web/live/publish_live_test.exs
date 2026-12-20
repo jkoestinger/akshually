@@ -717,5 +717,27 @@ defmodule AkshuallyWeb.PublishLiveTest do
 
       refute has_element?(view, "#publish")
     end
+
+    @tag :capture_log
+    test "stays up and falls back when asking the Forge for the Publish plan crashes",
+         %{view: view, pr: pr} do
+      Fake.fail(pr, {:unrecognised, "boom"})
+
+      open_dialog(view)
+
+      assert Process.alive?(view.pid)
+
+      assert has_element?(
+               view,
+               "#publish .modal-box > div[role=alert].alert.alert-error",
+               "something went wrong"
+             )
+
+      assert has_element?(
+               view,
+               ~s(#publish .modal-box > button.btn[phx-click="cancel"]),
+               "Close"
+             )
+    end
   end
 end
