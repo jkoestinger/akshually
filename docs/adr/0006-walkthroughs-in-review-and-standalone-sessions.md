@@ -1,0 +1,12 @@
+# Walkthroughs live in Review Sessions or standalone ID-keyed Sessions
+
+A Walkthrough is an ordered sequence of Steps explaining a Changeset, a specific part of a Changeset, or a concept in a repository. When it explains a Changeset (or answers a Thread in a Review), it attaches to that Review Session — which may hold several Walkthroughs — and shares its single agent, Turn, and Ending. When it explains a standalone concept with no Changeset, it opens its own Walkthrough Session keyed by its Session ID (rather than `(repository, branch)`), so several concept Walkthroughs can stay open at once without colliding with each other or with a branch's Review Session; closing it ends as `Closed`, with no Verdict.
+
+Walkthrough Threads (anchored to the Walkthrough, a Step, or lines in a Step) stay strictly private between the human and the agent and are never Published to a Forge, even inside a Pull Request Review Session. From the CLI, an agent passes a Walkthrough as one JSON document: `akshually walkthrough <file>` creates a standalone Session and blocks until a Round or `Closed` (preserving [ADR 0002](0002-persistent-window-blocking-cli.md)), while `akshually walkthrough --review` attaches or updates a Walkthrough on a Review Session and returns immediately so `akshually review` remains the single blocking Turn handoff.
+
+## Considered Options
+
+- **Every Walkthrough is its own separate Session/tab**: simpler Session model, but splits a Review's context across tabs and breaks the "one agent, one Turn" loop when the human asks an Author or co-Reviewer agent to explain part of a Changeset mid-Review.
+- **Key standalone Walkthroughs by `(repository, branch)` like local Reviews**: prevents opening two concept Walkthroughs in the same repo (e.g. auth and queue worker) or opening a concept Walkthrough alongside an active Review on that branch.
+- **Allow Walkthrough line comments on Pull Requests to become publishable Drafts**: risks accidentally publishing private learning questions to a Forge, and Forges have no concept of Steps or Walkthroughs. Keeping Walkthrough Threads private avoids accidental leaks while jumping to the diff remains one click away.
+- **Imperative per-Step CLI commands (`add-step`, `reorder`, etc.)**: noisy and non-atomic for agents revising a Walkthrough between Rounds. One JSON document with stable Step `id`s makes full updates atomic while keeping existing Step Threads attached.

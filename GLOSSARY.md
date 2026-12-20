@@ -79,7 +79,7 @@ The side raising Threads and giving the Verdict. The human is always a Reviewer,
 _Avoid_: Approver, critic
 
 **Session**:
-One continuous sitting between the human and at most one agent: the Review of one Changeset of local work, or the Reviews of the Pull Requests of one Stack, one each. It spans every Round until the human closes it. Several Sessions can run at once.
+One continuous sitting between the human and at most one agent: the Review of one Changeset of local work, the Reviews of the Pull Requests of one Stack, or a standalone Walkthrough. It spans every Round until the human closes it. Several Sessions can run at once.
 _Avoid_: Tab, window, conversation
 
 **Turn**:
@@ -87,11 +87,11 @@ Whose move a Session is waiting on: the human's or the agent's. A Session that b
 _Avoid_: State, status
 
 **Ending**:
-How a Session ended: Approved (the Verdict on local work), Abandoned, Published (at least one Pull Request of its Stack was), or Closed (a co-review of local work, which has no Verdict). The agent's next `review` call receives it as its outcome; a Round never ends a Session.
+How a Session ended: Approved (the Verdict on local work), Abandoned, Published (at least one Pull Request of its Stack was), or Closed (a co-review of local work or a standalone Walkthrough, neither of which has a Verdict). The agent's next blocking call receives it as its outcome; a Round never ends a Session.
 _Avoid_: Result, end state
 
 **Abandoned**:
-The outcome of a Session the human closes without a Verdict while an agent is its Author; the agent is told to stop. Closing a Session where the agent is a co-Reviewer of local work is a normal end, not Abandoned.
+The outcome of a Session the human closes without a Verdict while an agent is its Author; the agent is told to stop. Closing a co-review of local work or a standalone Walkthrough is a normal end (`Closed`), not Abandoned.
 _Avoid_: Rejected, cancelled
 
 ## Conversation
@@ -101,7 +101,7 @@ One batch of feedback handed between the human and the agent in one go. It does 
 _Avoid_: Pass, iteration, submission
 
 **Thread**:
-A conversation anchored to one place in a Changeset, which persists across Rounds until it is Resolved.
+A conversation anchored to one place in a Changeset or a Walkthrough, which persists across Rounds until it is Resolved. Walkthrough Threads stay between the human and the agent and are never Published.
 _Avoid_: Note, discussion
 
 **Comment**:
@@ -113,7 +113,7 @@ A Comment not yet Published to a Forge, whether the human or a co-Reviewer agent
 _Avoid_: Suggestion, pending comment
 
 **Anchor**:
-Where a Thread is attached: a line range on the old or new side of a file, a whole file, or the Review as a whole.
+Where a Thread is attached: a line range on the old or new side of a file, a whole file, the Review as a whole, a Walkthrough, a Step, or a line range in a Step's code.
 _Avoid_: Position, location
 
 **General Thread**:
@@ -121,12 +121,22 @@ A Thread anchored to the Review as a whole, so it has no file or line in the dif
 _Avoid_: Review-wide comment, global comment
 
 **Outdated**:
-The state of a Thread whose Anchor no longer exists in the current Changeset; it still shows the code it was written against.
+The state of a Thread or a Step's code pointer whose referenced code moved or no longer exists; it still shows the excerpt it was written against.
 _Avoid_: Stale, orphaned
 
 **Resolved**:
 The state of a Thread that either party has marked as dealt with; it can be reopened.
 _Avoid_: Closed, done
+
+## Walkthroughs
+
+**Walkthrough**:
+A guided explanation of a Changeset, part of a Changeset, or a concept in a repository, composed of ordered Steps. A Review Session can hold several Walkthroughs; a standalone Walkthrough Session holds one.
+_Avoid_: Tour, guide, explanation
+
+**Step**:
+One ordered stop in a Walkthrough, pairing prose with focused code pointers to repository files or Changeset diff hunks.
+_Avoid_: Slide, section, card, block
 
 ## The app
 
