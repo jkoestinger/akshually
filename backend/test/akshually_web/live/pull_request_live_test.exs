@@ -212,6 +212,30 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       refute has_element?(view, "#general [data-remote-thread]")
     end
 
+    @tag :capture_log
+    test "stays up and falls back in General when loading the Forge's Threads crashes", %{
+      conn: conn,
+      session: session
+    } do
+      Fake.fail(
+        %Akshually.Forge.PullRequest{host: "github.com", repo: "acme/web", number: 482},
+        {:unrecognised, "boom"}
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      assert Process.alive?(view.pid)
+
+      assert has_element?(
+               view,
+               "section#general > div[role=alert].alert.alert-warning",
+               "can't show the Threads already on the Pull Request: something went wrong"
+             )
+
+      refute has_element?(view, "#general [data-remote-thread]")
+    end
+
     test "has the header send Publish and Close, the title above the Pull Request's name", %{
       conn: conn,
       session: session

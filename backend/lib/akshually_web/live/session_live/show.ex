@@ -677,9 +677,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
         open?={reviewable?(@session)}
       />
       <.async_result :let={_threads} assign={@remote_threads}>
-        <:failed :let={{:error, message}}>
+        <:failed :let={reason}>
           <div role="alert" class="alert alert-warning">
-            can't show the Threads already on the Pull Request: {message}
+            can't show the Threads already on the Pull Request: {Messages.async_error(reason)}
           </div>
         </:failed>
       </.async_result>
@@ -749,8 +749,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
     ~H"""
     <.async_result :let={changeset} assign={@changeset}>
       <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
-      <:failed :let={{:error, message}}>
-        <div role="alert" class="alert alert-error">{message}</div>
+      <:failed :let={reason}>
+        <div role="alert" class="alert alert-error">{Messages.async_error(reason)}</div>
       </:failed>
       <p :if={changeset.files == []} class="text-base-content/70">
         There are no changes to review.
