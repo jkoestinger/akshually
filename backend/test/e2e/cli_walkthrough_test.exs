@@ -88,4 +88,65 @@ defmodule Akshually.E2E.CliWalkthroughTest do
     assert out =~ "Walkthrough `title`"
     assert Reviewing.list_sessions!() == []
   end
+
+  test "walkthrough --review attaches W1, updates W1, and hands off cleanly via review", %{
+    dir: dir,
+    repo: repo
+  } do
+    TestRepo.commit!(repo, "Initial")
+    TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+    TestRepo.write!(repo, "lib/auth.ex", "defmodule Auth do\n  def ok, do: :changed\nend\n")
+
+    doc1 = %{
+      "title" => "Changeset overview",
+      "steps" => [
+        %{
+          "id" => "s1",
+          "title" => "Updated ok/0",
+          "body" => "Returns :changed.",
+          "pointers" => [
+            %{
+              "kind" => "diff",
+              "path" => "lib/auth.ex",
+              "side" => "new",
+              "start_line" => 2,
+              "end_line" => 2
+            }
+          ]
+        }
+      ]
+    }
+
+    path1 = write_doc(repo, "wt1.json", doc1)
+    assert {"W1\n", 0} = E2E.cli(repo, ["walkthrough", "--review", path1], E2E.no_launch_env(dir))
+
+    [session] = Reviewing.list_sessions!()
+    assert session.source == :local
+    assert session.agent == nil
+    assert session.turn == :agent
+
+    doc2 = Map.put(doc1, "title", "Changeset overview (v2)")
+    path2 = write_doc(repo, "wt2.json", doc2)
+
+    assert {"W1\n", 0} =
+             E2E.cli(
+               repo,
+               ["walkthrough", "--review", "--id", "W1", path2],
+               E2E.no_launch_env(dir)
+             )
+
+    assert [%{title: "Changeset overview (v2)"}] = Reviewing.walkthroughs(session)
+
+    # Subsequent `review` locks :author, flips Turn to :human, and blocks until Approved.
+    cli = Task.async(fn -> E2E.cli(repo, ["review"], E2E.no_launch_env(dir)) end)
+
+    reviewed =
+      Poll.until("human Turn on local Review Session", fn ->
+        s = Reviewing.get_session!(session.id)
+        if s.turn == :human and s.agent == :author, do: s
+      end)
+
+    {:ok, _} = Reviewing.approve(reviewed)
+    assert Task.await(cli, 10_000) == {"Approved.\n", 0}
+  end
 end

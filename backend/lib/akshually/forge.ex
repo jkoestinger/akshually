@@ -61,6 +61,10 @@ defmodule Akshually.Forge do
   """
   @callback changeset(Host.t(), PullRequest.t()) :: {:ok, Changeset.t()} | {:error, reason()}
 
+  @doc "The raw text of `path` in `pr`'s repository at its pinned `pr.head_sha`."
+  @callback file(Host.t(), PullRequest.t(), path :: String.t()) ::
+              {:ok, String.t()} | {:error, reason()}
+
   @doc "The Threads already on the Pull Request, from anyone."
   @callback threads(Host.t(), PullRequest.t()) :: {:ok, [RemoteThread.t()]} | {:error, reason()}
 
@@ -176,6 +180,10 @@ defmodule Akshually.Forge do
   @doc "The Pull Request's Changeset. Blocks on the network."
   @spec changeset(Host.t(), PullRequest.t()) :: {:ok, Changeset.t()} | {:error, reason()}
   def changeset(host, pr), do: call(host, :changeset, pr)
+
+  @doc "The raw text of `path` in `pr`'s repository at `pr.head_sha`. Blocks on the network."
+  @spec file(Host.t(), PullRequest.t(), String.t()) :: {:ok, String.t()} | {:error, reason()}
+  def file(host, pr, path), do: call(host, :file, [pr, path])
 
   @doc "The Threads already on the Pull Request. Blocks on the network."
   @spec threads(Host.t(), PullRequest.t()) :: {:ok, [RemoteThread.t()]} | {:error, reason()}

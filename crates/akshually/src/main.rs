@@ -108,11 +108,10 @@ impl Command {
         match self {
             Command::Review(ReviewArgs { pr, .. })
             | Command::Draft(DraftArgs { pr, .. })
+            | Command::Walkthrough(WalkthroughArgs { pr, .. })
             | Command::Reply { pr, .. }
             | Command::Resolve { pr, .. } => pr.as_deref(),
-            Command::Start | Command::Walkthrough(_) | Command::AgentHelp | Command::Update | Command::App { .. } => {
-                None
-            }
+            Command::Start | Command::AgentHelp | Command::Update | Command::App { .. } => None,
         }
     }
 }
@@ -189,6 +188,15 @@ fn parse_lines(value: &str) -> Result<(String, u32, u32), String> {
 
 #[derive(clap::Args)]
 struct WalkthroughArgs {
+    /// Attach or update a Walkthrough on a Review Session and return immediately with its `W#` ID.
+    #[arg(long, conflicts_with = "session")]
+    review: bool,
+    /// With `--review`: target this Pull Request's Review Session instead of this branch.
+    #[arg(long, value_name = "URL", requires = "review")]
+    pr: Option<String>,
+    /// With `--review`: update an existing Walkthrough by ID (e.g. `W1`) instead of creating one.
+    #[arg(long, value_name = "W#", requires = "review")]
+    id: Option<String>,
     /// Reconnect to an existing standalone Walkthrough Session by ID.
     #[arg(long, value_name = "ID")]
     session: Option<String>,
@@ -307,17 +315,29 @@ fn draft(args: DraftArgs) -> Result<ExitCode> {
 }
 
 fn walkthrough(args: WalkthroughArgs) -> Result<ExitCode> {
+    let standalone = !args.review;
     let doc = match args.file {
         Some(source) => {
             let raw = read_walkthrough_source(&source)?;
-            Some(validate_walkthrough_json(&raw, true)?)
+            Some(validate_walkthrough_json(&raw, standalone)?)
         }
         None => None,
     };
     let cwd = std::env::current_dir().context("can't read the current directory")?;
-    let format = args.format;
-    launch::connect_or_launch(&Paths::from_env())?
-        .walkthrough(&cwd, args.session.as_deref(), doc, |o| print_outcome(o, None, format))?;
+    if args.review {
+        let doc = doc.expect("clap requires FILE when --review is set");
+        let id = launch::connect_or_launch(&Paths::from_env())?.attach_walkthrough(
+            &cwd,
+            args.pr.as_deref(),
+            args.id.as_deref(),
+            doc,
+        )?;
+        println!("{id}");
+    } else {
+        let format = args.format;
+        launch::connect_or_launch(&Paths::from_env())?
+            .walkthrough(&cwd, args.session.as_deref(), doc, |o| print_outcome(o, None, format))?;
+    }
     Ok(ExitCode::SUCCESS)
 }
 

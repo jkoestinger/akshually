@@ -158,6 +158,17 @@ defmodule Akshually.Forge.GitLab do
   defp status(%{"deleted_file" => true}), do: :deleted
   defp status(_modified), do: :modified
 
+  @impl Akshually.Forge
+  def file(%Host{} = host, %PullRequest{} = pr, path) do
+    with {:ok, ctx} <- Client.context(host) do
+      url =
+        Client.project_url(ctx, pr, ["repository", "files", path, "raw"]) <>
+          "?" <> URI.encode_query(ref: pr.head_sha)
+
+      Http.fetch_file(ctx, url, pr, path)
+    end
+  end
+
   # The text of a file, or `{:error, message}` the reader of a Changeset passes on.
   defp read_file(ctx, pr, path, sha) do
     url =

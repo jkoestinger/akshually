@@ -20,11 +20,16 @@ defmodule Akshually.Reviewing.Step do
   end
 
   actions do
-    defaults [:read]
+    defaults [:read, :destroy]
 
     create :create do
       description "Creates a Step in a Walkthrough."
       accept [:walkthrough_id, :step_id, :position, :title, :body, :pointers, :visited]
+    end
+
+    update :revise do
+      description "Revises a Step's position, prose, and code pointers while preserving its stable `step_id` and visited state."
+      accept [:position, :title, :body, :pointers]
     end
 
     update :mark_visited do

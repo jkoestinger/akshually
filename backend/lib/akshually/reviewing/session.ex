@@ -83,8 +83,11 @@ defmodule Akshually.Reviewing.Session do
       argument :range, :string
       argument :untracked, :boolean
       # The agent that opens it: the Author of the work under Review (its `review` call), or a
-      # co-Reviewer (its `draft`), who starts in its own Turn, out of the human's way.
+      # co-Reviewer (its `draft`), who starts in its own Turn, out of the human's way. When
+      # `walkthrough --review` opens a Session before `draft` or `review`, `agent` stays `nil`
+      # and `turn` starts as `:agent` so the role is set cleanly by whichever command follows.
       argument :agent, :atom, constraints: [one_of: [:author, :co_reviewer]]
+      argument :turn, :atom, constraints: [one_of: [:human, :agent]]
       change Changes.StartForAgent
       change Changes.OpenReview
     end
@@ -123,6 +126,15 @@ defmodule Akshually.Reviewing.Session do
       argument :range, :string
       argument :untracked, :boolean
       validate attribute_equals(:ending, nil), message: "this Session has ended"
+
+      change fn changeset, _context ->
+        if is_nil(changeset.data.agent) do
+          Ash.Changeset.force_change_attribute(changeset, :agent, :author)
+        else
+          changeset
+        end
+      end
+
       change Changes.SetReviewOptions
     end
 

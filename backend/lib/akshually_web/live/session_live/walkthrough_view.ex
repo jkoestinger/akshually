@@ -12,6 +12,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Walkthrough
+  alias Phoenix.LiveView.AsyncResult
 
   @type socket :: Phoenix.LiveView.Socket.t()
 
@@ -22,7 +23,12 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
   @doc "Loads the Walkthrough for `session`, selects the first Step, and marks it visited."
   @spec init(socket(), Session.t()) :: socket()
   def init(socket, %Session{} = session) do
-    walkthrough = Reviewing.walkthrough(session)
+    open(socket, Reviewing.walkthrough(session), session)
+  end
+
+  @doc "Opens `walkthrough` in the Stepper, selects its first Step, marks it visited, and resolves its pointers."
+  @spec open(socket(), Walkthrough.t() | nil, Session.t()) :: socket()
+  def open(socket, walkthrough, %Session{} = session) do
     first_step = walkthrough && List.first(walkthrough.steps)
     walkthrough = maybe_mark_visited(walkthrough, first_step)
     active_id = first_step && first_step.step_id
@@ -37,7 +43,12 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
   @doc "Reloads the Walkthrough after a Session broadcast, keeping the active Step when possible."
   @spec reload(socket(), Session.t()) :: socket()
   def reload(socket, %Session{} = session) do
-    walkthrough = Reviewing.walkthrough(session)
+    reload_walkthrough(socket, Reviewing.walkthrough(session), session)
+  end
+
+  @doc "Reloads `walkthrough` in the Stepper, preserving the active Step when it still exists."
+  @spec reload_walkthrough(socket(), Walkthrough.t() | nil, Session.t()) :: socket()
+  def reload_walkthrough(socket, walkthrough, %Session{} = session) do
     active_id = socket.assigns[:active_step_id]
 
     active_id =
@@ -51,6 +62,14 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
     |> assign(:walkthrough, walkthrough)
     |> assign(:active_step_id, active_id)
     |> resolve_active_pointers(session)
+  end
+
+  @doc "Re-resolves the active Step's code pointers against the current Session and Changeset."
+  @spec refresh_pointers(socket()) :: socket()
+  def refresh_pointers(%{assigns: %{walkthrough: nil}} = socket), do: socket
+
+  def refresh_pointers(socket) do
+    resolve_active_pointers(socket, socket.assigns.session)
   end
 
   @doc "Selects the Step with `step_id`, marks it visited, and resolves its code pointers."
@@ -274,9 +293,23 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
             {@pointer["caption"]}
           </p>
         </div>
-        <span :if={@resolved.outdated?} data-outdated class="badge badge-warning badge-sm">
-          Outdated
-        </span>
+        <div class="flex items-center gap-2">
+          <button
+            :if={@pointer["kind"] == "diff" and not @resolved.outdated?}
+            type="button"
+            data-jump-to-diff={@pointer["path"]}
+            class="btn btn-ghost btn-xs"
+            phx-click="jump_to_diff"
+            phx-value-path={@pointer["path"]}
+            phx-value-side={@pointer["side"] || "new"}
+            phx-value-line={@pointer["start_line"]}
+          >
+            View in diff
+          </button>
+          <span :if={@resolved.outdated?} data-outdated class="badge badge-warning badge-sm">
+            Outdated
+          </span>
+        </div>
       </header>
 
       <%= if @resolved.outdated? do %>
@@ -305,6 +338,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
             :for={line <- @resolved.lines}
             class="viewer-line"
             data-line={line.number}
+            data-kind={Map.get(line, :kind, :context)}
             data-target={to_string(line.target?)}
             data-gutter={format_gutter(line.number)}
           >
@@ -365,18 +399,30 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
           []
 
         step ->
+          changeset = loaded_changeset(socket)
+
           step.pointers
           |> Enum.with_index()
-          |> Enum.map(fn {pointer, index} ->
-            ctx = Map.get(expansions, index, %{above: @default_context, below: @default_context})
-
-            Reviewing.resolve_pointer(session, pointer,
-              context_above: ctx.above,
-              context_below: ctx.below
-            )
-          end)
+          |> Enum.map(&resolve_step_pointer(session, changeset, expansions, &1))
       end
 
     assign(socket, :resolved_pointers, resolved)
+  end
+
+  defp loaded_changeset(socket) do
+    case socket.assigns[:changeset] do
+      %AsyncResult{ok?: true, result: cs} -> cs
+      _ -> nil
+    end
+  end
+
+  defp resolve_step_pointer(session, changeset, expansions, {pointer, index}) do
+    ctx = Map.get(expansions, index, %{above: @default_context, below: @default_context})
+
+    opts =
+      [context_above: ctx.above, context_below: ctx.below] ++
+        if(changeset, do: [changeset: changeset], else: [])
+
+    Reviewing.resolve_pointer(session, pointer, opts)
   end
 end

@@ -392,6 +392,19 @@ defmodule Akshually.Reviewing do
           {:ok, {Session.t(), Walkthrough.t()}} | {:error, String.t() | Exception.t()}
   defdelegate open_walkthrough(cwd, doc), to: Walkthroughs
 
+  @doc "Attaches or updates a Walkthrough on a local or Pull Request Review Session. See `Akshually.Reviewing.Walkthroughs.attach_walkthrough/3`."
+  @spec attach_walkthrough(Path.t() | {:pr, String.t()}, map(), keyword()) ::
+          {:ok, {Session.t(), Walkthrough.t()}} | {:error, :ended | String.t() | Exception.t()}
+  defdelegate attach_walkthrough(target, doc, opts \\ []), to: Walkthroughs
+
+  @doc "How the agent and the Window name `walkthrough`: `W1`, `W2`, …"
+  @spec walkthrough_id(Walkthrough.t()) :: String.t()
+  defdelegate walkthrough_id(walkthrough), to: Walkthroughs
+
+  @doc "Whether at least one Round has been handed over on `session`."
+  @spec has_rounds?(Session.t()) :: boolean()
+  defdelegate has_rounds?(session), to: Walkthroughs
+
   @doc "The primary Walkthrough of `session`, with its Steps in order, or `nil`."
   @spec walkthrough(Session.t()) :: Walkthrough.t() | nil
   defdelegate walkthrough(session), to: Walkthroughs

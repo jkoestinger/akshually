@@ -28,6 +28,7 @@ defmodule Akshually.Forge.Fake do
   defp initial,
     do: %{
       pull_requests: %{},
+      files: %{},
       failures: %{},
       publish_failures: %{},
       calls: [],
@@ -86,6 +87,7 @@ defmodule Akshually.Forge.Fake do
   def put(attrs) do
     {changeset, attrs} = Keyword.pop(attrs, :changeset, %Changeset{})
     {threads, attrs} = Keyword.pop(attrs, :threads, [])
+    {files, attrs} = Keyword.pop(attrs, :files, %{})
 
     pr =
       struct!(
@@ -96,7 +98,12 @@ defmodule Akshually.Forge.Fake do
         )
       )
 
-    Agent.update(__MODULE__, &put_in(&1.pull_requests[key(pr)], {pr, changeset, threads}))
+    Agent.update(__MODULE__, fn state ->
+      state
+      |> put_in([:pull_requests, key(pr)], {pr, changeset, threads})
+      |> put_in([:files, {key(pr), pr.head_sha}], files)
+    end)
+
     pr
   end
 
@@ -110,6 +117,7 @@ defmodule Akshually.Forge.Fake do
   def push(place, attrs) do
     {changeset, attrs} = Keyword.pop(attrs, :changeset)
     {new_threads, attrs} = Keyword.pop(attrs, :threads)
+    {files, attrs} = Keyword.pop(attrs, :files)
 
     Agent.get_and_update(__MODULE__, fn state ->
       {pr, default, threads} = Map.fetch!(state.pull_requests, key(place))
@@ -120,6 +128,11 @@ defmodule Akshually.Forge.Fake do
       state =
         if changeset,
           do: put_in(state.pushed[{key(place), pr.head_sha}], changeset),
+          else: state
+
+      state =
+        if is_map(files),
+          do: put_in(state.files[{key(place), pr.head_sha}], files),
           else: state
 
       {pr, state}
@@ -161,6 +174,26 @@ defmodule Akshually.Forge.Fake do
   # The Changeset a push made, for the head asked about, else the Pull Request's own.
   defp changeset_at(state, pr, default),
     do: Map.get(state.pushed, {key(pr), pr.head_sha}, default)
+
+  @impl Akshually.Forge
+  def file(_host, pr, path) do
+    Agent.get_and_update(__MODULE__, fn state ->
+      state = %{state | calls: [{:file, pr} | state.calls]}
+
+      reply =
+        with nil <- state.failures[key(pr)],
+             {:ok, _entry} <- Map.fetch(state.pull_requests, key(pr)),
+             files = Map.get(state.files, {key(pr), pr.head_sha}, %{}),
+             {:ok, text} <- Map.fetch(files, path) do
+          {:ok, text}
+        else
+          :error -> {:error, {:not_found, "#{pr.repo}: #{path}"}}
+          reason -> {:error, reason}
+        end
+
+      {reply, state}
+    end)
+  end
 
   @impl Akshually.Forge
   def threads(_host, pr), do: answer(:threads, pr, fn {_pr, _cs, threads}, _state -> threads end)

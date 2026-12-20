@@ -25,6 +25,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.ReadingAids
   alias AkshuallyWeb.SessionLive.Reloading
+  alias AkshuallyWeb.SessionLive.ReviewWalkthroughs
   alias AkshuallyWeb.SessionLive.SearchBar
   alias AkshuallyWeb.SessionLive.Searching
   alias AkshuallyWeb.SessionLive.Sections
@@ -75,6 +76,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
     socket
     |> Reloading.start_view()
     |> Reloading.load_changeset()
+    |> ReviewWalkthroughs.init(session)
     |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)
   end
 
@@ -196,13 +198,20 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("toggle_rendered", %{"path" => path}, socket),
     do: {:noreply, FileViewer.toggle_rendered(socket, path)}
 
-  def handle_event("select_step", %{"step" => step_id}, socket),
-    do: {:noreply, WalkthroughView.select_step(socket, step_id)}
+  def handle_event("select_step", %{"step" => step_id}, socket) do
+    {:noreply, socket |> WalkthroughView.select_step(step_id) |> ReviewWalkthroughs.sync_active()}
+  end
 
   def handle_event("step_nav", %{"direction" => direction}, socket) do
     dir = if direction == "previous", do: :previous, else: :next
-    {:noreply, WalkthroughView.step_nav(socket, dir)}
+    {:noreply, socket |> WalkthroughView.step_nav(dir) |> ReviewWalkthroughs.sync_active()}
   end
+
+  def handle_event("select_review_view", %{"view" => view}, socket),
+    do: {:noreply, ReviewWalkthroughs.select_view(socket, view)}
+
+  def handle_event("jump_to_diff", %{"path" => path, "side" => side, "line" => line}, socket),
+    do: {:noreply, ReviewWalkthroughs.jump_to_diff(socket, path, side, line)}
 
   def handle_event("expand_pointer", %{"index" => index, "direction" => direction}, socket) do
     dir = if direction == "above", do: :above, else: :below
@@ -216,8 +225,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
   @impl true
   # A colour or a Rendered view carries the generation of the Changeset it was made from. One
   # that finishes after the Changeset was replaced is of the old one, and is dropped.
-  def handle_async(:changeset, result, socket),
-    do: {:noreply, Reloading.changeset_loaded(socket, result)}
+  def handle_async(:changeset, result, socket) do
+    {:noreply,
+     socket |> Reloading.changeset_loaded(result) |> ReviewWalkthroughs.changeset_updated()}
+  end
 
   def handle_async({:colour, path}, result, socket),
     do: {:noreply, FileViewer.coloured(socket, path, result)}
@@ -261,7 +272,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
     socket =
       if session.source == :walkthrough,
         do: WalkthroughView.reload(socket, session),
-        else: socket
+        else: ReviewWalkthroughs.reload(socket, session)
 
     {:noreply, socket}
   end
@@ -331,36 +342,51 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
       <Sections.waiting_for_the_agent session={@session} />
 
-      <SearchBar.search_bar search={@search} />
-
-      <Sections.general
-        threads={@projected.general}
-        remote_threads={@remote_threads}
-        editing={@editing}
-        composer={@composer}
-        changeset={@changeset}
-        session={@session}
+      <ReviewWalkthroughs.mode_switcher
+        :if={@walkthroughs != []}
+        walkthroughs={@walkthroughs}
+        review_mode={@review_mode}
       />
 
-      <Sections.outdated
-        threads={@projected.outdated}
-        editing={@editing}
-        session={@session}
+      <WalkthroughView.stepper
+        :if={ReviewWalkthroughs.active?(@review_mode)}
+        walkthrough={@walkthrough}
+        active_step_id={@active_step_id}
+        resolved_pointers={@resolved_pointers}
       />
 
-      <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
-        <Sections.diff_layout_choice diff_layout={@diff_layout} />
-        <Sections.changeset
-          changeset={@changeset}
-          threads_by_file={@projected.by_file}
-          diff_layout={@diff_layout}
-          generation={@generation}
-          view={@view}
+      <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="contents">
+        <SearchBar.search_bar search={@search} />
+
+        <Sections.general
+          threads={@projected.general}
+          remote_threads={@remote_threads}
+          editing={@editing}
           composer={@composer}
+          changeset={@changeset}
+          session={@session}
+        />
+
+        <Sections.outdated
+          threads={@projected.outdated}
           editing={@editing}
           session={@session}
-          viewed={@viewed}
         />
+
+        <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
+          <Sections.diff_layout_choice diff_layout={@diff_layout} />
+          <Sections.changeset
+            changeset={@changeset}
+            threads_by_file={@projected.by_file}
+            diff_layout={@diff_layout}
+            generation={@generation}
+            view={@view}
+            composer={@composer}
+            editing={@editing}
+            session={@session}
+            viewed={@viewed}
+          />
+        </div>
       </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".KeepPlace">

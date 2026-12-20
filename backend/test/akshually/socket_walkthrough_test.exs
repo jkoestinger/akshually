@@ -3,6 +3,7 @@ defmodule Akshually.SocketWalkthroughTest do
 
   import Akshually.SocketClient
 
+  alias Akshually.Forge.Fake
   alias Akshually.Poll
   alias Akshually.Reviewing
   alias Akshually.Socket
@@ -106,5 +107,140 @@ defmodule Akshually.SocketWalkthroughTest do
 
     session_id = session.id
     assert %{"ok" => %{"outcome" => "closed", "session" => ^session_id}} = read(again)
+  end
+
+  describe "attaching Walkthroughs to Review Sessions (non-blocking --review)" do
+    test "creates W1, W2, and updates W1 non-blockingly on a local branch without locking agent role",
+         %{runtime_dir: dir, repo: repo} do
+      sock = connect(dir)
+
+      :ok =
+        send_line(sock, %{
+          v: @version,
+          op: "walkthrough",
+          review: true,
+          cwd: repo,
+          walkthrough: sample_doc()
+        })
+
+      assert %{"v" => @version, "ok" => %{"walkthrough" => "W1"}} = read(sock)
+      :gen_tcp.close(sock)
+
+      [session] = Reviewing.list_sessions!()
+      assert session.source == :local
+      assert session.agent == nil
+      assert session.turn == :agent
+
+      # Second Walkthrough gets W2.
+      sock2 = connect(dir)
+
+      :ok =
+        send_line(sock2, %{
+          v: @version,
+          op: "walkthrough",
+          review: true,
+          cwd: repo,
+          walkthrough: Map.put(sample_doc(), "title", "Deep dive")
+        })
+
+      assert %{"ok" => %{"walkthrough" => "W2"}} = read(sock2)
+      :gen_tcp.close(sock2)
+
+      # Updating W1 by ID keeps W1 and updates its title.
+      sock3 = connect(dir)
+
+      :ok =
+        send_line(sock3, %{
+          v: @version,
+          op: "walkthrough",
+          review: true,
+          cwd: repo,
+          id: "W1",
+          walkthrough: Map.put(sample_doc(), "title", "Auth flow (v2)")
+        })
+
+      assert %{"ok" => %{"walkthrough" => "W1"}} = read(sock3)
+      :gen_tcp.close(sock3)
+
+      [w1, w2] = Reviewing.walkthroughs(session)
+      assert w1.title == "Auth flow (v2)"
+      assert w2.title == "Deep dive"
+    end
+
+    test "attaches a Walkthrough non-blockingly to a Pull Request Review Session", %{
+      runtime_dir: dir,
+      repo: repo
+    } do
+      Fake.reset()
+
+      Fake.put(
+        repo: "acme/web",
+        number: 19,
+        title: "Add feature",
+        author: "maria",
+        head_branch: "feat",
+        changeset: Fake.lib_changeset()
+      )
+
+      pr_url = "https://github.com/acme/web/pull/19"
+      sock = connect(dir)
+
+      :ok =
+        send_line(sock, %{
+          v: @version,
+          op: "walkthrough",
+          review: true,
+          cwd: repo,
+          pr: pr_url,
+          walkthrough: %{
+            "title" => "PR tour",
+            "steps" => [
+              %{
+                "title" => "Diff step",
+                "body" => "Explains lib.rs.",
+                "pointers" => [
+                  %{
+                    "kind" => "diff",
+                    "path" => "lib.rs",
+                    "side" => "new",
+                    "start_line" => 2,
+                    "end_line" => 3
+                  }
+                ]
+              }
+            ]
+          }
+        })
+
+      assert %{"ok" => %{"walkthrough" => "W1"}} = read(sock)
+      :gen_tcp.close(sock)
+
+      [session] = Reviewing.list_sessions!()
+      assert session.source == :pull_request
+      assert session.agent == :co_reviewer
+      assert [%{title: "PR tour"}] = Reviewing.walkthroughs(session)
+    end
+
+    test "returns ended error code when the local Review Session has already ended", %{
+      runtime_dir: dir,
+      repo: repo
+    } do
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, _} = Reviewing.approve(session)
+
+      sock = connect(dir)
+
+      :ok =
+        send_line(sock, %{
+          v: @version,
+          op: "walkthrough",
+          review: true,
+          cwd: repo,
+          walkthrough: sample_doc()
+        })
+
+      assert %{"err" => %{"code" => "ended"}} = read(sock)
+      :gen_tcp.close(sock)
+    end
   end
 end

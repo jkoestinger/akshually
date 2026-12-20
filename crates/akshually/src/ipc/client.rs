@@ -96,8 +96,39 @@ impl Connection {
         walkthrough: Option<serde_json::Value>,
         deliver: impl FnOnce(&Outcome) -> io::Result<()>,
     ) -> Result<Outcome, ClientError> {
-        let request = Request::Walkthrough { cwd: cwd.to_owned(), session: session.map(Into::into), walkthrough };
+        let request = Request::Walkthrough {
+            cwd: cwd.to_owned(),
+            session: session.map(Into::into),
+            review: None,
+            pr: None,
+            id: None,
+            walkthrough,
+        };
         self.wait(request, deliver)
+    }
+
+    /// Attaches or updates a Walkthrough on a local or Pull Request Review Session and returns
+    /// its Walkthrough ID (e.g. `W1`) immediately without blocking.
+    pub fn attach_walkthrough(
+        self,
+        cwd: &Path,
+        pr: Option<&str>,
+        id: Option<&str>,
+        walkthrough: serde_json::Value,
+    ) -> Result<String, ClientError> {
+        #[derive(serde::Deserialize)]
+        struct Attached {
+            walkthrough: String,
+        }
+        let request = Request::Walkthrough {
+            cwd: cwd.to_owned(),
+            session: None,
+            review: Some(true),
+            pr: pr.map(Into::into),
+            id: id.map(Into::into),
+            walkthrough: Some(walkthrough),
+        };
+        self.call::<Attached>(request).map(|a| a.walkthrough)
     }
 
     /// Adds a co-Reviewer Draft at `anchor` on the Pull Request at `pr`, or without one on the

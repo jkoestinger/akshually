@@ -8,14 +8,18 @@ defmodule Akshually.Reviewing.Changes.StartForAgent do
 
   @impl true
   def change(changeset, _opts, _context) do
-    case Ash.Changeset.get_argument(changeset, :agent) do
-      nil ->
+    case {Ash.Changeset.get_argument(changeset, :agent),
+          Ash.Changeset.get_argument(changeset, :turn)} do
+      {nil, :agent} ->
+        Ash.Changeset.force_change_attribute(changeset, :turn, :agent)
+
+      {nil, _turn} ->
         changeset
 
-      :author ->
+      {:author, _turn} ->
         Ash.Changeset.force_change_attribute(changeset, :agent, :author)
 
-      :co_reviewer ->
+      {:co_reviewer, _turn} ->
         changeset
         |> Ash.Changeset.force_change_attribute(:agent, :co_reviewer)
         |> Ash.Changeset.force_change_attribute(:turn, :agent)

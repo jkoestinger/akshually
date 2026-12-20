@@ -284,6 +284,10 @@ defmodule Akshually.Socket.Connection do
 
   # --- walkthrough ---
 
+  defp walkthrough(%{"review" => true} = request, socket) do
+    send_reply(socket, attach_review_walkthrough(request))
+  end
+
   defp walkthrough(%{"session" => session_id}, socket) when is_binary(session_id) do
     with {:ok, %Session{source: :walkthrough} = session} <- Reviewing.get_session(session_id),
          :ok <- wait_on(session.id) do
@@ -331,6 +335,35 @@ defmodule Akshually.Socket.Connection do
         socket,
         {:error, :bad_request, "`walkthrough` needs `cwd` and `walkthrough`, or `session`"}
       )
+
+  defp attach_review_walkthrough(%{"walkthrough" => doc} = request) when is_map(doc) do
+    with {:ok, target} <- walkthrough_review_target(request),
+         {:ok, opts} <- walkthrough_review_opts(request),
+         {:ok, {_session, wt}} <- Reviewing.attach_walkthrough(target, doc, opts) do
+      {:ok, %{walkthrough: Reviewing.walkthrough_id(wt)}}
+    else
+      {:error, :bad_request, msg} -> {:error, :bad_request, msg}
+      {:error, :ended} -> {:error, :ended, "this Session has ended"}
+      {:error, error} -> {:error, :failed, message(error)}
+    end
+  end
+
+  defp attach_review_walkthrough(_request),
+    do: {:error, :bad_request, "`walkthrough --review` needs a `walkthrough` document"}
+
+  defp walkthrough_review_target(%{"pr" => pr}) when is_binary(pr), do: {:ok, {:pr, pr}}
+  defp walkthrough_review_target(%{"cwd" => cwd}) when is_binary(cwd), do: {:ok, cwd}
+
+  defp walkthrough_review_target(_request),
+    do: {:error, :bad_request, "`walkthrough --review` needs a `cwd` or a `pr`"}
+
+  defp walkthrough_review_opts(request) do
+    case request["id"] do
+      nil -> {:ok, []}
+      id when is_binary(id) -> {:ok, [id: id]}
+      _other -> {:error, :bad_request, "`id` must be a string"}
+    end
+  end
 
   # The options the CLI sends when the agent gave them, as `Reviewing.request_review/2` takes them.
   defp review_options(request) do

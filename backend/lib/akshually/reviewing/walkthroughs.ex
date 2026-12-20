@@ -4,15 +4,18 @@ defmodule Akshually.Reviewing.Walkthroughs do
   `Akshually.Reviewing` delegates here.
   """
 
+  require Ash.Query
+
   alias Akshually.Git
-  alias Akshually.Highlight
+  alias Akshually.PubSub
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.PullRequests
+  alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Sessions
   alias Akshually.Reviewing.Step
   alias Akshually.Reviewing.Walkthrough
-
-  # Lines of surrounding context shown above and below a pointer's target range by default.
-  @default_context 5
+  alias Akshually.Reviewing.WalkthroughPointers
 
   @doc """
   Opens a standalone Walkthrough Session in the repository containing `cwd`, validating
@@ -30,13 +33,52 @@ defmodule Akshually.Reviewing.Walkthroughs do
              branch: branch,
              title: validated.title
            }),
-         {:ok, walkthrough} <- create_walkthrough(session, 1, validated, repo) do
+         {:ok, walkthrough} <- create_walkthrough(session, 1, validated, nil) do
       {:ok, {session, walkthrough}}
     end
   end
 
   def open_walkthrough(_cwd, _doc),
     do: {:error, "Walkthrough document must be a JSON object"}
+
+  @doc """
+  Attaches a new Walkthrough (or updates an existing one when `opts[:id]` is given, e.g.
+  `"W1"`) to a local Review Session (`cwd`) or a Pull Request Review Session (`{:pr, url}`).
+
+  When called on a local branch with no open Review Session yet, opens one in the agent's
+  Turn without setting `agent`, so a subsequent `draft` (`:co_reviewer`) or `review`
+  (`:author`) locks the role cleanly. Blocks on `git` or the Forge.
+  """
+  @spec attach_walkthrough(Path.t() | {:pr, String.t()}, map(), keyword()) ::
+          {:ok, {Session.t(), Walkthrough.t()}}
+          | {:error, :ended | String.t() | Exception.t()}
+  def attach_walkthrough(target, doc, opts \\ [])
+
+  def attach_walkthrough(target, doc, opts) when is_map(doc) do
+    with {:ok, validated} <- validate_document(doc, :review),
+         {:ok, session} <- open_review_session(target),
+         changeset = maybe_load_changeset(session, validated.steps),
+         {:ok, walkthrough} <- upsert_walkthrough(session, validated, changeset, opts[:id]) do
+      PubSub.broadcast("session:" <> session.id, "walkthrough", %{id: walkthrough.id})
+      {:ok, {session, walkthrough}}
+    end
+  end
+
+  def attach_walkthrough(_target, _doc, _opts),
+    do: {:error, "Walkthrough document must be a JSON object"}
+
+  @doc "How the agent and the Window name `walkthrough`: `W1`, `W2`, …"
+  @spec walkthrough_id(Walkthrough.t()) :: String.t()
+  def walkthrough_id(%Walkthrough{number: number}), do: "W#{number}"
+
+  @doc "Whether at least one Round has been handed over on `session`."
+  @spec has_rounds?(Session.t()) :: boolean()
+  def has_rounds?(%Session{id: id}) do
+    Round
+    |> Ash.Query.filter(session_id == ^id)
+    |> Ash.Query.limit(1)
+    |> Ash.read!() != []
+  end
 
   @doc "The primary Walkthrough of `session`, with its Steps in order, or `nil` when there is none."
   @spec walkthrough(Session.t()) :: Walkthrough.t() | nil
@@ -61,71 +103,97 @@ defmodule Akshually.Reviewing.Walkthroughs do
   end
 
   @doc """
-  Resolves a Step's code `pointer` against `session`'s repository, returning syntax-highlighted
-  lines covering the target range plus surrounding context (`:context_above`, `:context_below`).
-
-  When the referenced file is missing or shorter than `end_line`, returns `outdated?: true`
-  with the captured excerpt from when the Step was written.
+  Resolves a Step's code `pointer` against `session`. See
+  `Akshually.Reviewing.WalkthroughPointers.resolve_pointer/3`.
   """
   @spec resolve_pointer(Session.t(), map(), keyword()) :: map()
-  def resolve_pointer(%Session{repo: repo}, pointer, opts \\ []) do
-    path = pointer["path"]
-    above = Keyword.get(opts, :context_above, @default_context)
-    below = Keyword.get(opts, :context_below, @default_context)
+  def resolve_pointer(%Session{} = session, pointer, opts \\ []) do
+    WalkthroughPointers.resolve_pointer(session, pointer, opts)
+  end
 
-    case read_repo_file(repo, path) do
-      {:ok, content} -> slice_pointer(pointer, Highlight.lines(path, content), above, below)
-      :error -> outdated_pointer(pointer)
+  defp open_review_session({:pr, url}) when is_binary(url) do
+    case PullRequests.open_co_review(url) do
+      {:ok, %Session{ending: nil} = session} -> {:ok, session}
+      {:ok, %Session{}} -> {:error, :ended}
+      {:error, _} = error -> error
     end
   end
 
-  defp slice_pointer(pointer, coloured, above, below) do
-    start_line = pointer["start_line"]
-    end_line = pointer["end_line"]
-    total = length(coloured)
+  defp open_review_session(cwd) when is_binary(cwd) do
+    with {:ok, repo} <- Git.toplevel(cwd),
+         {:ok, branch} <- Git.branch(repo),
+         {:ok, _settings} <- Sessions.settings() do
+      Sessions.with_branch_lock(repo, branch, fn ->
+        find_or_open_local_review(repo, branch)
+      end)
+    end
+  end
 
-    if start_line >= 1 and end_line <= total do
-      from_line = max(1, start_line - above)
-      to_line = min(total, end_line + below)
+  defp find_or_open_local_review(repo, branch) do
+    case Reviewing.current_session(repo, branch) do
+      {:ok, nil} -> Reviewing.open_session(%{repo: repo, branch: branch, turn: :agent})
+      {:ok, %Session{ending: nil} = session} -> {:ok, session}
+      {:ok, %Session{}} -> {:error, :ended}
+      {:error, error} -> {:error, error}
+    end
+  end
 
-      lines =
-        coloured
-        |> Enum.slice((from_line - 1)..(to_line - 1))
-        |> Enum.with_index(from_line)
-        |> Enum.map(fn {html, number} ->
-          %{number: number, html: html, target?: number >= start_line and number <= end_line}
-        end)
+  defp maybe_load_changeset(session, steps) do
+    has_diff? =
+      Enum.any?(steps, fn step ->
+        Enum.any?(step.pointers, &(&1["kind"] == "diff"))
+      end)
 
-      %{
-        pointer: pointer,
-        outdated?: false,
-        lines: lines,
-        from_line: from_line,
-        to_line: to_line,
-        total_lines: total,
-        can_expand_above?: from_line > 1,
-        can_expand_below?: to_line < total
-      }
+    if has_diff? do
+      case Reviewing.changeset(session) do
+        {:ok, changeset} -> changeset
+        {:error, _} -> nil
+      end
     else
-      outdated_pointer(pointer)
+      nil
     end
   end
 
-  defp outdated_pointer(pointer) do
-    %{
-      pointer: pointer,
-      outdated?: true,
-      excerpt: pointer["excerpt"] || "",
-      lines: [],
-      from_line: pointer["start_line"],
-      to_line: pointer["end_line"],
-      total_lines: 0,
-      can_expand_above?: false,
-      can_expand_below?: false
-    }
+  defp upsert_walkthrough(session, validated, changeset, nil) do
+    next_number =
+      session
+      |> walkthroughs()
+      |> Enum.map(& &1.number)
+      |> Enum.max(fn -> 0 end)
+      |> Kernel.+(1)
+
+    create_walkthrough(session, next_number, validated, changeset)
   end
 
-  defp create_walkthrough(session, number, validated, repo) do
+  defp upsert_walkthrough(session, validated, changeset, id) when is_binary(id) do
+    with {:ok, number} <- parse_walkthrough_id(id),
+         %Walkthrough{} = existing <- Enum.find(walkthroughs(session), &(&1.number == number)),
+         {:ok, revised} <-
+           existing
+           |> Ash.Changeset.for_update(:revise, %{
+             title: validated.title,
+             summary: validated.summary
+           })
+           |> Ash.update(),
+         {:ok, steps} <- sync_steps(revised, existing.steps, validated.steps, session, changeset) do
+      {:ok, %{revised | steps: steps}}
+    else
+      :error -> {:error, "Walkthrough ID `#{id}` must look like `W1`"}
+      nil -> {:error, "no Walkthrough #{id} in this Session"}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp parse_walkthrough_id("W" <> digits) do
+    case Integer.parse(digits) do
+      {number, ""} when number >= 1 -> {:ok, number}
+      _ -> :error
+    end
+  end
+
+  defp parse_walkthrough_id(_other), do: :error
+
+  defp create_walkthrough(session, number, validated, changeset) do
     with {:ok, walkthrough} <-
            Walkthrough
            |> Ash.Changeset.for_create(:create, %{
@@ -135,16 +203,17 @@ defmodule Akshually.Reviewing.Walkthroughs do
              summary: validated.summary
            })
            |> Ash.create(),
-         {:ok, steps} <- create_steps(walkthrough, validated.steps, repo) do
+         {:ok, steps} <- create_steps(walkthrough, validated.steps, session, changeset) do
       {:ok, %{walkthrough | steps: steps}}
     end
   end
 
-  defp create_steps(walkthrough, steps, repo) do
+  defp create_steps(walkthrough, steps, session, changeset) do
     steps
     |> Enum.with_index(1)
     |> Enum.reduce_while({:ok, []}, fn {step, position}, {:ok, acc} ->
-      pointers = Enum.map(step.pointers, &capture_excerpt(&1, repo))
+      pointers =
+        Enum.map(step.pointers, &WalkthroughPointers.capture_excerpt(&1, session, changeset))
 
       params = %{
         walkthrough_id: walkthrough.id,
@@ -167,50 +236,55 @@ defmodule Akshually.Reviewing.Walkthroughs do
     end
   end
 
-  defp capture_excerpt(pointer, repo) do
-    excerpt =
-      case read_repo_file(repo, pointer["path"]) do
-        {:ok, content} ->
-          lines = split_lines(content)
-          start_line = pointer["start_line"]
-          end_line = pointer["end_line"]
+  defp sync_steps(walkthrough, existing_steps, incoming_steps, session, changeset) do
+    existing_by_id = Map.new(existing_steps, &{&1.step_id, &1})
+    incoming_ids = MapSet.new(incoming_steps, & &1.step_id)
 
-          if start_line >= 1 and end_line <= length(lines) do
-            lines |> Enum.slice((start_line - 1)..(end_line - 1)) |> Enum.join("\n")
-          else
-            ""
-          end
-
-        :error ->
-          ""
-      end
-
-    Map.put(pointer, "excerpt", excerpt)
-  end
-
-  defp read_repo_file(repo, path) when is_binary(repo) and is_binary(path) do
-    full = Path.expand(path, repo)
-
-    if safe_subpath?(repo, full) do
-      case File.read(full) do
-        {:ok, content} -> {:ok, String.replace(content, "\r\n", "\n")}
-        {:error, _} -> :error
-      end
-    else
-      :error
+    for removed <- existing_steps, not MapSet.member?(incoming_ids, removed.step_id) do
+      Ash.destroy!(removed)
     end
-  end
 
-  defp safe_subpath?(repo, full) do
-    root = Path.expand(repo)
-    full == root or String.starts_with?(full, root <> "/")
-  end
+    incoming_steps
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {step, position}, {:ok, acc} ->
+      pointers =
+        Enum.map(step.pointers, &WalkthroughPointers.capture_excerpt(&1, session, changeset))
 
-  defp split_lines(""), do: []
+      result =
+        case Map.get(existing_by_id, step.step_id) do
+          nil ->
+            Step
+            |> Ash.Changeset.for_create(:create, %{
+              walkthrough_id: walkthrough.id,
+              step_id: step.step_id,
+              position: position,
+              title: step.title,
+              body: step.body,
+              pointers: pointers,
+              visited: false
+            })
+            |> Ash.create()
 
-  defp split_lines(text) do
-    lines = String.split(text, "\n")
-    if List.last(lines) == "", do: Enum.drop(lines, -1), else: lines
+          existing ->
+            existing
+            |> Ash.Changeset.for_update(:revise, %{
+              position: position,
+              title: step.title,
+              body: step.body,
+              pointers: pointers
+            })
+            |> Ash.update()
+        end
+
+      case result do
+        {:ok, saved} -> {:cont, {:ok, [saved | acc]}}
+        {:error, error} -> {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, saved} -> {:ok, Enum.reverse(saved)}
+      error -> error
+    end
   end
 
   # --- Validation ---

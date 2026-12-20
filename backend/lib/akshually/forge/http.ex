@@ -197,6 +197,34 @@ defmodule Akshually.Forge.Http do
 
   @doc """
   Downloads the raw text of `path` on `pr` from `url` with optional extra `headers`. Returns
+  `{:ok, body}` on 2xx (up to 100 MB), or `{:error, reason}` when the Forge refused it,
+  couldn't be reached, or the file exceeds the limit.
+
+  Blocks on the network.
+  """
+  @spec fetch_file(context(), String.t(), PullRequest.t(), String.t(), [header()]) ::
+          {:ok, String.t()} | {:error, Forge.reason()}
+  def fetch_file(ctx, url, pr, path, headers \\ []) do
+    case request(ctx, :get, url, headers) do
+      {:ok, %{status: status, body: body}}
+      when status in 200..299 and byte_size(body) <= @max_file ->
+        {:ok, body}
+
+      {:ok, %{status: status}} when status in 200..299 ->
+        {:error,
+         {:unexpected, ctx.host,
+          "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}}
+
+      {:ok, response} ->
+        {:error, failure(ctx, response, {:not_found, "#{pr.repo}: #{path}"})}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @doc """
+  Downloads the raw text of `path` on `pr` from `url` with optional extra `headers`. Returns
   the file's body on 2xx (up to 100 MB), or `{:error, message}` when the Forge refused it,
   couldn't be reached, or the file exceeds the limit.
 
