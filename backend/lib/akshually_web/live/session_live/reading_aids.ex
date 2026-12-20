@@ -22,61 +22,6 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
 
   def totals(_loading_or_failed), do: nil
 
-  @doc """
-  The Thread to go to from `from`, in `direction`, among `threads` (the ones the diff shows,
-  in the order of the diff): `from` is the DOM id (`thread-<id>`) of the first unresolved Thread the human can see,
-  at or below the top of the view, or `nil`. Going forward goes to it, unless it is where the
-  last visit went (`visiting`), and then to the one after; going backward goes to the one
-  before it. Both wrap round. `nil` when there is no Thread to go to.
-  """
-  @spec thread_to_visit([map()], :next | :previous, String.t() | nil, String.t() | nil) ::
-          map() | nil
-  def thread_to_visit([], _direction, _from, _visiting), do: nil
-
-  def thread_to_visit(threads, direction, from, visiting) do
-    at = if from, do: Enum.find_index(threads, &(dom_id(&1) == from))
-    last = length(threads) - 1
-
-    index =
-      case {direction, at} do
-        {:next, nil} -> 0
-        {:next, at} -> if from == visiting, do: rem(at + 1, last + 1), else: at
-        {:previous, nil} -> last
-        {:previous, 0} -> last
-        {:previous, at} -> at - 1
-      end
-
-    Enum.at(threads, index)
-  end
-
-  @doc """
-  The unresolved Threads on files and lines of `changeset`, in the order of the diff: by file,
-  whole-file Threads first, then by line. An Outdated Thread has no place in it, nor does a
-  General one.
-  """
-  @spec visitable([map()], Akshually.Changeset.t()) :: [map()]
-  def visitable(threads, changeset) do
-    order = changeset.files |> Enum.with_index() |> Map.new(fn {file, at} -> {file.path, at} end)
-
-    threads
-    |> Enum.filter(
-      &(&1.kind in [:file, :lines] and not &1.outdated and is_nil(&1.resolved_by) and
-          Map.has_key?(order, &1.path))
-    )
-    |> Enum.sort_by(&visit_order(&1, order))
-  end
-
-  defp visit_order(%{kind: :file} = thread, order),
-    do: {order[thread.path], 0, 0, Map.get(thread, :number, 0)}
-
-  defp visit_order(%{kind: :lines} = thread, order),
-    do: {order[thread.path], 1, thread.start_line, Map.get(thread, :number, 0)}
-
-  @doc "The id of the element a Thread is drawn in, which the browser scrolls to."
-  @spec dom_id(map()) :: String.t()
-  def dom_id(%Akshually.Forge.RemoteThread{id: id}), do: "remote-thread-" <> id
-  def dom_id(%{id: id}), do: "thread-" <> id
-
   # The keys of the Window, as the dialog lists them. Search's own live in `SearchBar`.
   @shortcuts [
     {"Threads", [{"n", "Next unresolved Thread"}, {"p", "Previous unresolved Thread"}]},

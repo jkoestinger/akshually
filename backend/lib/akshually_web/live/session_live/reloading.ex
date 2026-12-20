@@ -341,15 +341,6 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   def shown_tree(_socket), do: nil
 
-  @doc """
-  The Threads the view shows in the diff. Threads are anchored in the Changeset since the
-  Session base (or the whole of the work), so only their new-side lines are the same in the
-  changes since the last Round and in the whole branch, whose old side is not the same code.
-  """
-  @spec placed([map()], :full | :since_last_round | :whole_branch) :: [map()]
-  def placed(threads, :full), do: threads
-  def placed(threads, _other_view), do: Enum.filter(threads, &(&1.side != :old))
-
   # Only a Session waiting on the human is looked at: during the agent's Turn nothing is
   # offered, because its next `review` brings the new Changeset.
   # A Pull Request has no disk to look at (its pushes are looked for from the Forge).
