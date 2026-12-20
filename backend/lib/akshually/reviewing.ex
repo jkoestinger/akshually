@@ -22,7 +22,7 @@ defmodule Akshually.Reviewing do
     exports: [
       Anchor,
       Comment,
-      Publishing.Plan,
+      Publish.Plan,
       Review,
       Round,
       Session,
@@ -31,13 +31,11 @@ defmodule Akshually.Reviewing do
 
   alias Akshually.Changeset
   alias Akshually.Forge
-  alias Akshually.Forge.PullRequest
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.Conversations
   alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Publish
-  alias Akshually.Reviewing.Publishing
   alias Akshually.Reviewing.PullRequests
   alias Akshually.Reviewing.Review
   alias Akshually.Reviewing.Round
@@ -150,12 +148,6 @@ defmodule Akshually.Reviewing do
   @spec reanchor(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
   defdelegate reanchor(session, by), to: Sessions
 
-  # Public for `Reviewing.Publish` and internal delegates; an Ash error wraps the one message.
-  @doc false
-  @spec message(Exception.t()) :: String.t()
-  def message(%{errors: [first | _]}), do: Exception.message(first)
-  def message(error), do: Exception.message(error)
-
   # --- Viewed files ---
 
   @doc "Paths of `session` ticked as viewed matching `changeset`. See `Akshually.Reviewing.Sessions.viewed_paths/2`."
@@ -199,19 +191,8 @@ defmodule Akshually.Reviewing do
   @spec remote_threads(Session.t()) :: {:ok, [Forge.RemoteThread.t()]} | {:error, String.t()}
   defdelegate remote_threads(session), to: PullRequests
 
-  # Public for `Reviewing.Publish`, which `Reviewing` delegates to; not part of the interface.
-  @doc false
-  @spec forge_pull_request(Session.t()) ::
-          {:ok, Forge.Host.t(), PullRequest.t()} | {:error, term()}
-  defdelegate forge_pull_request(session), to: PullRequests
-
-  # Public for `Reviewing.Publish`; not part of the interface.
-  @doc false
-  @spec forge_message(term()) :: String.t()
-  defdelegate forge_message(reason), to: PullRequests
-
   @doc "What Publish would do on the Pull Request of `session` now. See `Akshually.Reviewing.Publish.plan/1`."
-  @spec publish_plan(Session.t()) :: {:ok, Publishing.Plan.t()} | {:error, String.t()}
+  @spec publish_plan(Session.t()) :: {:ok, Publish.Plan.t()} | {:error, String.t()}
   defdelegate publish_plan(session), to: Publish, as: :plan
 
   @doc "The human Publishes the kept Drafts of `session`. See `Akshually.Reviewing.Publish.run/3`."

@@ -147,7 +147,12 @@ defmodule Akshually.Reviewing.PullRequests do
   @doc "Formats a Forge reason tuple or Ash exception into a user-facing error message."
   @spec forge_message(term()) :: String.t()
   def forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
-  def forge_message(error), do: Reviewing.message(error)
+  def forge_message(error), do: error_message(error)
+
+  @doc "Extracts a user-facing message from an Ash error or exception."
+  @spec error_message(Exception.t()) :: String.t()
+  def error_message(%{errors: [first | _]}), do: Exception.message(first)
+  def error_message(error), do: Exception.message(error)
 
   # One call at a time per Pull Request: two at once would both find no Session and open two.
   defp open_on(host, place, agent) do
