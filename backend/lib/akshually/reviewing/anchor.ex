@@ -76,16 +76,25 @@ defmodule Akshually.Reviewing.Anchor do
   that side, line endings kept; for the other Anchors, an empty string. An error says why
   the Anchor doesn't fit `changeset`.
 
+  Pass `comments_outside_hunks?: true` when the Forge (such as GitLab) accepts line comments
+  on unchanged lines outside the diff's hunks.
+
   Blocks on `git` or on the Forge.
   """
-  @spec excerpt_in(Changeset.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
-  def excerpt_in(_changeset, %{kind: :review}), do: {:ok, ""}
+  @spec excerpt_in(Changeset.t(), map(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  def excerpt_in(changeset, anchor, opts \\ [])
 
-  def excerpt_in(changeset, %{kind: :file, path: path}) when is_binary(path) do
+  def excerpt_in(_changeset, %{kind: :review}, _opts), do: {:ok, ""}
+
+  def excerpt_in(changeset, %{kind: :file, path: path}, _opts) when is_binary(path) do
     with {:ok, _file} <- changed_file(changeset, path), do: {:ok, ""}
   end
 
-  def excerpt_in(changeset, %{kind: :lines, path: path, side: side, start: first, end: last})
+  def excerpt_in(
+        changeset,
+        %{kind: :lines, path: path, side: side, start: first, end: last},
+        opts
+      )
       when is_binary(path) and side in [:old, :new] and is_integer(first) and is_integer(last) do
     with {:ok, file} <- changed_file(changeset, path),
          {:ok, text} <- Changeset.side_text(changeset, file, side) do
@@ -95,7 +104,7 @@ defmodule Akshually.Reviewing.Anchor do
         first < 1 or first > last or last > length(lines) ->
           {:error, "#{path} has no #{side} lines #{first}-#{last}"}
 
-        not takes_comment_at?(changeset, file, side, first, last) ->
+        not takes_comment_at?(changeset, file, side, first, last, opts) ->
           {:error,
            "#{path}: #{side} lines #{first}-#{last} aren't within one hunk of the Pull Request's " <>
              "diff, the only place the Forge takes line comments; comment on the whole file instead"}
@@ -109,7 +118,8 @@ defmodule Akshually.Reviewing.Anchor do
     end
   end
 
-  def excerpt_in(_changeset, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}
+  def excerpt_in(_changeset, anchor, _opts),
+    do: {:error, "can't read the Anchor #{inspect(anchor)}"}
 
   @doc """
   Moves each Thread in `threads` to where its code now is in `changeset`, or marks it
@@ -125,13 +135,14 @@ defmodule Akshually.Reviewing.Anchor do
     end
   end
 
-  # A Forge takes line comments only within a hunk of its diff (GitHub refuses the rest). Local
-  # work has no such limit, nor has a file whose diff came without hunks.
-  defp takes_comment_at?(changeset, file, side, first, last) do
-    if Changeset.forge?(changeset) do
-      in_any_hunk?(file.lines, side, first, last)
-    else
-      true
+  # A Forge takes line comments only within a hunk of its diff unless it supports comments
+  # outside hunks (GitLab does; GitHub refuses them). Local work has no such limit, nor has
+  # a file whose diff came without hunks.
+  defp takes_comment_at?(changeset, file, side, first, last, opts) do
+    cond do
+      Keyword.get(opts, :comments_outside_hunks?, false) -> true
+      Changeset.forge?(changeset) -> in_any_hunk?(file.lines, side, first, last)
+      true -> true
     end
   end
 

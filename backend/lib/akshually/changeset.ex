@@ -17,6 +17,7 @@ defmodule Akshually.Changeset do
     exports: [FileDiff]
 
   alias Akshually.Changeset.Diff
+  alias Akshually.Changeset.Expand
   alias Akshually.Git
   alias Akshually.Highlight
   alias Akshually.Markdown
@@ -25,10 +26,15 @@ defmodule Akshually.Changeset do
     @moduledoc "One file of a Changeset, with its diff as lines."
 
     @type line :: %{
-            kind: :hunk | :context | :added | :removed | :note,
+            kind: :hunk | :context | :added | :removed | :note | :expand,
             text: String.t(),
             old: pos_integer() | nil,
             new: pos_integer() | nil
+          }
+
+    @type source_lines :: %{
+            old_count: non_neg_integer(),
+            new: tuple()
           }
 
     @type t :: %__MODULE__{
@@ -36,10 +42,16 @@ defmodule Akshually.Changeset do
             status: :added | :deleted | :modified,
             binary?: boolean(),
             generated?: boolean(),
-            lines: [line()]
+            lines: [line()],
+            source_lines: source_lines() | nil
           }
 
-    defstruct path: nil, status: :modified, binary?: false, generated?: false, lines: []
+    defstruct path: nil,
+              status: :modified,
+              binary?: false,
+              generated?: false,
+              lines: [],
+              source_lines: nil
   end
 
   # `repo`, `base` and `tree` say where each side of a file's text can be read from in a
@@ -163,7 +175,15 @@ defmodule Akshually.Changeset do
              {:ok, new_text} <- text(changeset, :new, path) do
           old = path |> Highlight.lines(old_text) |> List.to_tuple()
           new = path |> Highlight.lines(new_text) |> List.to_tuple()
-          {:ok, %{file | lines: Enum.map(file.lines, &colour_line(&1, old, new))}}
+
+          source_lines = source_lines(file, old, new)
+
+          {:ok,
+           %{
+             file
+             | lines: Enum.map(file.lines, &colour_line(&1, old, new)),
+               source_lines: source_lines
+           }}
         end
     end
   end
@@ -243,6 +263,11 @@ defmodule Akshually.Changeset do
   end
 
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+
+  defp source_lines(%FileDiff{status: :modified}, old, new),
+    do: %{old_count: tuple_size(old), new: new}
+
+  defp source_lines(_file, _old, _new), do: nil
 
   # With no default branch to fork from, the work is whatever differs from HEAD.
   defp branch_source(repo, base) do
@@ -399,6 +424,40 @@ defmodule Akshually.Changeset do
 
   @typedoc "Start lines and line counts of one unified diff hunk header."
   @type hunk_header :: Diff.hunk_header()
+
+  @typedoc "Identifier of an expandable gap in a coloured file."
+  @type gap_id :: Expand.gap_id()
+
+  @typedoc "An expandable run of unchanged lines outside a file's diff hunks."
+  @type gap :: Expand.gap()
+
+  @typedoc "Per-file expansion state, keyed by `t:gap_id/0`."
+  @type expansions :: Expand.expansions()
+
+  @doc "The number of hidden lines revealed per expansion click."
+  @spec expand_chunk() :: pos_integer()
+  defdelegate expand_chunk(), to: Expand
+
+  @doc """
+  Computes the expandable hidden-line gaps of a coloured `file`, keyed by `t:gap_id/0`.
+  """
+  @spec gaps(FileDiff.t()) :: %{optional(gap_id()) => gap()}
+  defdelegate gaps(file), to: Expand
+
+  @doc """
+  Advances `expansions` for `gap_id` in `direction` (`:up` or `:down`) by up to one chunk
+  (or all remaining lines when a chunk or fewer remain).
+  """
+  @spec expand_gap(FileDiff.t(), expansions(), gap_id(), :up | :down) :: expansions()
+  defdelegate expand_gap(file, expansions, gap_id, direction), to: Expand
+
+  @doc """
+  Materialises `expansions` into `lines`, annotating expandable `@@` hunk headers, removing
+  fully expanded ones, and appending a trailing footer line when hidden lines remain after
+  the last hunk.
+  """
+  @spec expand_lines(FileDiff.t(), [map()], expansions()) :: [map()]
+  defdelegate expand_lines(file, lines, expansions), to: Expand
 
   @doc """
   The lines of a file as rows of the side-by-side layout. A context line is on both sides; a run

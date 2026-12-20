@@ -21,6 +21,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   use AkshuallyWeb, :live_component
 
+  import AkshuallyWeb.SessionLive.FileDiff.ExpandRow
   import AkshuallyWeb.SessionLive.FileDiff.Layout
   import AkshuallyWeb.ThreadComponents
 
@@ -39,23 +40,33 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
      |> assign_new(:generation, fn -> nil end)
      |> assign_new(:view, fn -> :full end)
      |> assign_new(:walkthroughs_by_thread, fn -> %{} end)
+     |> assign_new(:comment_outside_hunks?, fn -> true end)
+     |> assign_new(:expansions, fn -> %{} end)
      |> assign(assigns)
      |> start_folded()}
   end
 
   # The file changed (a reload, or the changes since the last Round instead of all of them):
   # what was drawn of the old one is not its lines, and it starts folded or not afresh.
-  defp forget_old_file(socket, %{file: file}) do
-    case socket.assigns do
-      %{file: old} when old != file ->
-        assign(socket, coloured: nil, rendered: nil, folded: nil)
+  # A Changeset reload with a new generation also resets ephemeral context expansions.
+  defp forget_old_file(socket, assigns) do
+    socket =
+      case {socket.assigns, assigns} do
+        {%{file: old}, %{file: file}} when old != file ->
+          assign(socket, coloured: nil, rendered: nil, folded: nil, expansions: %{})
+
+        _same_or_first ->
+          socket
+      end
+
+    case {socket.assigns, assigns} do
+      {%{generation: old_gen}, %{generation: gen}} when old_gen != nil and old_gen != gen ->
+        assign(socket, expansions: %{})
 
       _same_or_first ->
         socket
     end
   end
-
-  defp forget_old_file(socket, _without_file), do: socket
 
   defp start_folded(%{assigns: %{folded: nil, file: file, viewed?: viewed?}} = socket),
     do: assign(socket, :folded, start_folded?(file, viewed?))
@@ -66,8 +77,26 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   def handle_event("toggle_fold", _params, socket),
     do: {:noreply, assign(socket, :folded, not socket.assigns.folded)}
 
+  def handle_event("expand_gap", %{"gap" => raw_gap, "direction" => raw_dir}, socket) do
+    with %{coloured: %Changeset.FileDiff{} = coloured, expansions: expansions} <- socket.assigns,
+         {:ok, gap_id} <- parse_gap(raw_gap),
+         {:ok, direction} <- parse_direction(raw_dir) do
+      {:noreply,
+       assign(socket, :expansions, Changeset.expand_gap(coloured, expansions, gap_id, direction))}
+    else
+      _invalid -> {:noreply, socket}
+    end
+  end
+
   @impl true
   def render(assigns) do
+    visible =
+      if assigns.coloured && !assigns.rendered do
+        visible_lines(assigns.coloured, assigns.marks, assigns.expansions)
+      end
+
+    assigns = assign(assigns, :visible, visible)
+
     ~H"""
     <section
       id={"section-" <> @file.path}
@@ -103,7 +132,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         <p :if={@file.binary?} class="px-3 py-2 text-sm text-base-content/70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
         <.thread
-          :for={thread <- shown_above(@threads, @coloured, @rendered)}
+          :for={thread <- shown_above(@threads, @visible, @rendered)}
           thread={thread}
           editing={@editing}
           open?={@open?}
@@ -118,15 +147,17 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         >
         </div>
         <div
-          :if={@coloured && !@rendered && @layout == :stacked}
+          :if={@visible && @layout == :stacked}
           class="viewer overflow-x-auto text-sm font-mono"
         >
-          <%= for line <- marked(@coloured.lines, @marks) do %>
+          <%= for line <- @visible do %>
             <.diff_line
               line={line}
               path={@file.path}
               open?={hits(@open?, @view)}
+              comment_outside_hunks?={@comment_outside_hunks?}
               composer={@composer}
+              target={@myself}
             />
             <.annotations
               threads={after_numbers(@threads, line.old, line.new)}
@@ -139,16 +170,18 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           <% end %>
         </div>
         <div
-          :if={@coloured && !@rendered && @layout == :side_by_side}
+          :if={@visible && @layout == :side_by_side}
           class="viewer viewer-sbs text-sm font-mono"
         >
-          <%= for row <- Changeset.side_by_side(marked(@coloured.lines, @marks)) do %>
+          <%= for row <- Changeset.side_by_side(@visible) do %>
             <div data-row class="viewer-row">
               <.side_by_side_row
                 row={row}
                 path={@file.path}
                 open?={hits(@open?, @view)}
+                comment_outside_hunks?={@comment_outside_hunks?}
                 composer={@composer}
+                target={@myself}
               />
             </div>
             <.annotations
@@ -349,14 +382,23 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   attr :path, :string, required: true
   attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
+  attr :comment_outside_hunks?, :boolean, default: true
   attr :composer, :map, default: nil
+  attr :target, :any, default: nil
 
   # The old line on the left and the new on the right, or a hunk header or note across both.
   defp side_by_side_row(%{row: {:full, line}} = assigns) do
     assigns = assign(assigns, :line, line)
 
     ~H"""
-    <.diff_line line={@line} path={@path} open?={@open?} composer={@composer} />
+    <.diff_line
+      line={@line}
+      path={@path}
+      open?={@open?}
+      comment_outside_hunks?={@comment_outside_hunks?}
+      composer={@composer}
+      target={@target}
+    />
     """
   end
 
@@ -364,8 +406,22 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     assigns = assign(assigns, left: left, right: right)
 
     ~H"""
-    <.cell line={@left} side="old" path={@path} open?={@open?} composer={@composer} />
-    <.cell line={@right} side="new" path={@path} open?={@open?} composer={@composer} />
+    <.cell
+      line={@left}
+      side="old"
+      path={@path}
+      open?={@open?}
+      comment_outside_hunks?={@comment_outside_hunks?}
+      composer={@composer}
+    />
+    <.cell
+      line={@right}
+      side="new"
+      path={@path}
+      open?={@open?}
+      comment_outside_hunks?={@comment_outside_hunks?}
+      composer={@composer}
+    />
     """
   end
 
@@ -373,6 +429,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :side, :string, required: true
   attr :path, :string, required: true
   attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
+  attr :comment_outside_hunks?, :boolean, default: true
   attr :composer, :map, default: nil
 
   defp cell(%{line: nil} = assigns) do
@@ -384,7 +441,17 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp cell(assigns) do
     number = Map.fetch!(assigns.line, String.to_existing_atom(assigns.side))
     gutter = cell_gutter(assigns.line, assigns.side)
-    assigns = assign(assigns, number: number, gutter: gutter)
+    expanded? = Map.get(assigns.line, :expanded?, false)
+
+    line_open? = line_open?(expanded?, assigns.open?, assigns.comment_outside_hunks?)
+
+    assigns =
+      assign(assigns,
+        number: number,
+        gutter: gutter,
+        expanded?: expanded?,
+        line_open?: line_open?
+      )
 
     ~H"""
     <span
@@ -395,9 +462,13 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       style={"--gutter-ch: #{String.length(@gutter)}"}
       data-search={@line.mark}
       class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
-    ><.line_button :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} /><span class="viewer-code">{Phoenix.HTML.raw(
-      @line.html
-    )}</span></span>
+    ><.line_button
+      :if={hit?(@line_open?, @side) and @number}
+      path={@path}
+      side={@side}
+      number={@number}
+      expanded?={@expanded?}
+    /><span class="viewer-code">{Phoenix.HTML.raw(@line.html)}</span></span>
     """
   end
 
@@ -407,11 +478,33 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :line, :map, required: true
   attr :path, :string, required: true
   attr :open?, :any, required: true, doc: "`hits/2`: true, false or :new_only"
+  attr :comment_outside_hunks?, :boolean, default: true
   attr :composer, :map, default: nil
+  attr :target, :any, default: nil
+
+  defp diff_line(%{line: %{kind: :expand, gap: _gap, remaining: _remaining}} = assigns) do
+    ~H"""
+    <.expand_trailing_row line={@line} target={@target} />
+    """
+  end
+
+  defp diff_line(%{line: %{kind: :hunk, gap: _gap, remaining: _remaining}} = assigns) do
+    ~H"""
+    <.expand_hunk_row line={@line} target={@target} />
+    """
+  end
 
   defp diff_line(assigns) do
+    expanded? = Map.get(assigns.line, :expanded?, false)
+
+    line_open? = line_open?(expanded?, assigns.open?, assigns.comment_outside_hunks?)
+
     assigns =
-      assign(assigns, :selected?, line_selected?(assigns.composer, assigns.path, assigns.line))
+      assign(assigns,
+        selected?: line_selected?(assigns.composer, assigns.path, assigns.line),
+        expanded?: expanded?,
+        line_open?: line_open?
+      )
 
     ~H"""
     <span
@@ -421,11 +514,18 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-gutter={gutter(@line)}
       data-search={@line.mark}
       class={["viewer-line", @selected? && "viewer-line-selected"]}
-    ><.line_button :if={hit?(@open?, "old") and @line.old} path={@path} side="old" number={@line.old} /><.line_button
-      :if={hit?(@open?, "new") and @line.new}
+    ><.line_button
+      :if={hit?(@line_open?, "old") and @line.old}
+      path={@path}
+      side="old"
+      number={@line.old}
+      expanded?={@expanded?}
+    /><.line_button
+      :if={hit?(@line_open?, "new") and @line.new}
       path={@path}
       side="new"
       number={@line.new}
+      expanded?={@expanded?}
     />{Phoenix.HTML.raw(@line.html)}</span>
     """
   end
@@ -433,6 +533,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :path, :string, required: true
   attr :side, :string, required: true
   attr :number, :integer, required: true
+  attr :expanded?, :boolean, default: false
 
   # Holds no text, so a copy leaves it behind.
   defp line_button(assigns) do
@@ -447,7 +548,11 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       phx-value-path={@path}
       phx-value-side={@side}
       phx-value-line={@number}
+      phx-value-expanded={@expanded? && "true"}
     ></button>
     """
   end
+
+  defp line_open?(true, _open?, false), do: false
+  defp line_open?(_expanded?, open?, _comment_outside_hunks?), do: open?
 end

@@ -4,6 +4,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.Layout do
   in `AkshuallyWeb.SessionLive.FileDiff`.
   """
 
+  alias Akshually.Changeset
   alias Akshually.Changeset.FileDiff
 
   # A file that changes more than this many lines, or whose diff takes more than this many
@@ -61,6 +62,18 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.Layout do
     lines
     |> Enum.with_index()
     |> Enum.map(fn {line, index} -> Map.put(line, :mark, marks[index]) end)
+  end
+
+  @doc """
+  Marks `coloured`'s original diff lines with Search `marks`, then materialises `expansions`
+  so Search marks stay anchored to original diff lines regardless of expanded context or
+  removed `@@` headers.
+  """
+  @spec visible_lines(FileDiff.t(), %{optional(non_neg_integer()) => :match | :current}, map()) ::
+          [map()]
+  def visible_lines(coloured, marks, expansions) do
+    marked_lines = marked(coloured.lines, marks)
+    Changeset.expand_lines(coloured, marked_lines, expansions)
   end
 
   @doc """
@@ -198,19 +211,23 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.Layout do
   @doc """
   The line Threads from `threads` to display above the diff body: none in the Rendered view
   (which has no lines to anchor on), all line Threads while `coloured` lines have not loaded,
-  and otherwise those whose `end_line` is outside the diff's hunks.
+  and otherwise those whose `end_line` is outside the visible lines (accepts either a list of
+  lines or a map/struct carrying `:lines`).
   """
-  @spec shown_above([map()], map() | nil, map() | nil) :: [map()]
+  @spec shown_above([map()], [map()] | map() | nil, map() | nil) :: [map()]
   def shown_above(_threads, _coloured, rendered) when rendered != nil, do: []
   def shown_above(threads, nil, _rendered), do: line_threads(threads)
 
-  def shown_above(threads, coloured, _rendered),
-    do: threads |> line_threads() |> unplaced(coloured)
+  def shown_above(threads, %{lines: lines}, _rendered),
+    do: threads |> line_threads() |> unplaced(lines)
+
+  def shown_above(threads, lines, _rendered) when is_list(lines),
+    do: threads |> line_threads() |> unplaced(lines)
 
   # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
-  defp unplaced(threads, coloured) do
+  defp unplaced(threads, lines) do
     Enum.reject(threads, fn thread ->
-      Enum.any?(coloured.lines, &(thread.end_line == number_on(&1, thread.side)))
+      Enum.any?(lines, &(thread.end_line == number_on(&1, thread.side)))
     end)
   end
 

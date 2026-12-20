@@ -47,7 +47,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             publishing: false,
             confirming: nil
           )
-          |> FileViewer.init()
+          |> FileViewer.init(session)
           |> Reloading.init(session)
           |> Threads.load(session)
           |> mount_source(session)
@@ -391,6 +391,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           editing={@editing}
           composer={@composer}
           changeset={@changeset}
+          generation={@generation}
           session={@session}
           walkthroughs_by_thread={@walkthroughs_by_thread}
         />
@@ -415,6 +416,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             session={@session}
             viewed={@viewed}
             walkthroughs_by_thread={@walkthroughs_by_thread}
+            comment_outside_hunks?={@comment_outside_hunks?}
           />
         </div>
       </div>

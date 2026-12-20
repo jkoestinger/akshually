@@ -173,6 +173,14 @@ defmodule Akshually.Forge do
     end
   end
 
+  @doc """
+  Whether `host` accepts Pull Request line comments on unchanged lines outside the diff's
+  hunks. GitLab accepts them; GitHub's GraphQL review API rejects comments outside diff hunks.
+  """
+  @spec comments_outside_hunks?(Host.t()) :: boolean()
+  def comments_outside_hunks?(%Host{kind: :gitlab}), do: true
+  def comments_outside_hunks?(%Host{kind: :github}), do: false
+
   @doc "The Pull Request's current metadata. Blocks on the network."
   @spec pull_request(Host.t(), PullRequest.t()) :: {:ok, PullRequest.t()} | {:error, reason()}
   def pull_request(host, pr), do: call(host, :pull_request, pr)

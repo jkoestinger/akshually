@@ -14,6 +14,7 @@ defmodule AkshuallyWeb.SessionLive.FileViewer do
   import Phoenix.LiveView, only: [put_flash: 3, send_update: 2, start_async: 3]
 
   alias Akshually.Changeset
+  alias Akshually.Forge
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.Searching
@@ -25,11 +26,27 @@ defmodule AkshuallyWeb.SessionLive.FileViewer do
   @typedoc "Search line marks for one file, keyed by line index."
   @type marks :: %{optional(non_neg_integer()) => :match | :current}
 
-  @doc "Initialises per-file colouring and Rendered assigns on `socket`."
-  @spec init(socket()) :: socket()
-  def init(socket) do
-    assign(socket, requested: MapSet.new(), rendered: %{})
+  @doc "Initialises per-file colouring, Rendered, and expanded-line commentability assigns on `socket`."
+  @spec init(socket(), Reviewing.Session.t() | nil) :: socket()
+  def init(socket, session \\ nil) do
+    assign(socket,
+      requested: MapSet.new(),
+      rendered: %{},
+      comment_outside_hunks?: comment_outside_hunks?(session)
+    )
   end
+
+  defp comment_outside_hunks?(%{source: :local}), do: true
+
+  defp comment_outside_hunks?(%{source: :pull_request, forge_host: host_name})
+       when is_binary(host_name) do
+    case Forge.host(host_name) do
+      {:ok, host} -> Forge.comments_outside_hunks?(host)
+      {:error, _reason} -> false
+    end
+  end
+
+  defp comment_outside_hunks?(_session), do: false
 
   @doc "Clears Rendered views on `FileDiff` components and resets per-file assigns before a new Changeset arrives."
   @spec reset(socket()) :: socket()

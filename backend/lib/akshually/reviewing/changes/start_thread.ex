@@ -6,6 +6,7 @@ defmodule Akshually.Reviewing.Changes.StartThread do
 
   use Ash.Resource.Change
 
+  alias Akshually.Forge
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.ConversationRules
@@ -54,11 +55,25 @@ defmodule Akshually.Reviewing.Changes.StartThread do
   end
 
   defp resolve_anchor(session, anchor) do
+    opts = [comments_outside_hunks?: comments_outside_hunks?(session)]
+
     with {:ok, shown} <- Akshually.Reviewing.changeset(session),
-         {:ok, excerpt} <- Anchor.excerpt_in(shown, anchor) do
+         {:ok, excerpt} <- Anchor.excerpt_in(shown, anchor, opts) do
       {:ok, %{excerpt: excerpt}}
     end
   end
+
+  defp comments_outside_hunks?(%{source: :local}), do: true
+
+  defp comments_outside_hunks?(%{source: :pull_request, forge_host: host_name})
+       when is_binary(host_name) do
+    case Forge.host(host_name) do
+      {:ok, host} -> Forge.comments_outside_hunks?(host)
+      {:error, _reason} -> false
+    end
+  end
+
+  defp comments_outside_hunks?(_session), do: false
 
   # In the transaction, so two Threads started at once can't share a number.
   defp number(changeset) do

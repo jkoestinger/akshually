@@ -124,6 +124,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :composer, :map, required: true, doc: "the Comment being written, if any"
   attr :changeset, AsyncResult, required: true
+  attr :generation, :integer, default: nil
   attr :session, Session, required: true
   attr :walkthroughs_by_thread, :map, default: %{}
 
@@ -148,7 +149,10 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         </:failed>
       </.async_result>
       <.composer
-        :if={@composer && (@composer.anchor.kind == :review or unplaced?(@composer, @changeset))}
+        :if={
+          @composer &&
+            (@composer.anchor.kind == :review or unplaced?(@composer, @changeset, @generation))
+        }
         anchor={@composer.anchor}
         walkthrough_request?={Map.get(@composer, :walkthrough_request?, false)}
       />
@@ -215,6 +219,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :session, Session, required: true
   attr :viewed, AsyncResult, required: true, doc: "the paths ticked as viewed"
   attr :walkthroughs_by_thread, :map, default: %{}
+  attr :comment_outside_hunks?, :boolean, default: true
 
   @doc "The Changeset: loading state, error, empty note, or the Files under review."
   @spec changeset(map()) :: Phoenix.LiveView.Rendered.t()
@@ -242,6 +247,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         open?={reviewable?(@session)}
         viewed?={FileViewer.viewed?(@viewed, file.path)}
         walkthroughs_by_thread={@walkthroughs_by_thread}
+        comment_outside_hunks?={@comment_outside_hunks?}
       />
     </.async_result>
     """
@@ -268,21 +274,26 @@ defmodule AkshuallyWeb.SessionLive.Sections do
 
   # A Comment being written on a file or lines that the Changeset now shown no longer has (a
   # reload, the agent's `review`, or another view) is kept in General, so what was typed isn't lost.
-  defp unplaced?(%{anchor: %{kind: :file, path: path}}, %{ok?: true} = changeset) do
+  defp unplaced?(%{anchor: %{kind: :file, path: path}}, %{ok?: true} = changeset, _generation) do
     not FileViewer.listed?(changeset.result, path)
   end
 
   defp unplaced?(
-         %{anchor: %{kind: :lines, path: path, side: side, end: last}},
-         %{ok?: true} = changeset
+         %{anchor: %{kind: :lines, path: path, side: side, end: last}} = composer,
+         %{ok?: true} = changeset,
+         generation
        ) do
     file = Enum.find(changeset.result.files, &(&1.path == path))
 
+    expanded_in_current? =
+      Map.get(composer, :expanded?, false) and Map.get(composer, :generation) == generation
+
     is_nil(file) or
-      not Enum.any?(file.lines, &(Map.get(&1, side) == last and &1.kind != :hunk))
+      (not expanded_in_current? and
+         not Enum.any?(file.lines, &(Map.get(&1, side) == last and &1.kind != :hunk)))
   end
 
-  defp unplaced?(_composer, _changeset), do: false
+  defp unplaced?(_composer, _changeset, _generation), do: false
 
   # "Hand over 2 Drafts": what the next Round carries, a reopened Thread being one of it too.
   defp hand_over_label(threads) do
