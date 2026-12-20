@@ -336,6 +336,20 @@ defmodule Akshually.Forge.GitLabTest do
       assert {:ok, %{files: []}} = GitLab.changeset(ctx.host, ctx.pr)
       assert length(Mock.requests(ctx.server)) == 2
     end
+
+    test "stops paginating when x-next-page repeats the current page", ctx do
+      Mock.route(ctx.server, "GET", @mr <> "/diffs", {200, [{"x-next-page", "1"}], []})
+
+      assert {:ok, %{files: []}} = GitLab.changeset(ctx.host, ctx.pr)
+      assert length(Mock.requests(ctx.server)) == 1
+    end
+
+    test "rejects a paginated response whose body is not a list", ctx do
+      Mock.route(ctx.server, "GET", @mr <> "/diffs", {200, [], %{"diffs" => []}})
+
+      assert {:error, {:unexpected, _host, "a page that is not a list"}} =
+               GitLab.changeset(ctx.host, ctx.pr)
+    end
   end
 
   describe "the Threads" do

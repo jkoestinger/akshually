@@ -1,37 +1,110 @@
 defmodule Akshually.Forge.Http do
   @moduledoc """
-  The HTTP a Forge adapter needs, on Erlang's own client (`:httpc`), so no package is added
-  for a handful of requests. Redirects are never followed, so a token is only ever sent to
-  the URL the adapter built; https is verified against the system's certificate store.
+  Shared authenticated HTTP client for Forge adapters, built on Erlang's `:httpc` so no
+  package is added for a handful of requests. Owns credential-to-context resolution, header
+  merging, JSON and mutating requests, conditional 304 ETag fetches, list pagination, and
+  raw file downloads.
+
+  Redirects are never followed, so a token is only ever sent to the URL the adapter built;
+  HTTPS is verified against the system's certificate store.
   """
 
+  alias Akshually.Forge
+  alias Akshually.Forge.Credentials
   alias Akshually.Forge.Host
+  alias Akshually.Forge.PullRequest
+
+  @typedoc "An HTTP method supported by Forge adapters."
+  @type method :: :get | :post | :put | :delete
+
+  @typedoc "An HTTP header name-value pair."
+  @type header :: {String.t(), String.t()}
 
   @typedoc "An answer: its status, its headers (names in lower case) and its body."
   @type response :: %{status: pos_integer(), headers: %{String.t() => String.t()}, body: binary()}
+
+  @typedoc "Authenticated HTTP request context for one Forge `Host`."
+  @type context :: %{
+          host: Host.t(),
+          api: String.t(),
+          default_headers: [header()],
+          pr_mark: String.t(),
+          error_message: (binary() -> String.t())
+        }
+
+  @typedoc "Pagination continuation returned by a Forge's next-page callback."
+  @type next_page :: {:next, String.t()} | :done | {:error, Forge.reason()}
 
   # A request may download a whole file's contents, so the wait is generous, as in the Rust app.
   @timeout 120_000
   @connect_timeout 15_000
 
+  # The most bytes of a file read for its contents.
+  @max_file 100 * 1024 * 1024
+
   @user_agent "akshually/" <> to_string(Mix.Project.config()[:version])
 
   @doc """
-  Sends `method` to `url` with `headers`, and `json` as its body when given. A request that
-  never got an answer is `{:error, {:http, host, message}}`; any status is an answer.
+  Builds an authenticated HTTP request context for `host` from `Akshually.Forge.Credentials`.
+
+  Options:
+  - `:token` — `(Host.t(), Credentials.sources() -> {:ok, String.t()} | {:error, :none | :cli_not_found})`
+  - `:default_api` — fallback API base URL when `host.api_base` is `nil`
+  - `:headers` — Forge-specific default headers (combined with Bearer authorization)
+  - `:pr_mark` — Pull Request separator for error names (`"#"` or `"!"`)
+  - `:error_message` — `(binary() -> String.t())` extracting an error message from a response body
+  """
+  @spec context(Host.t(), keyword()) :: {:ok, context()} | {:error, Forge.reason()}
+  def context(%Host{} = host, opts) do
+    sources = Credentials.from_env()
+    token_fun = Keyword.fetch!(opts, :token)
+
+    case token_fun.(host, sources) do
+      {:ok, token} ->
+        # Every token goes as a Bearer token: CLI OAuth tokens need one, and personal access
+        # tokens work either way.
+        headers = [{"authorization", "Bearer " <> token} | Keyword.get(opts, :headers, [])]
+
+        {:ok,
+         %{
+           host: host,
+           api: api_base(host, Keyword.fetch!(opts, :default_api)),
+           default_headers: headers,
+           pr_mark: Keyword.fetch!(opts, :pr_mark),
+           error_message: Keyword.fetch!(opts, :error_message)
+         }}
+
+      {:error, :cli_not_found} ->
+        {:error, {:cli_not_found, host, sources.config}}
+
+      {:error, :none} ->
+        {:error, {:no_credentials, host, sources.config}}
+    end
+  end
+
+  @doc """
+  Sends an authenticated `method` request to `url` with `ctx.default_headers` merged with
+  `headers` (caller headers override defaults), and `json` as its body when given. A request
+  that never got an answer is `{:error, {:http, host, message}}`; any status is an answer.
 
   Blocks on the network.
   """
-  @spec request(
-          Host.t(),
-          :get | :post | :put | :delete,
-          String.t(),
-          [{String.t(), String.t()}],
-          term()
-        ) ::
-          {:ok, response()} | {:error, Akshually.Forge.reason()}
-  def request(%Host{} = host, method, url, headers, json \\ nil) do
-    headers = [{"user-agent", @user_agent} | headers]
+  @spec request(context(), method(), String.t(), [header()], term()) ::
+          {:ok, response()} | {:error, Forge.reason()}
+  def request(
+        %{host: %Host{} = host, default_headers: defaults},
+        method,
+        url,
+        headers \\ [],
+        json \\ nil
+      ) do
+    merged =
+      defaults
+      |> Map.new()
+      |> Map.merge(Map.new(headers))
+      |> Map.to_list()
+
+    headers = [{"user-agent", @user_agent} | merged]
     target = String.to_charlist(url)
 
     request =
@@ -52,12 +125,95 @@ defmodule Akshually.Forge.Http do
   end
 
   @doc """
-  The JSON of a 2xx `response`, else the Forge reason it stands for (see `failure/4`).
-  `message` reads the text of an error body, which each Forge words its own way.
+  Fetches and decodes a JSON response from `url`, attributing 404s to `pr`.
+
+  Blocks on the network.
   """
-  @spec decode(Host.t(), response(), Akshually.Forge.reason(), (binary() -> String.t())) ::
-          {:ok, term()} | {:error, Akshually.Forge.reason()}
-  def decode(%Host{} = host, %{status: status, body: body}, _missing, _message)
+  @spec get_json(context(), String.t(), PullRequest.t()) ::
+          {:ok, term()} | {:error, Forge.reason()}
+  def get_json(ctx, url, pr) do
+    with {:ok, response} <- request(ctx, :get, url),
+         do: decode(ctx, response, not_found(ctx, pr))
+  end
+
+  @doc """
+  Sends a mutating request (`:post`, `:put`, `:delete`) with optional `json` body and accepts
+  any 2xx status.
+
+  Blocks on the network.
+  """
+  @spec write(context(), method(), String.t(), term(), PullRequest.t()) ::
+          {:ok, response()} | {:error, Forge.reason()}
+  def write(ctx, method, url, json, pr) do
+    with {:ok, response} <- request(ctx, method, url, [], json) do
+      if response.status in 200..299,
+        do: {:ok, response},
+        else: {:error, failure(ctx, response, not_found(ctx, pr))}
+    end
+  end
+
+  @doc """
+  Posts `body` as JSON to `url` and decodes the JSON response, attributing 404s to `pr`.
+
+  Blocks on the network.
+  """
+  @spec post_json(context(), String.t(), term(), PullRequest.t()) ::
+          {:ok, term()} | {:error, Forge.reason()}
+  def post_json(ctx, url, body, pr) do
+    with {:ok, response} <- write(ctx, :post, url, body, pr),
+         do: decode(ctx, response, not_found(ctx, pr))
+  end
+
+  @doc """
+  Fetches JSON from `url` conditionally with `etag` (`if-none-match`). Returns
+  `{:ok, :unchanged}` on HTTP 304, or `{:ok, json, etag}` on 2xx with the response's `etag`
+  header (`nil` when absent).
+
+  Blocks on the network.
+  """
+  @spec conditional_get(context(), String.t(), String.t() | nil, PullRequest.t()) ::
+          {:ok, :unchanged} | {:ok, term(), String.t() | nil} | {:error, Forge.reason()}
+  def conditional_get(ctx, url, etag, pr) do
+    with {:ok, response} <- request(ctx, :get, url, conditional_headers(etag)) do
+      decode_conditional(ctx, response, pr)
+    end
+  end
+
+  @doc """
+  Fetches every page of the JSON list starting at `url`, calling `next_page.(response, url)`
+  after each page until it returns `:done` (or `{:error, reason}`). Rejects any page whose
+  decoded body is not a list.
+
+  Blocks on the network.
+  """
+  @spec paginate(
+          context(),
+          String.t(),
+          PullRequest.t(),
+          (response(), String.t() -> next_page())
+        ) :: {:ok, [term()]} | {:error, Forge.reason()}
+  def paginate(ctx, url, pr, next_page), do: do_paginate(ctx, url, pr, next_page, [])
+
+  @doc """
+  Downloads the raw text of `path` on `pr` from `url` with optional extra `headers`. Returns
+  the file's body on 2xx (up to 100 MB), or `{:error, message}` when the Forge refused it,
+  couldn't be reached, or the file exceeds the limit.
+
+  Blocks on the network.
+  """
+  @spec read_file(context(), String.t(), PullRequest.t(), String.t(), [header()]) ::
+          String.t() | {:error, String.t()}
+  def read_file(ctx, url, pr, path, headers \\ []) do
+    ctx
+    |> request(:get, url, headers)
+    |> file_text(path, &failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
+  end
+
+  @doc """
+  The JSON of a 2xx `response`, else `{:error, reason}` (see `failure/3`).
+  """
+  @spec decode(context(), response(), Forge.reason()) :: {:ok, term()} | {:error, Forge.reason()}
+  def decode(%{host: %Host{} = host}, %{status: status, body: body}, _missing)
       when status in 200..299 do
     case Jason.decode(body) do
       {:ok, json} -> {:ok, json}
@@ -65,69 +221,85 @@ defmodule Akshually.Forge.Http do
     end
   end
 
-  def decode(%Host{} = host, response, missing, message),
-    do: {:error, failure(host, response, missing, message)}
+  def decode(ctx, response, missing), do: {:error, failure(ctx, response, missing)}
 
   @doc """
   The Forge reason of a non-2xx `response`: Unauthorized for a 401, `missing` for a 404, else
-  what the Forge said.
+  what the Forge said via `ctx.error_message`.
   """
-  @spec failure(Host.t(), response(), Akshually.Forge.reason(), (binary() -> String.t())) ::
-          Akshually.Forge.reason()
-  def failure(%Host{} = host, %{status: 401}, _missing, _message), do: {:unauthorized, host, 401}
-  def failure(%Host{}, %{status: 404}, missing, _message), do: missing
+  @spec failure(context(), response(), Forge.reason()) :: Forge.reason()
+  def failure(%{host: %Host{} = host}, %{status: 401}, _missing), do: {:unauthorized, host, 401}
+  def failure(_ctx, %{status: 404}, missing), do: missing
 
-  def failure(%Host{} = host, %{status: status, body: body}, _missing, message),
+  def failure(%{host: %Host{} = host, error_message: message}, %{status: status, body: body}, _),
     do: {:api, host, status, message.(body)}
+
+  @doc "Returns the `{:not_found, name}` error reason for `pr` using `ctx.pr_mark`."
+  @spec not_found(context(), PullRequest.t()) :: {:not_found, String.t()}
+  def not_found(%{pr_mark: mark}, %PullRequest{} = pr), do: {:not_found, pr_name(pr, mark)}
 
   @doc """
   A Pull Request as the Forge's errors name it: `github.com/acme/web#482`, or with a `mark`
   of `!`, GitLab's `gitlab.com/acme/web!97`.
   """
-  @spec pr_name(Akshually.Forge.PullRequest.t(), String.t()) :: String.t()
+  @spec pr_name(PullRequest.t(), String.t()) :: String.t()
   def pr_name(pr, mark), do: "#{pr.host}/#{pr.repo}#{mark}#{pr.number}"
 
-  @doc "The headers of a conditional request: it is answered 304 while `etag` is still current."
-  @spec conditional(String.t() | nil) :: [{String.t(), String.t()}]
-  def conditional(nil), do: []
-  def conditional(etag), do: [{"if-none-match", etag}]
-
   @doc "The stand-in Pull Request a call about no Pull Request (who the viewer is) is asked with."
-  @spec host_pr(Host.t()) :: Akshually.Forge.PullRequest.t()
+  @spec host_pr(Host.t()) :: PullRequest.t()
   def host_pr(%Host{} = host),
-    do: %Akshually.Forge.PullRequest{host: host.host, repo: "user", number: 0}
+    do: %PullRequest{host: host.host, repo: "user", number: 0}
 
-  # The most bytes of a file read for its contents.
-  @max_file 100 * 1024 * 1024
+  defp do_paginate(ctx, url, pr, next_page, acc) do
+    with {:ok, response} <- request(ctx, :get, url),
+         {:ok, page} when is_list(page) <- decode(ctx, response, not_found(ctx, pr)) do
+      acc = [page | acc]
 
-  @doc """
-  The text of a file download's `result`, or `{:error, message}` when the Forge refused it,
-  couldn't be reached or has a file over the limit. `refused` is the reason an answer that is
-  not 2xx stands for, given the response.
-  """
-  @spec file_text(
-          {:ok, response()} | {:error, Akshually.Forge.reason()},
-          String.t(),
-          (response() -> Akshually.Forge.reason())
-        ) :: String.t() | {:error, String.t()}
-  def file_text({:ok, %{status: status, body: body}}, _path, _refused)
-      when status in 200..299 and byte_size(body) <= @max_file,
-      do: body
+      case next_page.(response, url) do
+        {:next, next_url} -> do_paginate(ctx, next_url, pr, next_page, acc)
+        :done -> {:ok, acc |> Enum.reverse() |> Enum.concat()}
+        {:error, _reason} = error -> error
+      end
+    else
+      {:ok, _not_a_list} -> {:error, {:unexpected, ctx.host, "a page that is not a list"}}
+      {:error, _reason} = error -> error
+    end
+  end
 
-  def file_text({:ok, %{status: status}}, path, _refused) when status in 200..299,
+  defp api_base(%Host{api_base: base}, _default) when is_binary(base),
+    do: String.trim_trailing(base, "/")
+
+  defp api_base(%Host{}, default), do: String.trim_trailing(default, "/")
+
+  defp conditional_headers(nil), do: []
+  defp conditional_headers(etag), do: [{"if-none-match", etag}]
+
+  defp decode_conditional(_ctx, %{status: 304}, _pr), do: {:ok, :unchanged}
+
+  defp decode_conditional(ctx, response, pr) do
+    with {:ok, json} <- decode(ctx, response, not_found(ctx, pr)) do
+      {:ok, json, response.headers["etag"]}
+    end
+  end
+
+  defp file_text({:ok, %{status: status, body: body}}, _path, _refused)
+       when status in 200..299 and byte_size(body) <= @max_file,
+       do: body
+
+  defp file_text({:ok, %{status: status}}, path, _refused) when status in 200..299,
     do: {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
 
-  def file_text({:ok, response}, _path, refused),
-    do: {:error, Akshually.Forge.error_message(refused.(response))}
+  defp file_text({:ok, response}, _path, refused),
+    do: {:error, Forge.error_message(refused.(response))}
 
-  def file_text({:error, reason}, _path, _refused),
-    do: {:error, Akshually.Forge.error_message(reason)}
+  defp file_text({:error, reason}, _path, _refused),
+    do: {:error, Forge.error_message(reason)}
 
-  defp charlists(headers),
-    do:
-      Enum.map(headers, fn {name, value} ->
-        {String.to_charlist(name), String.to_charlist(value)}
-      end)
+  defp charlists(headers) do
+    Enum.map(headers, fn {name, value} ->
+      {String.to_charlist(name), String.to_charlist(value)}
+    end)
+  end
 
   defp headers_map(headers) do
     Map.new(headers, fn {name, value} ->
