@@ -7,7 +7,7 @@ defmodule Akshually.Reviewing.Changes.KeepDraft do
 
   use Ash.Resource.Change
 
-  alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.ConversationRules
 
   @impl true
   def change(changeset, opts, _context) do
@@ -15,7 +15,7 @@ defmodule Akshually.Reviewing.Changes.KeepDraft do
       comment = changeset.data
 
       cond do
-        Drafts.agent_draft?(comment) -> take_over(changeset, comment)
+        ConversationRules.agent_draft?(comment) -> take_over(changeset, comment)
         Keyword.get(opts, :only_agent_drafts?, false) -> refuse(changeset)
         true -> changeset
       end
@@ -23,7 +23,7 @@ defmodule Akshually.Reviewing.Changes.KeepDraft do
   end
 
   defp take_over(changeset, comment) do
-    case Drafts.check_open(comment.session_id) do
+    case ConversationRules.check_open(comment.session_id) do
       :ok ->
         changeset
         |> Ash.Changeset.force_change_attribute(:author, :human)

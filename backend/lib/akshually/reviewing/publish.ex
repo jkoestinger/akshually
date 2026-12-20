@@ -16,7 +16,7 @@ defmodule Akshually.Reviewing.Publish do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
-  alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.PullRequests
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Thread
@@ -237,7 +237,11 @@ defmodule Akshually.Reviewing.Publish do
   defp sort(threads, on_forge) do
     sorted =
       for thread <- threads,
-          drafts = Enum.filter(thread.comments, &(Drafts.draft?(&1) or Drafts.agent_draft?(&1))),
+          drafts =
+            Enum.filter(
+              thread.comments,
+              &(ConversationRules.draft?(&1) or ConversationRules.agent_draft?(&1))
+            ),
           drafts != [] do
         sort_thread(thread, drafts, on_forge)
       end
@@ -260,7 +264,7 @@ defmodule Akshually.Reviewing.Publish do
   defp sort_thread(thread, drafts, _on_forge) do
     [opening | _] = thread.comments
 
-    if Drafts.draft?(opening) and opening.author == :human and not thread.outdated,
+    if ConversationRules.draft?(opening) and opening.author == :human and not thread.outdated,
       do: {:kept, {thread, [opening]}},
       else: {:discarded, {thread, drafts}}
   end

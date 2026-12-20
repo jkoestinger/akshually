@@ -33,8 +33,8 @@ defmodule Akshually.Reviewing do
   alias Akshually.Forge
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Conversations
-  alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Publish
   alias Akshually.Reviewing.PullRequests
   alias Akshually.Reviewing.Review
@@ -44,7 +44,6 @@ defmodule Akshually.Reviewing do
   alias Akshually.Reviewing.Sessions
   alias Akshually.Reviewing.SuggestionMarkdown
   alias Akshually.Reviewing.Thread
-  alias Akshually.Reviewing.ThreadRules
   alias Akshually.Reviewing.Turns
   alias Akshually.Reviewing.ViewedFile
   alias Akshually.Reviewing.Wire
@@ -216,11 +215,11 @@ defmodule Akshually.Reviewing do
 
   @doc "Whether `comment` is a Draft: no Round carried it and no Publish sent it."
   @spec draft?(Comment.t()) :: boolean()
-  defdelegate draft?(comment), to: Drafts
+  defdelegate draft?(comment), to: ConversationRules
 
   @doc "Whether `comment` is a co-Reviewer's Draft the human hasn't kept, edited or discarded yet."
   @spec agent_draft?(Comment.t()) :: boolean()
-  defdelegate agent_draft?(comment), to: Drafts
+  defdelegate agent_draft?(comment), to: ConversationRules
 
   @doc "The Anchor of `thread`."
   @spec anchor(Thread.t()) :: Anchor.t()
@@ -228,7 +227,7 @@ defmodule Akshually.Reviewing do
 
   @doc "Whether `thread`, whose Comments are loaded, is more than the human's Drafts."
   @spec sent?(Thread.t()) :: boolean()
-  defdelegate sent?(thread), to: ThreadRules
+  defdelegate sent?(thread), to: ConversationRules
 
   @doc "Splits what the human wrote into the Comment's body and the code it suggests, if any."
   @spec read_suggestion(String.t()) :: {String.t(), String.t() | nil}

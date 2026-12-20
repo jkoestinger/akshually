@@ -8,7 +8,7 @@ defmodule Akshually.Reviewing.Changes.StartThread do
 
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
-  alias Akshually.Reviewing.CommentRules
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Session
 
   @impl true
@@ -23,7 +23,7 @@ defmodule Akshually.Reviewing.Changes.StartThread do
     %{session_id: session_id, anchor: anchor, body: body} = changeset.arguments
     suggestion = changeset.arguments[:suggestion]
 
-    with :ok <- CommentRules.check(anchor, body, suggestion),
+    with :ok <- ConversationRules.check_comment(anchor, body, suggestion),
          {:ok, session} <- Ash.get(Session, session_id),
          {:ok, shown} <- Akshually.Reviewing.changeset(session),
          {:ok, excerpt} <- Anchor.excerpt_in(shown, anchor) do

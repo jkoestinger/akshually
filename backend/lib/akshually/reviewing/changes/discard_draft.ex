@@ -7,14 +7,14 @@ defmodule Akshually.Reviewing.Changes.DiscardDraft do
 
   use Ash.Resource.Change
 
-  alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Thread
 
   @impl true
   def change(changeset, _opts, _context) do
     changeset
     |> Ash.Changeset.before_action(fn changeset ->
-      case Drafts.check_editable(changeset.data) do
+      case ConversationRules.check_editable(changeset.data) do
         :ok -> changeset
         {:error, message} -> Ash.Changeset.add_error(changeset, message)
       end

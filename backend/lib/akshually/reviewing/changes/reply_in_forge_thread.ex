@@ -8,7 +8,7 @@ defmodule Akshually.Reviewing.Changes.ReplyInForgeThread do
   use Ash.Resource.Change
 
   alias Akshually.Reviewing.Comment
-  alias Akshually.Reviewing.CommentRules
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Session
 
   @impl true
@@ -36,7 +36,7 @@ defmodule Akshually.Reviewing.Changes.ReplyInForgeThread do
         place(changeset, session, remote)
 
       true ->
-        case CommentRules.check(%{kind: :review}, body, suggestion) do
+        case ConversationRules.check_comment(%{kind: :review}, body, suggestion) do
           :ok -> place(changeset, session, remote)
           {:error, message} -> Ash.Changeset.add_error(changeset, message)
         end

@@ -7,8 +7,7 @@ defmodule Akshually.Reviewing.Changes.EditDraft do
   use Ash.Resource.Change
 
   alias Akshually.Reviewing.Anchor
-  alias Akshually.Reviewing.CommentRules
-  alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Thread
 
   @impl true
@@ -19,8 +18,8 @@ defmodule Akshually.Reviewing.Changes.EditDraft do
       body = Ash.Changeset.get_attribute(changeset, :body)
       suggestion = Ash.Changeset.get_attribute(changeset, :suggestion)
 
-      with :ok <- Drafts.check_editable(comment),
-           :ok <- CommentRules.check(anchor_of(thread, comment), body, suggestion) do
+      with :ok <- ConversationRules.check_editable(comment),
+           :ok <- ConversationRules.check_comment(anchor_of(thread, comment), body, suggestion) do
         changeset
       else
         {:error, message} -> Ash.Changeset.add_error(changeset, message)
