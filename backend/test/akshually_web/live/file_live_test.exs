@@ -15,7 +15,7 @@ defmodule AkshuallyWeb.FileLiveTest do
     File.rm!(Path.join(repo, "gone.txt"))
     TestRepo.write!(repo, "new.txt", "hello\n")
     {:ok, session} = Reviewing.request_review(repo)
-    {:ok, session: session}
+    {:ok, repo: repo, session: session}
   end
 
   defp open(conn, session) do
@@ -29,6 +29,27 @@ defmodule AkshuallyWeb.FileLiveTest do
 
   defp rendered_switch(view),
     do: element(view, file("doc.md") <> ~s( h2 [phx-click="toggle_rendered"]))
+
+  defp assert_line_buttons(doc, selector, expected) do
+    buttons = LazyHTML.query(doc, selector)
+
+    assert LazyHTML.attribute(buttons, "data-hit") == Enum.map(expected, &elem(&1, 0))
+
+    assert LazyHTML.attribute(buttons, "data-anchor") ==
+             Enum.map(expected, fn {side, path, line} -> "#{path}:#{side}:#{line}" end)
+
+    assert LazyHTML.attribute(buttons, "aria-label") ==
+             Enum.map(expected, fn {side, _path, line} -> "Comment on #{side} line #{line}" end)
+
+    assert LazyHTML.attribute(buttons, "phx-click") ==
+             List.duplicate("select_line", length(expected))
+  end
+
+  defp assert_empty_line_buttons(doc) do
+    all_buttons = LazyHTML.query(doc, "button.line-hit")
+    refute Enum.empty?(all_buttons)
+    assert Enum.all?(all_buttons, &(LazyHTML.text(&1) == ""))
+  end
 
   describe "a File header" do
     test "names the status of a file that is new or deleted", %{conn: conn, session: session} do
@@ -153,19 +174,153 @@ defmodule AkshuallyWeb.FileLiveTest do
       assert has_element?(view, file("doc.md") <> "[data-current]")
       refute has_element?(view, file("new.txt") <> "[data-current]")
     end
+  end
 
-    test "has a line's buttons inside the line, with the class and the side app.css places them by",
-         %{conn: conn, session: session} do
+  describe "Line buttons" do
+    test "render with attributes and empty text on commentable lines in stacked layout", %{
+      conn: conn,
+      session: session
+    } do
       view = open(conn, session)
 
+      render_hook(view, "near", %{"path" => "doc.md"})
+      render_async(view)
+
+      doc = view |> element(file("doc.md")) |> render() |> LazyHTML.from_fragment()
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer > .viewer-line[data-kind="context"][data-line="1"] > button.line-hit),
+        [{"old", "doc.md", 1}, {"new", "doc.md", 1}]
+      )
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer-line[data-kind="removed"][data-line="3"] > button.line-hit),
+        [{"old", "doc.md", 3}]
+      )
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer-line[data-kind="added"][data-line="3"] > button.line-hit),
+        [{"new", "doc.md", 3}]
+      )
+
+      assert Enum.empty?(LazyHTML.query(doc, ~s(.viewer-line[data-kind="hunk"] button.line-hit)))
+      assert_empty_line_buttons(doc)
+    end
+
+    test "render with attributes and empty text on commentable cells in side-by-side layout", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+
+      render_click(view, "layout", %{"layout" => "side_by_side"})
+      render_hook(view, "near", %{"path" => "doc.md"})
       render_hook(view, "near", %{"path" => "new.txt"})
       render_async(view)
 
-      assert has_element?(
-               view,
-               file("new.txt") <>
-                 ~s( .viewer > .viewer-line > button.line-hit[data-hit="new"][aria-label="Comment on new line 1"])
+      doc = view |> element(file("doc.md")) |> render() |> LazyHTML.from_fragment()
+      added = view |> element(file("new.txt")) |> render() |> LazyHTML.from_fragment()
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer-sbs .viewer-line[data-kind="removed"][data-side="old"][data-line="3"] > button.line-hit),
+        [{"old", "doc.md", 3}]
+      )
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer-sbs .viewer-line[data-kind="added"][data-side="new"][data-line="3"] > button.line-hit),
+        [{"new", "doc.md", 3}]
+      )
+
+      assert Enum.empty?(LazyHTML.query(doc, ~s(.viewer-line[data-kind="hunk"] button.line-hit)))
+
+      assert Enum.empty?(
+               LazyHTML.query(added, ~s(.viewer-line[data-kind="empty"] button.line-hit))
              )
+
+      assert_empty_line_buttons(doc)
+    end
+
+    test "render only on the new side in the since last Round view", %{
+      conn: conn,
+      repo: repo,
+      session: session
+    } do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, _} = Reviewing.hand_over_round(session)
+      TestRepo.write!(repo, "doc.md", "# Title\n\nUpdated text\n")
+      view = open(conn, session)
+
+      view |> element(~s(button[phx-value-view="since_last_round"])) |> render_click()
+      render_async(view)
+      render_hook(view, "near", %{"path" => "doc.md"})
+      render_async(view)
+
+      doc = view |> element(file("doc.md")) |> render() |> LazyHTML.from_fragment()
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer > .viewer-line[data-kind="context"][data-line="1"] > button.line-hit),
+        [{"new", "doc.md", 1}]
+      )
+
+      assert_line_buttons(
+        doc,
+        ~s(.viewer-line[data-kind="added"][data-line="3"] > button.line-hit),
+        [{"new", "doc.md", 3}]
+      )
+
+      assert Enum.empty?(
+               LazyHTML.query(
+                 doc,
+                 ~s(.viewer-line[data-kind="removed"][data-line="3"] > button.line-hit)
+               )
+             )
+    end
+
+    test "are absent on note lines", %{conn: conn, repo: repo, session: session} do
+      TestRepo.write!(repo, "no_newline.txt", "no trailing newline")
+      view = open(conn, session)
+
+      render_hook(view, "near", %{"path" => "no_newline.txt"})
+      render_async(view)
+
+      doc = view |> element(file("no_newline.txt")) |> render() |> LazyHTML.from_fragment()
+      refute Enum.empty?(LazyHTML.query(doc, ~s(.viewer-line[data-kind="note"])))
+      assert Enum.empty?(LazyHTML.query(doc, ~s(.viewer-line[data-kind="note"] button.line-hit)))
+    end
+
+    test "are absent when commenting is closed in stacked layout", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.approve(session)
+      view = open(conn, session)
+
+      render_hook(view, "near", %{"path" => "doc.md"})
+      render_async(view)
+
+      assert has_element?(view, file("doc.md") <> " .viewer-line")
+      refute has_element?(view, file("doc.md") <> " button.line-hit")
+    end
+
+    test "are absent when commenting is closed in side-by-side layout", %{
+      conn: conn,
+      session: session
+    } do
+      {:ok, _} = Reviewing.approve(session)
+      view = open(conn, session)
+
+      render_click(view, "layout", %{"layout" => "side_by_side"})
+      render_hook(view, "near", %{"path" => "doc.md"})
+      render_async(view)
+
+      assert has_element?(view, file("doc.md") <> " .viewer-sbs .viewer-line")
+      refute has_element?(view, file("doc.md") <> " button.line-hit")
     end
 
     test "keeps a folded file folded when Comment on file is clicked, opening the composer under its header",

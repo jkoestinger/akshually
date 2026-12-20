@@ -408,6 +408,20 @@
       "template": "<.icon name=\"hero-information-circle\" class=\"{size}\" />"
     },
     {
+      "component": "Icon/plus",
+      "language": "raw",
+      "importPath": "",
+      "name": "CoreComponents.icon",
+      "source": "backend/lib/akshually_web/components/core_components.ex",
+      "values": {
+        "size": {
+          "16": "size-4"
+        }
+      },
+      "notes": "AkshuallyWeb.CoreComponents.icon/1\nhero-plus, 16 px. No template calls it today: the Line button draws this icon as a CSS mask (--line-hit-plus in backend/assets/css/app.css).",
+      "template": "<.icon name=\"hero-plus\" class=\"{size}\" />"
+    },
+    {
       "component": "Icon/x-mark",
       "language": "raw",
       "importPath": "",
@@ -473,7 +487,7 @@
       "importPath": "",
       "name": "FileDiff.line_button",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.line_button/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover is that rule's, mapped to nothing.",
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.line_button/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover and focus are that rule's, mapped to nothing.",
       "template": "<.line_button path={@path} side=\"new\" number={@line.new} />"
     },
     {
