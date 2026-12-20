@@ -197,6 +197,7 @@ defmodule Akshually.WalkthroughRoundsTest do
       threads_by_id = session |> Reviewing.threads() |> Map.new(&{&1.id, &1})
       refute threads_by_id[resolved_thread.id].outdated
       assert threads_by_id[open_thread.id].outdated
+      assert Enum.map(Reviewing.walkthrough(session).steps, & &1.step_id) == [intro_step.step_id]
     end
   end
 
@@ -271,6 +272,7 @@ defmodule Akshually.WalkthroughRoundsTest do
       assert step2.step_id == "wrap-up"
       assert step2.position == 2
       assert step2.visited == false
+      assert Enum.map(Reviewing.walkthrough(session).steps, & &1.step_id) == ["verify", "wrap-up"]
 
       threads_by_id = session |> Reviewing.threads() |> Map.new(&{&1.id, &1})
 

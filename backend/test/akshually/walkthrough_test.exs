@@ -29,6 +29,7 @@ defmodule Akshually.WalkthroughTest do
          } do
       doc = %{
         "title" => "Authentication flow",
+        "summary" => "Explains how incoming tokens are verified.",
         "steps" => [
           %{
             "title" => "Overview",
@@ -62,10 +63,12 @@ defmodule Akshually.WalkthroughTest do
       assert Reviewing.outcome(session) == nil
 
       assert walkthrough.title == "Authentication flow"
+      assert walkthrough.summary == "Explains how incoming tokens are verified."
       assert walkthrough.number == 1
 
       loaded = Reviewing.walkthrough(session)
       assert loaded.id == walkthrough.id
+      assert loaded.summary == "Explains how incoming tokens are verified."
       assert [step1, step2] = loaded.steps
 
       assert step1.position == 1
@@ -167,6 +170,15 @@ defmodule Akshually.WalkthroughTest do
                  ]
                })
 
+      assert {:error, msg} =
+               Reviewing.open_walkthrough(repo, %{
+                 "title" => "Bad summary",
+                 "summary" => 123,
+                 "steps" => [%{"title" => "One", "body" => "a"}]
+               })
+
+      assert is_binary(msg) and msg =~ "summary"
+
       assert {:error, _} =
                Reviewing.open_walkthrough(repo, %{
                  "title" => "Diff in standalone",
@@ -185,6 +197,20 @@ defmodule Akshually.WalkthroughTest do
                    }
                  ]
                })
+    end
+
+    test "auto-generated step IDs skip collisions with explicit Step IDs", %{repo: repo} do
+      doc = %{
+        "title" => "ID collision",
+        "steps" => [
+          %{"title" => "Auto first", "body" => "No explicit id"},
+          %{"id" => "step-1", "title" => "Explicit step-1", "body" => "Claims step-1"}
+        ]
+      }
+
+      assert {:ok, {session, _walkthrough}} = Reviewing.open_walkthrough(repo, doc)
+
+      assert Enum.map(Reviewing.walkthrough(session).steps, & &1.step_id) == ["step-2", "step-1"]
     end
   end
 
@@ -385,6 +411,82 @@ defmodule Akshually.WalkthroughTest do
       # Editing the blank line to non-empty text marks the pointer Outdated.
       TestRepo.write!(repo, "lib/blank.ex", "a\nnow_non_empty\nb\n")
       assert Reviewing.resolve_pointer(session, blank_ptr).outdated?
+    end
+
+    test "treats cyclic symlinks inside the repository as Outdated without hanging", %{repo: repo} do
+      File.ln_s!("b.ex", Path.join(repo, "a.ex"))
+      File.ln_s!("a.ex", Path.join(repo, "b.ex"))
+
+      {:ok, {session, _}} =
+        Reviewing.open_walkthrough(repo, %{
+          "title" => "Cyclic symlink",
+          "steps" => [
+            %{
+              "title" => "Loop",
+              "body" => "Points at a symlink cycle.",
+              "pointers" => [
+                %{"kind" => "file", "path" => "a.ex", "start_line" => 1, "end_line" => 1}
+              ]
+            }
+          ]
+        })
+
+      [step] = Reviewing.walkthrough(session).steps
+      [pointer] = step.pointers
+
+      resolved = Reviewing.resolve_pointer(session, pointer)
+      assert resolved.outdated?
+      assert resolved.lines == []
+    end
+
+    test "counts lines accurately for files with and without a trailing newline", %{repo: repo} do
+      TestRepo.write!(repo, "lib/with_nl.ex", "first()\nsecond()\n")
+      TestRepo.write!(repo, "lib/no_nl.ex", "first()\nsecond()")
+
+      {:ok, {session, _}} =
+        Reviewing.open_walkthrough(repo, %{
+          "title" => "Trailing newlines",
+          "steps" => [
+            %{
+              "title" => "Newlines",
+              "body" => "Checks exact line counts.",
+              "pointers" => [
+                %{
+                  "kind" => "file",
+                  "path" => "lib/with_nl.ex",
+                  "start_line" => 1,
+                  "end_line" => 2
+                },
+                %{
+                  "kind" => "file",
+                  "path" => "lib/with_nl.ex",
+                  "start_line" => 3,
+                  "end_line" => 3
+                },
+                %{"kind" => "file", "path" => "lib/no_nl.ex", "start_line" => 1, "end_line" => 2}
+              ]
+            }
+          ]
+        })
+
+      [step] = Reviewing.walkthrough(session).steps
+      [with_nl_ptr, past_eof_ptr, no_nl_ptr] = step.pointers
+
+      assert with_nl_ptr["excerpt"] == "first()\nsecond()"
+      assert past_eof_ptr["excerpt"] == nil
+      assert no_nl_ptr["excerpt"] == "first()\nsecond()"
+
+      resolved_with_nl = Reviewing.resolve_pointer(session, with_nl_ptr)
+      refute resolved_with_nl.outdated?
+      assert resolved_with_nl.total_lines == 2
+      assert resolved_with_nl.to_line == 2
+
+      assert Reviewing.resolve_pointer(session, past_eof_ptr).outdated?
+
+      resolved_no_nl = Reviewing.resolve_pointer(session, no_nl_ptr)
+      refute resolved_no_nl.outdated?
+      assert resolved_no_nl.total_lines == 2
+      assert resolved_no_nl.to_line == 2
     end
   end
 end

@@ -94,6 +94,11 @@ defmodule Akshually.ReviewWalkthroughTest do
       assert reviewed.agent == :author
       :ok = Reviewing.agent_asks_for_review(reviewed)
       assert Reviewing.get_session!(session.id).turn == :human
+
+      refute Reviewing.has_rounds?(reviewed)
+      {:ok, _thread} = Reviewing.start_thread(reviewed, %{kind: :review}, "Looks good")
+      {:ok, _round} = Reviewing.hand_over_round(reviewed)
+      assert Reviewing.has_rounds?(reviewed)
     end
 
     test "subsequent draft after walkthrough --review sets agent role to :co_reviewer", %{
@@ -243,6 +248,93 @@ defmodule Akshually.ReviewWalkthroughTest do
       stale = Reviewing.resolve_pointer(session, new_ptr)
       assert stale.outdated?
       assert stale.excerpt =~ "is_binary(token)"
+    end
+
+    test "expands diff pointer context above and below hunk boundaries in exact line order", %{
+      repo: repo
+    } do
+      original = Enum.map_join(1..20, "\n", &"line_#{&1}()") <> "\n"
+
+      updated =
+        1..20
+        |> Enum.map_join("\n", fn
+          10 -> "line_10_changed()"
+          n -> "line_#{n}()"
+        end)
+        |> Kernel.<>("\n")
+
+      TestRepo.git!(repo, ["checkout", "-q", "main"])
+      TestRepo.write!(repo, "lib/long.ex", original)
+      TestRepo.commit!(repo, "Add long file")
+      TestRepo.git!(repo, ["checkout", "-q", "feature"])
+      TestRepo.git!(repo, ["merge", "-q", "main"])
+      TestRepo.write!(repo, "lib/long.ex", updated)
+
+      doc =
+        sample_doc("Long diff", [
+          %{
+            "kind" => "diff",
+            "path" => "lib/long.ex",
+            "start_line" => 10,
+            "end_line" => 10
+          },
+          %{
+            "kind" => "diff",
+            "path" => "lib/long.ex",
+            "side" => "old",
+            "start_line" => 10,
+            "end_line" => 10
+          }
+        ])
+
+      assert {:ok, {session, wt}} = Reviewing.attach_walkthrough(repo, doc)
+      [_intro, detail] = wt.steps
+      [new_ptr, old_ptr] = detail.pointers
+
+      # Omitting `side` on a diff pointer defaults to "new".
+      assert new_ptr["side"] == "new"
+
+      # 4 hunk lines precede index 4 (lines 7, 8, 9, removed 10) and 3 follow (lines 11, 12, 13),
+      # so context_above: 6 and context_below: 5 expand 2 lines past both hunk edges.
+      expanded = Reviewing.resolve_pointer(session, new_ptr, context_above: 6, context_below: 5)
+      refute expanded.outdated?
+      assert expanded.from_line == 5
+      assert expanded.to_line == 15
+      assert expanded.total_lines == 20
+      assert expanded.can_expand_above?
+      assert expanded.can_expand_below?
+
+      assert Enum.map(expanded.lines, &{&1.kind, &1.side, &1.number}) == [
+               {:context, :new, 5},
+               {:context, :new, 6},
+               {:context, :new, 7},
+               {:context, :new, 8},
+               {:context, :new, 9},
+               {:removed, :old, 10},
+               {:added, :new, 10},
+               {:context, :new, 11},
+               {:context, :new, 12},
+               {:context, :new, 13},
+               {:context, :new, 14},
+               {:context, :new, 15}
+             ]
+
+      assert List.first(expanded.lines).html =~ "line_5"
+      assert List.last(expanded.lines).html =~ "line_15"
+
+      full = Reviewing.resolve_pointer(session, new_ptr, context_above: 20, context_below: 20)
+      assert full.from_line == 1
+      assert full.to_line == 20
+      refute full.can_expand_above?
+      refute full.can_expand_below?
+
+      expanded_old =
+        Reviewing.resolve_pointer(session, old_ptr, context_above: 5, context_below: 6)
+
+      refute expanded_old.outdated?
+      assert Enum.find(expanded_old.lines, &(&1.kind == :added)).side == :new
+      assert Enum.find(expanded_old.lines, &(&1.kind == :removed)).side == :old
+      assert Enum.find(expanded_old.lines, &(&1.kind == :context and &1.number == 7)).side == :old
     end
   end
 

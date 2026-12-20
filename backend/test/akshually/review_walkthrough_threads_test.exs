@@ -23,6 +23,16 @@ defmodule Akshually.ReviewWalkthroughThreadsTest do
       """
     )
 
+    TestRepo.write!(
+      repo,
+      "lib/caller.ex",
+      """
+      defmodule Caller do
+        def run(token), do: Auth.verify(token)
+      end
+      """
+    )
+
     TestRepo.commit!(repo, "Initial commit")
     TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
 
@@ -162,6 +172,80 @@ defmodule Akshually.ReviewWalkthroughThreadsTest do
 
       threads = Reviewing.threads(session)
       assert Enum.find(threads, &(&1.id == t2.id)).outdated == false
+    end
+
+    test "step_lines Threads on a multi-file Step capture old-side vs new-side excerpts accurately",
+         %{repo: repo} do
+      TestRepo.write!(
+        repo,
+        "lib/caller.ex",
+        """
+        defmodule Caller do
+          def run(token), do: Auth.verify(String.trim(token))
+        end
+        """
+      )
+
+      doc = %{
+        "title" => "Multi-file step",
+        "steps" => [
+          %{
+            "id" => "both",
+            "title" => "Old auth and new caller",
+            "body" => "Compares old auth with updated caller.",
+            "pointers" => [
+              %{
+                "kind" => "diff",
+                "path" => "lib/auth.ex",
+                "side" => "old",
+                "start_line" => 3,
+                "end_line" => 3
+              },
+              %{
+                "kind" => "diff",
+                "path" => "lib/caller.ex",
+                "side" => "new",
+                "start_line" => 2,
+                "end_line" => 2
+              }
+            ]
+          }
+        ]
+      }
+
+      {:ok, {session, _w1}} = Reviewing.attach_walkthrough(repo, doc)
+      :ok = Reviewing.agent_asks_for_review(session)
+
+      {:ok, old_thread} =
+        Reviewing.start_thread(
+          session,
+          %{
+            kind: :step_lines,
+            walkthrough: "W1",
+            step: "both",
+            path: "lib/auth.ex",
+            start: 3,
+            end: 3
+          },
+          "Why was this removed?"
+        )
+
+      {:ok, new_thread} =
+        Reviewing.start_thread(
+          session,
+          %{
+            kind: :step_lines,
+            walkthrough: "W1",
+            step: "both",
+            path: "lib/caller.ex",
+            start: 2,
+            end: 2
+          },
+          "Should this trim nil?"
+        )
+
+      assert old_thread.excerpt == "    token != \"\"\n"
+      assert new_thread.excerpt == "  def run(token), do: Auth.verify(String.trim(token))\n"
     end
   end
 
