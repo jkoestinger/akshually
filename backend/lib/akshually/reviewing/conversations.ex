@@ -12,14 +12,12 @@ defmodule Akshually.Reviewing.Conversations do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
-  alias Akshually.Reviewing.CommentRules
-  alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.PullRequests
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Sessions
   alias Akshually.Reviewing.Thread
-  alias Akshually.Reviewing.ThreadRules
 
   @doc """
   The human starts a Thread on `session` at `anchor` with a first Comment in markdown, a
@@ -110,7 +108,17 @@ defmodule Akshually.Reviewing.Conversations do
         |> Ash.create()
 
       %Thread{} = thread ->
-        reply_again(thread, body, suggestion)
+        with {:ok, _comment} <-
+               Comment
+               |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+                 thread_id: thread.id,
+                 session_id: thread.session_id,
+                 body: body,
+                 suggestion: suggestion
+               })
+               |> Ash.create() do
+          {:ok, thread}
+        end
     end
   end
 
@@ -151,11 +159,9 @@ defmodule Akshually.Reviewing.Conversations do
         |> Ash.create()
 
       {%Thread{} = thread, resolution} ->
-        with :ok <- Drafts.check_open(id) |> as_error() do
-          thread
-          |> Ash.Changeset.for_update(:ask_forge_resolution, %{resolution: resolution})
-          |> Ash.update()
-        end
+        thread
+        |> Ash.Changeset.for_update(:ask_forge_resolution, %{resolution: resolution})
+        |> Ash.update()
     end
   end
 
@@ -242,7 +248,8 @@ defmodule Akshually.Reviewing.Conversations do
   def to_hand_over(threads) do
     Enum.sum(
       for thread <- threads do
-        length(Drafts.to_carry(thread)) + if(Drafts.reopening_to_carry?(thread), do: 1, else: 0)
+        length(ConversationRules.to_carry(thread)) +
+          if(ConversationRules.reopening_to_carry?(thread), do: 1, else: 0)
       end
     )
   end
@@ -391,27 +398,6 @@ defmodule Akshually.Reviewing.Conversations do
     end)
   end
 
-  defp as_error(:ok), do: :ok
-
-  defp as_error({:error, message}) when is_binary(message),
-    do: {:error, Ash.Error.to_ash_error(message)}
-
-  defp reply_again(thread, body, suggestion) do
-    with :ok <- Drafts.check_open(thread.session_id),
-         :ok <- CommentRules.check(%{kind: :review}, body, suggestion),
-         {:ok, _comment} <-
-           Ash.create(
-             Comment,
-             %{thread_id: thread.id, session_id: thread.session_id, author: :human, body: body},
-             action: :write
-           ) do
-      {:ok, thread}
-    else
-      {:error, message} when is_binary(message) -> {:error, Ash.Error.to_ash_error(message)}
-      {:error, error} -> {:error, error}
-    end
-  end
-
   defp reply(%Thread{id: id, session_id: session_id}, author, body, suggestion \\ nil) do
     Comment
     |> Ash.Changeset.for_create(:reply, %{
@@ -471,7 +457,7 @@ defmodule Akshually.Reviewing.Conversations do
   defp find_carried_thread(session, name) do
     with {:ok, number} <- thread_number(name),
          [thread] <- threads(session) |> Enum.filter(&(&1.number == number)),
-         true <- ThreadRules.carried?(thread) do
+         true <- ConversationRules.carried?(thread) do
       {:ok, thread}
     else
       _unknown -> {:error, {:unknown_thread, name}}

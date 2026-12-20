@@ -16,6 +16,7 @@ defmodule Akshually.Reviewing.Comment do
     notifiers: [Ash.Notifier.PubSub]
 
   alias Akshually.Reviewing.Changes
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Thread
@@ -39,6 +40,28 @@ defmodule Akshually.Reviewing.Comment do
       accept [:thread_id, :session_id, :author, :body]
       argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
       change Changes.Reply
+    end
+
+    create :reply_in_forge_thread do
+      description "The human adds another reply Draft in a Thread already on the Forge."
+      accept [:thread_id, :session_id, :body]
+      argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
+      change set_attribute(:author, :human)
+
+      change fn changeset, _context ->
+        Ash.Changeset.before_action(changeset, fn changeset ->
+          session_id = Ash.Changeset.get_attribute(changeset, :session_id)
+          body = Ash.Changeset.get_attribute(changeset, :body)
+          suggestion = Map.get(changeset.arguments, :suggestion)
+
+          with :ok <- ConversationRules.check_open(session_id),
+               :ok <- ConversationRules.check_comment(%{kind: :review}, body, suggestion) do
+            changeset
+          else
+            {:error, message} -> Ash.Changeset.add_error(changeset, message)
+          end
+        end)
+      end
     end
 
     update :withdraw do

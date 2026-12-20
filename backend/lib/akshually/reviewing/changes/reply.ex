@@ -6,9 +6,8 @@ defmodule Akshually.Reviewing.Changes.Reply do
 
   use Ash.Resource.Change
 
-  alias Akshually.Reviewing.CommentRules
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Thread
-  alias Akshually.Reviewing.ThreadRules
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -18,8 +17,8 @@ defmodule Akshually.Reviewing.Changes.Reply do
       body = Ash.Changeset.get_attribute(changeset, :body)
       suggestion = Map.get(changeset.arguments, :suggestion)
 
-      with :ok <- CommentRules.check(%{kind: :review}, body, suggestion),
-           :ok <- ThreadRules.check(thread, author, :reply) do
+      with :ok <- ConversationRules.check_comment(%{kind: :review}, body, suggestion),
+           :ok <- ConversationRules.check_thread(thread, author, :reply) do
         changeset
       else
         {:error, message} -> Ash.Changeset.add_error(changeset, message)

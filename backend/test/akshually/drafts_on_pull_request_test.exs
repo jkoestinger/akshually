@@ -7,6 +7,7 @@ defmodule Akshually.DraftsOnPullRequestTest do
   alias Akshually.Forge.Fake
   alias Akshually.Forge.RemoteThread
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Comment
 
   @url "https://github.com/acme/web/pull/482"
   @text "one\ntwo\nthree\n"
@@ -96,8 +97,84 @@ defmodule Akshually.DraftsOnPullRequestTest do
     end
 
     test "can't be empty", %{session: session, thread: remote} do
-      assert {:error, _} = Reviewing.reply_in_forge_thread(session, remote, "  ")
+      assert {:error, error} = Reviewing.reply_in_forge_thread(session, remote, "  ")
+      assert Exception.message(error) =~ "a Comment can't be empty"
       assert Reviewing.threads(session) == []
+    end
+
+    test "a subsequent reply enforces empty body, suggestion, and open-Session rules", %{
+      session: session,
+      thread: remote
+    } do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+
+      assert {:error, empty_error} = Reviewing.reply_in_forge_thread(session, remote, "  ")
+      assert Exception.message(empty_error) =~ "a Comment can't be empty"
+
+      assert {:error, suggestion_error} =
+               Reviewing.reply_in_forge_thread(session, remote, "And again.", "two_fixed\n")
+
+      assert Exception.message(suggestion_error) =~ "only lines of the new side take a suggestion"
+
+      {:ok, _} = Reviewing.abandon(session)
+
+      assert {:error, ended_error} = Reviewing.reply_in_forge_thread(session, remote, "Too late.")
+      assert Exception.message(ended_error) =~ "this Session has ended"
+
+      assert Enum.map(Reviewing.comments(thread), & &1.body) == ["Agreed."]
+    end
+
+    test "Comment's :reply_in_forge_thread action enforces open-Session and Comment rules directly",
+         %{session: session, thread: remote} do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+
+      assert {:error, empty_error} =
+               Comment
+               |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+                 thread_id: thread.id,
+                 session_id: session.id,
+                 body: "   "
+               })
+               |> Ash.create()
+
+      assert Exception.message(empty_error) =~ "a Comment can't be empty"
+
+      assert {:error, suggestion_error} =
+               Comment
+               |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+                 thread_id: thread.id,
+                 session_id: session.id,
+                 body: "More.",
+                 suggestion: "two_fixed\n"
+               })
+               |> Ash.create()
+
+      assert Exception.message(suggestion_error) =~ "only lines of the new side take a suggestion"
+
+      assert {:ok, reply} =
+               Comment
+               |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+                 thread_id: thread.id,
+                 session_id: session.id,
+                 body: "Second."
+               })
+               |> Ash.create()
+
+      assert reply.author == :human
+      assert Reviewing.draft?(reply)
+
+      {:ok, _} = Reviewing.abandon(session)
+
+      assert {:error, ended_error} =
+               Comment
+               |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+                 thread_id: thread.id,
+                 session_id: session.id,
+                 body: "Too late."
+               })
+               |> Ash.create()
+
+      assert Exception.message(ended_error) =~ "this Session has ended"
     end
   end
 
