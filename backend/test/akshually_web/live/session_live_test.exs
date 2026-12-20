@@ -178,7 +178,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :approved
     end
 
-    test "the Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
+    test "the Approve Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
          %{conn: conn, session: session} do
       {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
@@ -187,8 +187,12 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
       assert has_element?(view, ~s([data-confirm-end="approve"]))
       refute has_element?(view, "[data-confirm]")
+    end
 
-      view |> element("[data-confirm-end] button", "Cancel") |> render_click()
+    test "the Close Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
+         %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
       view |> element("button", "Close") |> render_click()
 
       assert has_element?(view, ~s([data-confirm-end="close"]))
