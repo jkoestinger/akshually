@@ -10,6 +10,7 @@ defmodule Akshually.Reviewing.Publishing do
   """
 
   alias Akshually.Forge.Review
+  alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Thread
@@ -145,7 +146,7 @@ defmodule Akshually.Reviewing.Publishing do
 
       %Thread{} ->
         comment = %Review.Comment{
-          anchor: anchor(thread),
+          anchor: Anchor.of(thread),
           body: text,
           suggestion: Enum.find_value(drafts, & &1.suggestion)
         }
@@ -153,8 +154,6 @@ defmodule Akshually.Reviewing.Publishing do
         {[comment | comments], replies, notes}
     end
   end
-
-  defp anchor(thread), do: Drafts.anchor(thread)
 
   @doc "Whether `review` says anything: only an approval may go out with nothing."
   @spec empty?(Review.t()) :: boolean()

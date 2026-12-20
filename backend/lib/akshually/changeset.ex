@@ -16,6 +16,7 @@ defmodule Akshually.Changeset do
     ],
     exports: [FileDiff]
 
+  alias Akshually.Changeset.Diff
   alias Akshually.Git
   alias Akshually.Highlight
   alias Akshually.Markdown
@@ -106,6 +107,32 @@ defmodule Akshually.Changeset do
   @spec snapshot(Path.t()) :: {:ok, String.t()} | {:error, String.t()}
   def snapshot(repo), do: Git.working_tree(repo)
 
+  @doc "Whether `changeset` came from a Forge rather than a local repository."
+  @spec forge?(t()) :: boolean()
+  def forge?(%__MODULE__{read: read}), do: is_function(read, 2)
+
+  @doc "The git tree id of `changeset`'s new side, or `nil` for a Forge's Changeset."
+  @spec tree(t()) :: String.t() | nil
+  def tree(%__MODULE__{tree: tree}), do: tree
+
+  @doc """
+  The whole text of one side of `file` in `changeset`: the Changeset's base for the old
+  side, its tree for the new one, or what the Forge returns for a Forge's Changeset.
+  Returns `{:error, {:no_side, message}}` when the file has no such side, or
+  `{:error, message}` when reading it from the Forge fails.
+  """
+  @spec side_text(t(), FileDiff.t(), :old | :new) ::
+          {:ok, String.t()} | {:error, {:no_side, String.t()} | String.t()}
+  def side_text(_changeset, %FileDiff{status: :added, path: path}, :old),
+    do: {:error, {:no_side, "#{path} has no old side"}}
+
+  def side_text(_changeset, %FileDiff{status: :deleted, path: path}, :new),
+    do: {:error, {:no_side, "#{path} has no new side"}}
+
+  def side_text(%__MODULE__{} = changeset, %FileDiff{path: path}, side)
+      when side in [:old, :new],
+      do: read_side(changeset, side, path)
+
   @spec source(Path.t(), options()) :: {:ok, source()} | {:error, String.t()}
   defp source(repo, opts) do
     case {opts[:range], opts[:base]} do
@@ -189,23 +216,29 @@ defmodule Akshually.Changeset do
 
   defp put_html(line, _side, _n), do: Map.put(line, :html, escape(line.text))
 
-  # The whole text of `path` on a side: from the Forge for a Forge's Changeset, else from git
-  # at the revision the side was made from.
-  defp text(%{read: read}, side, path) when is_function(read, 2) do
+  # The whole text of `path` on a side for highlighting/rendering: a Forge error propagates,
+  # whereas a file missing from a side in git (added, deleted) has no text there.
+  defp text(%__MODULE__{} = changeset, side, path) do
+    case read_side(changeset, side, path) do
+      {:ok, text} -> {:ok, text}
+      {:error, {:no_side, _message}} -> {:ok, ""}
+      {:error, message} -> {:error, message}
+    end
+  end
+
+  defp read_side(%__MODULE__{read: read}, side, path) when is_function(read, 2) do
     case read.(side, path) do
       {:error, message} -> {:error, message}
       text -> {:ok, text}
     end
   end
 
-  defp text(changeset, side, path),
-    do: side(changeset, if(side == :old, do: changeset.base, else: changeset.tree), path)
+  defp read_side(%__MODULE__{repo: repo, base: base, tree: tree}, side, path) do
+    rev = if side == :old, do: base, else: tree
 
-  # A file missing from a side (added, deleted) has no text there.
-  defp side(%{repo: repo}, rev, path) do
     case Git.run(repo, ["show", "#{rev}:#{path}"]) do
       {:ok, text} -> {:ok, text}
-      {:error, _missing} -> {:ok, ""}
+      {:error, message} -> {:error, {:no_side, message}}
     end
   end
 
@@ -362,7 +395,10 @@ defmodule Akshually.Changeset do
   end
 
   @typedoc "A row of the side-by-side layout: a line across both sides, or the old line and the new."
-  @type row :: {:full, FileDiff.line()} | {FileDiff.line() | nil, FileDiff.line() | nil}
+  @type row :: Diff.row()
+
+  @typedoc "Start lines and line counts of one unified diff hunk header."
+  @type hunk_header :: Diff.hunk_header()
 
   @doc """
   The lines of a file as rows of the side-by-side layout. A context line is on both sides; a run
@@ -370,137 +406,23 @@ defmodule Akshually.Changeset do
   shorter run leaves its side empty. Hunk headers and notes span both sides.
   """
   @spec side_by_side([FileDiff.line()]) :: [row()]
-  def side_by_side(lines), do: rows(lines, [], [], [])
-
-  # `removed` and `added` are the runs seen so far, newest first; `acc` is the rows, newest first.
-  defp rows([], removed, added, acc), do: Enum.reverse(flush(removed, added, acc))
-
-  defp rows([%{kind: :removed} = line | rest], removed, [], acc),
-    do: rows(rest, [line | removed], [], acc)
-
-  defp rows([%{kind: :removed} = line | rest], removed, added, acc),
-    do: rows(rest, [line], [], flush(removed, added, acc))
-
-  defp rows([%{kind: :added} = line | rest], removed, added, acc),
-    do: rows(rest, removed, [line | added], acc)
-
-  defp rows([%{kind: :context} = line | rest], removed, added, acc),
-    do: rows(rest, [], [], [{line, line} | flush(removed, added, acc)])
-
-  defp rows([line | rest], removed, added, acc),
-    do: rows(rest, [], [], [{:full, line} | flush(removed, added, acc)])
-
-  # A removed line after an added one starts a new run.
-  defp flush(removed, added, acc) do
-    removed = Enum.reverse(removed)
-    added = Enum.reverse(added)
-    pairs = zip_pad(removed, added)
-    Enum.reverse(pairs, acc)
-  end
-
-  defp zip_pad([], []), do: []
-  defp zip_pad([left | lefts], []), do: [{left, nil} | zip_pad(lefts, [])]
-  defp zip_pad([], [right | rights]), do: [{nil, right} | zip_pad([], rights)]
-  defp zip_pad([left | lefts], [right | rights]), do: [{left, right} | zip_pad(lefts, rights)]
+  defdelegate side_by_side(lines), to: Diff
 
   @doc "Parses the output of `git diff --no-renames` into a Changeset."
   @spec parse(String.t()) :: t()
-  def parse(diff) do
-    files =
-      diff
-      |> String.split(~r/^diff --git /m)
-      # What comes before the first file is not one: a warning git printed, or nothing.
-      |> tl()
-      |> Enum.map(&parse_file(String.split(&1, "\n")))
-
-    %__MODULE__{files: files}
-  end
-
-  # There are no renames, so both sides name the same path: the header is `a/<path> b/<path>`,
-  # and the path is half of what is left less the ` b/`.
-  defp header_path("a/" <> rest), do: binary_part(rest, 0, div(byte_size(rest) - 3, 2))
-
-  # Git quotes a name that holds a quote, a tab, a newline or a backslash, C style:
-  # `"a/<path>" "b/<path>"`.
-  defp header_path("\"a/" <> rest) do
-    [quoted | _second_name] = :binary.split(rest, "\" \"b/")
-    unquote_c(quoted, <<>>)
-  end
-
-  defp unquote_c(<<"\\", digits::binary-size(3), rest::binary>>, acc)
-       when digits >= "000" and digits <= "377",
-       do: unquote_c(rest, acc <> <<String.to_integer(digits, 8)>>)
-
-  defp unquote_c(<<"\\", escaped, rest::binary>>, acc),
-    do: unquote_c(rest, acc <> <<escape_char(escaped)>>)
-
-  defp unquote_c(<<char, rest::binary>>, acc), do: unquote_c(rest, acc <> <<char>>)
-  defp unquote_c(<<>>, acc), do: acc
-
-  defp escape_char(?t), do: ?\t
-  defp escape_char(?n), do: ?\n
-  defp escape_char(?r), do: ?\r
-  defp escape_char(?a), do: 7
-  defp escape_char(?b), do: 8
-  defp escape_char(?f), do: 12
-  defp escape_char(?v), do: 11
-  defp escape_char(other), do: other
-
-  defp parse_file([header_line | lines]) do
-    path = header_path(header_line)
-
-    {header, body} =
-      Enum.split_while(lines, &(not String.starts_with?(&1, ["@@", "Binary files"])))
-
-    status =
-      cond do
-        Enum.any?(header, &String.starts_with?(&1, "new file mode")) -> :added
-        Enum.any?(header, &String.starts_with?(&1, "deleted file mode")) -> :deleted
-        true -> :modified
-      end
-
-    binary? = match?(["Binary files" <> _ | _], body)
-
-    %FileDiff{
-      path: path,
-      status: status,
-      binary?: binary?,
-      lines: if(binary?, do: [], else: hunks(body))
-    }
-  end
+  def parse(diff), do: %__MODULE__{files: Diff.parse_files(diff)}
 
   @doc """
   The lines of a unified diff of one file that has no header, as a Forge gives it: hunks
   from their `@@` lines on.
   """
   @spec parse_patch(String.t()) :: [FileDiff.line()]
-  def parse_patch(patch), do: patch |> String.split("\n") |> hunks()
+  defdelegate parse_patch(patch), to: Diff
 
-  defp hunks(lines) do
-    {parsed, _position} = Enum.flat_map_reduce(lines, {nil, nil}, &hunk_line/2)
-    parsed
-  end
-
-  defp hunk_line("@@ " <> _ = header, _position), do: {[line(:hunk, header)], hunk_start(header)}
-  defp hunk_line("\\" <> _ = note, position), do: {[line(:note, note)], position}
-
-  defp hunk_line("+" <> text, {old, new}) when is_integer(new),
-    do: {[line(:added, text, nil, new)], {old, new + 1}}
-
-  defp hunk_line("-" <> text, {old, new}) when is_integer(old),
-    do: {[line(:removed, text, old, nil)], {old + 1, new}}
-
-  defp hunk_line(" " <> text, {old, new}) when is_integer(old),
-    do: {[line(:context, text, old, new)], {old + 1, new + 1}}
-
-  # The empty string after the diff's last newline.
-  defp hunk_line(_other, position), do: {[], position}
-
-  defp line(kind, text, old \\ nil, new \\ nil), do: %{kind: kind, text: text, old: old, new: new}
-
-  # `@@ -3,4 +5,6 @@ context` starts the old side at 3 and the new side at 5.
-  defp hunk_start(header) do
-    [_, old, new] = Regex.run(~r/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/, header)
-    {String.to_integer(old), String.to_integer(new)}
-  end
+  @doc """
+  Parses a unified diff hunk header (`@@ -old,count +new,count @@`), returning its old and new
+  start lines and counts. Omitted counts default to `1`; explicit `0` counts are preserved.
+  """
+  @spec hunk_header(String.t()) :: {:ok, hunk_header()} | :error
+  defdelegate hunk_header(header), to: Diff
 end

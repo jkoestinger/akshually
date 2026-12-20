@@ -14,10 +14,8 @@ defmodule Akshually.Reviewing.Sessions do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Anchor
   alias Akshually.Reviewing.PullRequests
-  alias Akshually.Reviewing.Reanchor
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Session
-  alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.ViewedFile
 
   @doc """
@@ -176,9 +174,7 @@ defmodule Akshually.Reviewing.Sessions do
   @spec reanchor(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
   def reanchor(%Session{} = session, by) do
     with {:ok, changeset} <- changeset(session),
-         {:ok, moves} <- locate_all(Reviewing.threads(session), changeset) do
-      Enum.each(moves, &move/1)
-
+         :ok <- Anchor.reanchor(Reviewing.threads(session), changeset) do
       PubSub.broadcast("session:" <> session.id, "changeset", %{by: by})
       :ok
     end
@@ -262,62 +258,4 @@ defmodule Akshually.Reviewing.Sessions do
 
   # The whole branch, whatever the agent's `start` snapshotted.
   defp since(:whole_branch, _session, _base), do: nil
-
-  # Where each Thread goes. A file the Forge can't give is no reason to Outdate anything: the
-  # Threads stay as they were, and the error says why.
-  defp locate_all(threads, changeset) do
-    Enum.reduce_while(threads, {:ok, []}, fn thread, {:ok, moves} ->
-      case follow(thread, changeset) do
-        {:error, message} -> {:halt, {:error, message}}
-        nil -> {:cont, {:ok, moves}}
-        move -> {:cont, {:ok, [move | moves]}}
-      end
-    end)
-  end
-
-  # The replies in a Thread of the Forge go where the Forge's Thread is, which is not ours to move.
-  defp follow(%Thread{forge_id: id}, _changeset) when is_binary(id), do: nil
-
-  defp follow(thread, changeset) do
-    with {:ok, place} <- locate(thread, changeset) do
-      {start, last, outdated} =
-        case place do
-          {start, last} -> {start, last, false}
-          :kept -> {thread.start_line, thread.end_line, false}
-          :gone -> {thread.start_line, thread.end_line, true}
-        end
-
-      if {start, last, outdated} != {thread.start_line, thread.end_line, thread.outdated},
-        do: {thread, %{start_line: start, end_line: last, outdated: outdated}}
-    end
-  end
-
-  defp move({thread, attrs}),
-    do: thread |> Ash.Changeset.for_update(:reanchor, attrs) |> Ash.update!()
-
-  # A File Thread goes Outdated only when its file leaves the Changeset, a Review Thread never.
-  defp locate(%Thread{kind: :review}, _changeset), do: {:ok, :kept}
-
-  defp locate(%Thread{kind: :file, path: path}, changeset),
-    do: {:ok, if(Enum.any?(changeset.files, &(&1.path == path)), do: :kept, else: :gone)}
-
-  defp locate(%Thread{kind: :lines} = thread, changeset) do
-    case Enum.find(changeset.files, &(&1.path == thread.path)) do
-      nil -> {:ok, :gone}
-      file -> locate_lines(thread, changeset, file)
-    end
-  end
-
-  defp locate_lines(%Thread{side: :old}, _changeset, %{status: :added}), do: {:ok, :gone}
-  defp locate_lines(%Thread{side: :new}, _changeset, %{status: :deleted}), do: {:ok, :gone}
-
-  defp locate_lines(thread, changeset, file) do
-    case Anchor.side_text(changeset, file, thread.side) do
-      {:ok, text} -> {:ok, Reanchor.locate(thread.excerpt, text, thread.start_line) || :gone}
-      # A Forge's file that can't be downloaded says nothing about the code; git's own
-      # missing side does.
-      {:error, message} when is_function(changeset.read) -> {:error, message}
-      {:error, _missing_in_git} -> {:ok, :gone}
-    end
-  end
 end

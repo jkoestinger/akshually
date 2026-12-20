@@ -1,14 +1,19 @@
 defmodule Akshually.Reviewing.Anchor do
   @moduledoc """
-  Where a Thread is attached: a line range on the old or new side of a file, a whole file,
-  or the Review as a whole.
+  Where a Thread is attached and how it follows changing code: a line range on the old or
+  new side of a file, a whole file, or the Review as a whole.
 
   An Anchor is a map: `%{kind: :lines, path: "lib.rs", side: :new, start: 2, end: 3}`,
   `%{kind: :file, path: "lib.rs"}` or `%{kind: :review}`. Lines are 1-based and inclusive.
+
+  When a new Changeset arrives, a Thread follows its excerpt on the Anchor's side of the
+  Anchor's file — as it is first, then with small edits (more than half of its meaningful
+  lines unchanged, ignoring indentation), nearest the Thread's last place winning — or
+  becomes Outdated when that code is gone (the Rust core's `reanchor.rs` rules).
   """
 
   alias Akshually.Changeset
-  alias Akshually.Git
+  alias Akshually.Reviewing.Thread
 
   @type t ::
           %{
@@ -21,22 +26,28 @@ defmodule Akshually.Reviewing.Anchor do
           | %{kind: :file, path: String.t()}
           | %{kind: :review}
 
-  @doc """
-  The anchored code in the Changeset of the work in `repo`: for a line range, the lines read
-  from the whole file on that side (the Changeset's base for the old side, its tree for the
-  new one, as the diff was made from them), line endings kept; for the other Anchors, an empty string. An error says why
-  the Anchor doesn't fit the Changeset.
-
-  Blocks on `git`.
-  """
-  @spec excerpt(Path.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
-  def excerpt(_repo, %{kind: :review}), do: {:ok, ""}
-
-  def excerpt(repo, anchor) do
-    with {:ok, changeset} <- Changeset.local(repo), do: excerpt_in(changeset, anchor)
+  @doc "The Anchor of `thread`, as a map."
+  @spec of(Thread.t()) :: t()
+  def of(%Thread{kind: :lines} = thread) do
+    %{
+      kind: :lines,
+      path: thread.path,
+      side: thread.side,
+      start: thread.start_line,
+      end: thread.end_line
+    }
   end
 
-  @doc "Like `excerpt/2`, in `changeset`, for a Session whose Changeset is not the default one."
+  def of(%Thread{kind: :file, path: path}), do: %{kind: :file, path: path}
+  def of(%Thread{kind: :review}), do: %{kind: :review}
+
+  @doc """
+  The anchored code in `changeset`: for a line range, the lines read from the whole file on
+  that side, line endings kept; for the other Anchors, an empty string. An error says why
+  the Anchor doesn't fit `changeset`.
+
+  Blocks on `git` or on the Forge.
+  """
   @spec excerpt_in(Changeset.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def excerpt_in(_changeset, %{kind: :review}), do: {:ok, ""}
 
@@ -47,7 +58,7 @@ defmodule Akshually.Reviewing.Anchor do
   def excerpt_in(changeset, %{kind: :lines, path: path, side: side, start: first, end: last})
       when is_binary(path) and side in [:old, :new] and is_integer(first) and is_integer(last) do
     with {:ok, file} <- changed_file(changeset, path),
-         {:ok, text} <- side_text(changeset, file, side) do
+         {:ok, text} <- Changeset.side_text(changeset, file, side) do
       lines = String.split(text, ~r/(?<=\n)/, trim: true)
 
       cond do
@@ -62,36 +73,56 @@ defmodule Akshually.Reviewing.Anchor do
         true ->
           {:ok, lines |> Enum.slice(first - 1, last - first + 1) |> Enum.join()}
       end
+    else
+      {:error, {:no_side, message}} -> {:error, message}
+      {:error, message} -> {:error, message}
     end
   end
 
   def excerpt_in(_changeset, anchor), do: {:error, "can't read the Anchor #{inspect(anchor)}"}
 
-  # A Forge takes line comments only within a hunk of its diff (GitHub refuses the rest). Local
-  # work has no such limit, nor has a file whose diff came without hunks.
-  defp takes_comment_at?(%{read: read}, file, side, first, last) when is_function(read, 2) do
-    case for(%{kind: :hunk, text: header} <- file.lines, do: hunk_span(header, side)) do
-      [] ->
-        true
-
-      spans ->
-        Enum.any?(spans, fn {from, count} ->
-          count > 0 and from <= first and last < from + count
-        end)
+  @doc """
+  Moves each Thread in `threads` to where its code now is in `changeset`, or marks it
+  Outdated when that code is gone (and places it again if it comes back). Forge Threads are
+  left alone. Returns `{:error, message}` without changing any Thread when the Forge cannot
+  serve a file's text.
+  """
+  @spec reanchor([Thread.t()], Changeset.t()) :: :ok | {:error, String.t()}
+  def reanchor(threads, %Changeset{} = changeset) do
+    with {:ok, moves} <- locate_all(threads, changeset) do
+      Enum.each(moves, &move/1)
+      :ok
     end
   end
 
-  defp takes_comment_at?(_changeset, _file, _side, _first, _last), do: true
-
-  # `@@ -3,4 +5,6 @@` holds old lines 3-6 and new lines 5-10; a missing count is 1.
-  defp hunk_span(header, side) do
-    # An unmatched group at the end is left out of the match, so a missing count is "".
-    [_, old, old_count, new | rest] =
-      Regex.run(~r/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/, header)
-
-    {from, count} = if side == :old, do: {old, old_count}, else: {new, List.first(rest, "")}
-    {String.to_integer(from), if(count == "", do: 1, else: String.to_integer(count))}
+  # A Forge takes line comments only within a hunk of its diff (GitHub refuses the rest). Local
+  # work has no such limit, nor has a file whose diff came without hunks.
+  defp takes_comment_at?(changeset, file, side, first, last) do
+    if Changeset.forge?(changeset) do
+      in_any_hunk?(file.lines, side, first, last)
+    else
+      true
+    end
   end
+
+  defp in_any_hunk?(lines, side, first, last) do
+    hunk_lines = Enum.filter(lines, &(&1.kind == :hunk))
+
+    hunk_lines == [] or
+      Enum.any?(hunk_lines, fn %{text: header} ->
+        case Changeset.hunk_header(header) do
+          {:ok, hunk} ->
+            {from, count} = hunk_span(hunk, side)
+            count > 0 and from <= first and last < from + count
+
+          :error ->
+            false
+        end
+      end)
+  end
+
+  defp hunk_span(hunk, :old), do: {hunk.old_start, hunk.old_count}
+  defp hunk_span(hunk, :new), do: {hunk.new_start, hunk.new_count}
 
   defp changed_file(changeset, path) do
     case Enum.find(changeset.files, &(&1.path == path)) do
@@ -100,28 +131,124 @@ defmodule Akshually.Reviewing.Anchor do
     end
   end
 
-  @doc """
-  The whole text of one side of `file` in `changeset`: the Changeset's base for the old
-  side, its tree for the new one. An error when the file has no such side.
-  """
-  @spec side_text(Changeset.t(), Changeset.FileDiff.t(), :old | :new) ::
-          {:ok, String.t()} | {:error, String.t()}
-  def side_text(_changeset, %{status: :added, path: path}, :old),
-    do: {:error, "#{path} has no old side"}
+  # Where each Thread goes. A file the Forge can't give is no reason to Outdate anything: the
+  # Threads stay as they were, and the error says why.
+  defp locate_all(threads, changeset) do
+    Enum.reduce_while(threads, {:ok, []}, fn thread, {:ok, moves} ->
+      case follow(thread, changeset) do
+        {:error, message} -> {:halt, {:error, message}}
+        nil -> {:cont, {:ok, moves}}
+        move -> {:cont, {:ok, [move | moves]}}
+      end
+    end)
+  end
 
-  def side_text(_changeset, %{status: :deleted, path: path}, :new),
-    do: {:error, "#{path} has no new side"}
+  # The replies in a Thread of the Forge go where the Forge's Thread is, which is not ours to move.
+  defp follow(%Thread{forge_id: id}, _changeset) when is_binary(id), do: nil
 
-  # A Forge's Changeset is not in a repository: it reads the text itself.
-  def side_text(%{read: read}, %{path: path}, side) when is_function(read, 2) do
-    case read.(side, path) do
-      {:error, message} -> {:error, message}
-      text -> {:ok, text}
+  defp follow(thread, changeset) do
+    with {:ok, place} <- locate(thread, changeset) do
+      {start, last, outdated} =
+        case place do
+          {start, last} -> {start, last, false}
+          :kept -> {thread.start_line, thread.end_line, false}
+          :gone -> {thread.start_line, thread.end_line, true}
+        end
+
+      if {start, last, outdated} != {thread.start_line, thread.end_line, thread.outdated},
+        do: {thread, %{start_line: start, end_line: last, outdated: outdated}}
     end
   end
 
-  def side_text(changeset, %{path: path}, side) do
-    rev = if side == :old, do: changeset.base, else: changeset.tree
-    Git.run(changeset.repo, ["show", "#{rev}:#{path}"])
+  defp move({thread, attrs}),
+    do: thread |> Ash.Changeset.for_update(:reanchor, attrs) |> Ash.update!()
+
+  # A File Thread goes Outdated only when its file leaves the Changeset, a General Thread never.
+  defp locate(%Thread{kind: :review}, _changeset), do: {:ok, :kept}
+
+  defp locate(%Thread{kind: :file, path: path}, changeset),
+    do: {:ok, if(Enum.any?(changeset.files, &(&1.path == path)), do: :kept, else: :gone)}
+
+  defp locate(%Thread{kind: :lines} = thread, changeset) do
+    case Enum.find(changeset.files, &(&1.path == thread.path)) do
+      nil -> {:ok, :gone}
+      file -> locate_lines(thread, changeset, file)
+    end
+  end
+
+  defp locate_lines(thread, changeset, file) do
+    case Changeset.side_text(changeset, file, thread.side) do
+      {:ok, text} ->
+        {:ok, locate_excerpt(thread.excerpt, text, thread.start_line) || :gone}
+
+      {:error, {:no_side, _message}} ->
+        {:ok, :gone}
+
+      {:error, message} ->
+        {:error, message}
+    end
+  end
+
+  defp locate_excerpt(excerpt, text, near) do
+    lines = lines(text)
+    wanted = lines(excerpt)
+    size = length(wanted)
+
+    if size == 0 or size > length(lines) do
+      nil
+    else
+      windows =
+        lines
+        |> Enum.chunk_every(size, 1, :discard)
+        |> Enum.with_index()
+
+      distance = fn at -> abs(at - (near - 1)) end
+
+      exact =
+        windows
+        |> Enum.filter(fn {window, _at} -> window == wanted end)
+        |> Enum.min_by(fn {_window, at} -> distance.(at) end, fn -> nil end)
+
+      case exact || similar(windows, wanted, distance) do
+        nil -> nil
+        {_window, at} -> {at + 1, at + size}
+      end
+    end
+  end
+
+  # More than half of the meaningful lines the same, the most of them winning; a tie goes to
+  # the nearer window, and a still-equal one to the later (as Rust's `max_by_key` does).
+  defp similar(windows, wanted, distance) do
+    meaningful = Enum.count(wanted, &meaningful?/1)
+
+    windows
+    |> Enum.map(fn {window, at} ->
+      {similar_lines(window, wanted), -distance.(at), at, window}
+    end)
+    |> Enum.filter(fn {same, _near, _at, _window} -> same * 2 > meaningful end)
+    # Sorted ascending, the last of equal keys is the later window.
+    |> Enum.sort_by(fn {same, near, at, _window} -> {same, near, at} end)
+    |> List.last()
+    |> case do
+      nil -> nil
+      {_same, _near, at, window} -> {window, at}
+    end
+  end
+
+  defp similar_lines(window, wanted) do
+    window
+    |> Enum.zip(wanted)
+    |> Enum.count(fn {a, b} -> meaningful?(b) and String.trim(a) == String.trim(b) end)
+  end
+
+  # Blank lines and lone brackets match almost anywhere, so they don't count as evidence.
+  defp meaningful?(line), do: String.match?(line, ~r/[[:alnum:]]/u)
+
+  # Lines without their terminators, as Rust's `str::lines` has them.
+  defp lines(text) do
+    text
+    |> String.split("\n")
+    |> then(fn parts -> if List.last(parts) == "", do: Enum.drop(parts, -1), else: parts end)
+    |> Enum.map(&String.trim_trailing(&1, "\r"))
   end
 end

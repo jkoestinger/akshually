@@ -243,7 +243,7 @@ defmodule Akshually.Reviewing do
 
   @doc "The Anchor of `thread`."
   @spec anchor(Thread.t()) :: Anchor.t()
-  defdelegate anchor(thread), to: Drafts
+  defdelegate anchor(thread), to: Anchor, as: :of
 
   @doc "Whether `thread`, whose Comments are loaded, is more than the human's Drafts."
   @spec sent?(Thread.t()) :: boolean()

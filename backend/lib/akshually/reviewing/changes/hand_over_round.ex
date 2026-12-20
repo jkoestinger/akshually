@@ -7,6 +7,7 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
 
   use Ash.Resource.Change
 
+  alias Akshually.Changeset
   alias Akshually.Reviewing.Drafts
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Thread
@@ -48,7 +49,7 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
     tree =
       changeset.arguments[:tree] ||
         case Akshually.Reviewing.changeset(changeset.data) do
-          {:ok, current} -> current.tree
+          {:ok, current} -> Changeset.tree(current)
           _error -> nil
         end
 

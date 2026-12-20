@@ -83,6 +83,28 @@ defmodule Akshually.PullRequestPushTest do
       assert %{outdated: true} = threads[gone.number]
     end
 
+    test "Outdates a new-side Thread when its file is deleted instead of failing the reload",
+         %{place: place, session: session} do
+      thread = thread_on(session, 1, 2, "fn b() {}\n")
+
+      Fake.push(place,
+        head_sha: "head2",
+        changeset: %Changeset{
+          files: [%FileDiff{path: "lib.rs", status: :deleted, lines: []}],
+          read: fn
+            :old, "lib.rs" -> "fn a() {}\nfn b() {}\n"
+            :new, "lib.rs" -> {:error, "github.com: lib.rs can't be downloaded"}
+          end
+        }
+      )
+
+      assert :ok = Reviewing.reload_pull_request(session, :human)
+
+      assert [%{head_sha: "head2"}] = Reviewing.reviews(session)
+      assert [%{id: id, outdated: true}] = Reviewing.threads(session)
+      assert id == thread.id
+    end
+
     test "leaves the Session and its Threads as they were when a file can't be downloaded",
          %{place: place, session: session} do
       thread = thread_on(session, 1, 2, "fn b() {}\n")
