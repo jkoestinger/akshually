@@ -9,7 +9,7 @@ defmodule Akshually.Reviewing.Thread do
 
   It is Resolved once either party marks it (`resolved_by`), and the human can reopen it:
   the next Round tells the agent of a reopening, even without a new Comment, and
-  `reopened_round_id` says which Round did. Who may do what is in `ThreadRules`.
+  `reopened_round_id` says which Round did. Who may do what is in `ConversationRules`.
   """
 
   use Ash.Resource,
@@ -101,6 +101,7 @@ defmodule Akshually.Reviewing.Thread do
       description "What Publish does to this Forge Thread's Resolved state: nothing (`nil`) when the human wants what the Forge has."
       require_atomic? false
       argument :resolution, :atom, constraints: [one_of: [:resolve, :reopen]]
+      change Changes.CheckSessionOpen
       change set_attribute(:forge_resolution, arg(:resolution))
     end
 

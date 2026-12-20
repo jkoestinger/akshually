@@ -7,6 +7,7 @@ defmodule Akshually.DraftsOnPullRequestTest do
   alias Akshually.Forge.Fake
   alias Akshually.Forge.RemoteThread
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Comment
 
   @url "https://github.com/acme/web/pull/482"
   @text "one\ntwo\nthree\n"
@@ -96,8 +97,85 @@ defmodule Akshually.DraftsOnPullRequestTest do
     end
 
     test "can't be empty", %{session: session, thread: remote} do
-      assert {:error, _} = Reviewing.reply_in_forge_thread(session, remote, "  ")
+      assert {:error, error} = Reviewing.reply_in_forge_thread(session, remote, "  ")
+      assert Exception.message(error) =~ "a Comment can't be empty"
       assert Reviewing.threads(session) == []
+    end
+
+    test "a subsequent reply can't be empty", %{session: session, thread: remote} do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+
+      result = Reviewing.reply_in_forge_thread(session, remote, "  ")
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "a Comment can't be empty"
+      assert Enum.map(Reviewing.comments(thread), & &1.body) == ["Agreed."]
+    end
+
+    test "a subsequent reply can't carry a suggestion", %{session: session, thread: remote} do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+
+      result = Reviewing.reply_in_forge_thread(session, remote, "And again.", "two_fixed\n")
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "only lines of the new side take a suggestion"
+      assert Enum.map(Reviewing.comments(thread), & &1.body) == ["Agreed."]
+    end
+
+    test "a subsequent reply is refused once the Session has ended", %{
+      session: session,
+      thread: remote
+    } do
+      {:ok, thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+      {:ok, _} = Reviewing.abandon(session)
+
+      result = Reviewing.reply_in_forge_thread(session, remote, "Too late.")
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "this Session has ended"
+      assert Enum.map(Reviewing.comments(thread), & &1.body) == ["Agreed."]
+    end
+  end
+
+  # `Reviewing.reply_in_forge_thread/4` always pairs a Forge Thread with its own Session, so
+  # these resource-level invariants are pinned directly on `Comment`'s `:reply_in_forge_thread`.
+  describe "Comment :reply_in_forge_thread resource guards" do
+    test "refuses a Thread that is not on a Forge", %{session: session} do
+      {:ok, local_thread} = Reviewing.start_thread(session, %{kind: :review}, "General note.")
+
+      result =
+        Comment
+        |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+          thread_id: local_thread.id,
+          session_id: session.id,
+          body: "Reply."
+        })
+        |> Ash.create()
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "this Thread isn't on a Forge"
+    end
+
+    test "refuses a session_id that does not match the Thread's Session", %{
+      session: session,
+      thread: remote
+    } do
+      {:ok, forge_thread} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
+
+      Fake.put(repo: "acme/web", number: 483, title: "Other PR", author: "maria")
+      {:ok, other_session} = Reviewing.open_pull_request("https://github.com/acme/web/pull/483")
+
+      result =
+        Comment
+        |> Ash.Changeset.for_create(:reply_in_forge_thread, %{
+          thread_id: forge_thread.id,
+          session_id: other_session.id,
+          body: "Cross-session reply."
+        })
+        |> Ash.create()
+
+      assert {:error, error} = result
+      assert Exception.message(error) =~ "this Thread belongs to another Session"
     end
   end
 

@@ -21,6 +21,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   use AkshuallyWeb, :live_component
 
+  import AkshuallyWeb.SessionLive.FileDiff.Layout
   import AkshuallyWeb.ThreadComponents
 
   alias Akshually.Changeset
@@ -56,19 +57,9 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp forget_old_file(socket, _without_file), do: socket
 
   defp start_folded(%{assigns: %{folded: nil, file: file, viewed?: viewed?}} = socket),
-    do: assign(socket, :folded, file.generated? or viewed? or large?(file))
+    do: assign(socket, :folded, start_folded?(file, viewed?))
 
   defp start_folded(socket), do: socket
-
-  # A file that changes more than this many lines, or whose diff takes more than this many
-  # bytes, starts folded: drawing it would drown the rest of the Review.
-  @large_lines 2_000
-  @large_bytes 1024 * 1024
-
-  defp large?(file) do
-    changed = Enum.count(file.lines, &(&1.kind in [:added, :removed]))
-    changed > @large_lines or Enum.sum_by(file.lines, &byte_size(&1.text)) > @large_bytes
-  end
 
   @impl true
   def handle_event("toggle_fold", _params, socket),
@@ -282,39 +273,6 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     """
   end
 
-  # Each line with the Search mark of its index in the file, which a side-by-side row loses.
-  defp marked(lines, marks) do
-    lines
-    |> Enum.with_index()
-    |> Enum.map(fn {line, index} -> Map.put(line, :mark, marks[index]) end)
-  end
-
-  defp state(%{binary?: true}, _coloured, _rendered), do: "binary"
-  defp state(_file, _coloured, rendered) when rendered != nil, do: "rendered"
-  defp state(_file, nil, _rendered), do: "waiting"
-  defp state(_file, _coloured, _rendered), do: "shown"
-
-  defp markdown?(%{binary?: true}), do: false
-
-  defp markdown?(%{path: path}),
-    do: path |> String.downcase() |> String.ends_with?([".md", ".markdown"])
-
-  # The index of the line holding the current match, for the scroll hook.
-  defp current(marks) do
-    Enum.find_value(marks, fn {index, kind} -> kind == :current && index end)
-  end
-
-  # A block is current when its lines hold the current match, a match when they hold any.
-  defp block_mark(block, marks) do
-    kinds = for line <- block.first..block.last//1, kind = marks[line - 1], do: kind
-
-    cond do
-      :current in kinds -> "current"
-      kinds != [] -> "match"
-      true -> nil
-    end
-  end
-
   # The Threads and the composer drawn after a line (or a row): those anchored on the line
   # their range ends at, on the old or the new side.
   attr :threads, :list, required: true
@@ -386,15 +344,16 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   defp cell(assigns) do
     number = Map.fetch!(assigns.line, String.to_existing_atom(assigns.side))
-    assigns = assign(assigns, :number, number)
+    gutter = cell_gutter(assigns.line, assigns.side)
+    assigns = assign(assigns, number: number, gutter: gutter)
 
     ~H"""
     <span
       data-kind={@line.kind}
       data-side={@side}
       data-line={@number}
-      data-gutter={cell_gutter(@line, @side)}
-      style={"--gutter-ch: #{String.length(cell_gutter(@line, @side))}"}
+      data-gutter={@gutter}
+      style={"--gutter-ch: #{String.length(@gutter)}"}
       data-search={@line.mark}
       class={["viewer-line", selected?(@composer, @path, @side, @number) && "viewer-line-selected"]}
     ><.line_button :if={hit?(@open?, @side) and @number} path={@path} side={@side} number={@number} /><span class="viewer-code">{Phoenix.HTML.raw(
@@ -402,13 +361,6 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     )}</span></span>
     """
   end
-
-  defp cell_gutter(line, "old"), do: pad(line.old) <> " " <> marker(line.kind)
-  defp cell_gutter(line, "new"), do: pad(line.new) <> " " <> marker(line.kind)
-
-  defp marker(:added), do: "+"
-  defp marker(:removed), do: "-"
-  defp marker(_context), do: " "
 
   # The line numbers and the +/- are drawn from `data-gutter` by CSS, so they are not text
   # and are not copied with it. A line is a block, so a copy breaks lines without a newline.
@@ -459,88 +411,4 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     ></button>
     """
   end
-
-  # Where a line can be clicked to start a Thread: both sides, or in the changes since the
-  # last Round only the new one, since an old line there is the Round's code, which a Thread
-  # can't be anchored on.
-  defp hits(false, _view), do: false
-  defp hits(true, :since_last_round), do: :new_only
-  defp hits(true, _view), do: true
-
-  defp hit?(open, "new"), do: open != false
-  defp hit?(open, "old"), do: open == true
-
-  # The side a line is on, for the Threads that start on it: a removed line is on the old side,
-  # a context or added one on the new.
-  defp side(%{kind: :removed}), do: "old"
-  defp side(%{kind: kind}) when kind in [:added, :context], do: "new"
-  defp side(_hunk_or_note), do: nil
-
-  defp number(%{kind: :removed, old: old}), do: old
-  defp number(%{kind: kind, new: new}) when kind in [:added, :context], do: new
-  defp number(_hunk_or_note), do: nil
-
-  defp gutter(%{kind: kind, old: old, new: new}) when kind in [:added, :removed, :context] do
-    marker = %{added: "+", removed: "-", context: " "}[kind]
-    "#{pad(old)} #{pad(new)} #{marker}"
-  end
-
-  defp gutter(_line), do: ""
-
-  defp pad(nil), do: "    "
-  defp pad(number), do: number |> Integer.to_string() |> String.pad_leading(4)
-
-  # --- Threads and the composer, by line number ---
-
-  defp row_old({:full, _line}), do: nil
-  defp row_old({left, _right}), do: left && left.old
-
-  defp row_new({:full, _line}), do: nil
-  defp row_new({_left, right}), do: right && right.new
-
-  defp whole_file_threads(threads), do: Enum.filter(threads, &(&1.kind == :file))
-
-  defp line_threads(threads), do: Enum.filter(threads, &(&1.kind == :lines))
-
-  defp file_composer?(%{anchor: %{kind: :file}}), do: true
-  defp file_composer?(_composer), do: false
-
-  defp after_numbers(threads, old, new) do
-    threads
-    |> line_threads()
-    |> Enum.filter(&(&1.end_line == number_on(%{old: old, new: new}, &1.side)))
-  end
-
-  # A Rendered view has no lines to put a line Thread after, so line Threads are not shown in it.
-  defp shown_above(_threads, _coloured, rendered) when rendered != nil, do: []
-  defp shown_above(threads, nil, _rendered), do: line_threads(threads)
-
-  defp shown_above(threads, coloured, _rendered),
-    do: threads |> line_threads() |> unplaced(coloured)
-
-  # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
-  defp unplaced(threads, coloured) do
-    Enum.reject(threads, fn thread ->
-      Enum.any?(coloured.lines, &(thread.end_line == number_on(&1, thread.side)))
-    end)
-  end
-
-  defp number_on(numbers, :old), do: numbers.old
-  defp number_on(numbers, :new), do: numbers.new
-
-  defp composer_after?(%{anchor: %{side: side, end: last}}, {old, new}),
-    do: last == number_on(%{old: old, new: new}, side)
-
-  defp composer_after?(_composer, _numbers), do: false
-
-  defp line_selected?(composer, path, line) do
-    selected?(composer, path, "old", line.old) or selected?(composer, path, "new", line.new)
-  end
-
-  defp selected?(%{anchor: %{path: path, side: side} = anchor}, path, side_name, number)
-       when is_integer(number) do
-    Atom.to_string(side) == side_name and number in anchor.start..anchor.end//1
-  end
-
-  defp selected?(_composer, _path, _side, _number), do: false
 end

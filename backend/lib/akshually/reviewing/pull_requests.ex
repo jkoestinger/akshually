@@ -9,6 +9,7 @@ defmodule Akshually.Reviewing.PullRequests do
   alias Akshually.Forge.PullRequest
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Sessions
 
   @doc """
   Opens a Session on the Pull Request at `url`, or returns the one already open on it, which
@@ -147,7 +148,7 @@ defmodule Akshually.Reviewing.PullRequests do
   @doc "Formats a Forge reason tuple or Ash exception into a user-facing error message."
   @spec forge_message(term()) :: String.t()
   def forge_message(reason) when is_tuple(reason), do: Forge.error_message(reason)
-  def forge_message(error), do: Reviewing.message(error)
+  def forge_message(error), do: Sessions.error_message(error)
 
   # One call at a time per Pull Request: two at once would both find no Session and open two.
   defp open_on(host, place, agent) do

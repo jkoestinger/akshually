@@ -43,7 +43,7 @@ defmodule Akshually.Forge.GitHub do
   def pull_request(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- Client.context(host),
          {:ok, pull} <-
-           Client.get_json(ctx, Client.url(ctx, pr, ["pulls", to_string(pr.number)]), pr) do
+           Http.get_json(ctx, Client.url(ctx, pr, ["pulls", to_string(pr.number)]), pr) do
       {:ok, pull_request_from(pr, pull)}
     end
   end
@@ -57,17 +57,8 @@ defmodule Akshually.Forge.GitHub do
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- Client.context(host),
          url = Client.url(ctx, pr, ["pulls", to_string(pr.number)]),
-         {:ok, response} <- Client.send_request(ctx, :get, url, Http.conditional(etag)) do
-      updated(ctx, pr, response)
-    end
-  end
-
-  defp updated(_ctx, _pr, %{status: 304}), do: {:ok, :unchanged}
-
-  defp updated(ctx, pr, response) do
-    with {:ok, pull} <-
-           Client.decode(ctx, response, {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}) do
-      {:ok, pull_request_from(pr, pull), response.headers["etag"]}
+         {:ok, pull, new_etag} <- Http.conditional_get(ctx, url, etag, pr) do
+      {:ok, pull_request_from(pr, pull), new_etag}
     end
   end
 
@@ -101,7 +92,7 @@ defmodule Akshually.Forge.GitHub do
     with {:ok, ctx} <- Client.context(host),
          # `base_sha` is the base branch's tip; GitHub's diff is against the merge-base.
          {:ok, compare} <-
-           Client.get_json(
+           Http.get_json(
              ctx,
              Client.url(ctx, pr, ["compare", "#{pr.base_sha}...#{pr.head_sha}"]),
              pr
@@ -165,9 +156,7 @@ defmodule Akshually.Forge.GitHub do
       Client.url(ctx, pr, ["contents"] ++ String.split(path, "/")) <>
         "?" <> URI.encode_query(ref: sha)
 
-    ctx
-    |> Client.send_request(:get, url, [{"accept", "application/vnd.github.raw+json"}])
-    |> Http.file_text(path, &Client.failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
+    Http.read_file(ctx, url, pr, path, [{"accept", "application/vnd.github.raw+json"}])
   end
 
   @impl Akshually.Forge
@@ -189,7 +178,8 @@ defmodule Akshually.Forge.GitHub do
 
     with {:ok, data} <- Client.graphql(ctx, threads_query(), variables),
          %{"nodes" => nodes, "pageInfo" => page_info} <-
-           get_in(data, ["repository", "pullRequest", "reviewThreads"]) || Client.not_found(pr),
+           get_in(data, ["repository", "pullRequest", "reviewThreads"]) ||
+             {:error, Http.not_found(ctx, pr)},
          {:ok, threads} <- complete_comments(ctx, nodes) do
       acc = acc ++ Enum.map(threads, &remote_thread/1)
 
@@ -272,7 +262,7 @@ defmodule Akshually.Forge.GitHub do
   def viewer(%Host{} = host) do
     with {:ok, ctx} <- Client.context(host),
          {:ok, %{"login" => login}} <-
-           Client.get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
+           Http.get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
       {:ok, login}
     else
       {:ok, _other} -> {:error, {:unexpected, host, "GitHub answered no login"}}

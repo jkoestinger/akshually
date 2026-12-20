@@ -65,9 +65,14 @@ defmodule Akshually.Reviewing.Sessions do
   def settings do
     case Config.load_settings() do
       {:ok, settings} -> {:ok, settings}
-      {:error, error} -> {:error, Reviewing.message(error)}
+      {:error, error} -> {:error, error_message(error)}
     end
   end
+
+  @doc "Extracts a user-facing message from an Ash error or exception."
+  @spec error_message(Exception.t()) :: String.t()
+  def error_message(%{errors: [first | _]}), do: Exception.message(first)
+  def error_message(error), do: Exception.message(error)
 
   @doc """
   The agent's `start`: snapshots the working tree of the repository containing `cwd` as the

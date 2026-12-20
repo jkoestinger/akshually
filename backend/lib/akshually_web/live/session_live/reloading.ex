@@ -22,7 +22,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   alias Akshually.Changeset
   alias Akshually.PullRequestWatch
   alias Akshually.Reviewing
-  alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.FileViewer
   alias AkshuallyWeb.SessionLive.Searching
   alias Phoenix.LiveView.AsyncResult
 
@@ -326,11 +326,8 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   # Nothing drawn so far belongs to the Changeset about to arrive.
   defp redraw(socket) do
-    for {path, _rendered} <- socket.assigns.rendered,
-        do: send_update(FileDiff, id: "file-" <> path, rendered: nil)
-
     socket
-    |> assign(requested: MapSet.new(), rendered: %{})
+    |> FileViewer.reset()
     |> load_changeset()
   end
 
@@ -340,15 +337,6 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
     do: Changeset.tree(changeset)
 
   def shown_tree(_socket), do: nil
-
-  @doc """
-  The Threads the view shows in the diff. Threads are anchored in the Changeset since the
-  Session base (or the whole of the work), so only their new-side lines are the same in the
-  changes since the last Round and in the whole branch, whose old side is not the same code.
-  """
-  @spec placed([map()], :full | :since_last_round | :whole_branch) :: [map()]
-  def placed(threads, :full), do: threads
-  def placed(threads, _other_view), do: Enum.filter(threads, &(&1.side != :old))
 
   # Only a Session waiting on the human is looked at: during the agent's Turn nothing is
   # offered, because its next `review` brings the new Changeset.

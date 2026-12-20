@@ -125,4 +125,15 @@ defmodule Akshually.ForgeResolutionTest do
 
     assert [%{forge_resolution: nil}] = Reviewing.threads(session)
   end
+
+  test "an ended Session refuses changing a Forge Thread's resolution",
+       %{session: session, open: open} do
+    {:ok, _thread} = Reviewing.set_forge_resolution(session, open, true)
+    {:ok, _} = Reviewing.publish(session, :approve, "")
+
+    result = Reviewing.set_forge_resolution(session, open, true)
+
+    assert {:error, error} = result
+    assert Exception.message(error) =~ "this Session has ended"
+  end
 end

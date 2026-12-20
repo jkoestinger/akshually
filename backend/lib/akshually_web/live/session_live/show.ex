@@ -20,7 +20,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias AkshuallyWeb.SessionLive.Confirming
   alias AkshuallyWeb.SessionLive.Conversing
   alias AkshuallyWeb.SessionLive.Drafting
-  alias AkshuallyWeb.SessionLive.Files
+  alias AkshuallyWeb.SessionLive.FileViewer
   alias AkshuallyWeb.SessionLive.Messages
   alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.ReadingAids
@@ -29,7 +29,6 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias AkshuallyWeb.SessionLive.Searching
   alias AkshuallyWeb.SessionLive.Sections
   alias AkshuallyWeb.SessionLive.Threads
-  alias AkshuallyWeb.SessionLive.Viewing
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -43,16 +42,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
         {:ok,
          socket
          |> assign(:diff_layout, Preferences.diff_layout())
-         |> assign(:requested, MapSet.new())
          |> assign(:search, nil)
          |> assign(:visiting, nil)
-         |> assign(:rendered, %{})
          |> assign(composer: nil, editing: nil, replying: nil, publishing: false, confirming: nil)
+         |> FileViewer.init()
          |> Reloading.init()
          |> Threads.load(session)
          |> Reloading.start_view()
          |> Reloading.load_changeset()
-         |> assign_async(:remote_threads, fn -> Files.load_remote_threads(session) end)}
+         |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)}
 
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
@@ -146,17 +144,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
   # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
   # and only once.
   def handle_event("near", %{"path" => path}, socket),
-    do: {:noreply, Files.colour_file(socket, path)}
+    do: {:noreply, FileViewer.colour(socket, path)}
 
   def handle_event("reload", _params, socket), do: {:noreply, Reloading.reload(socket)}
 
   def handle_event("visit_thread", %{"direction" => direction} = params, socket) do
     direction = if direction == "previous", do: :previous, else: :next
-    {:noreply, Files.visit_thread(socket, direction, params["from"])}
+    {:noreply, Threads.visit(socket, direction, params["from"])}
   end
 
   def handle_event("toggle_viewed", %{"path" => path}, socket),
-    do: {:noreply, Viewing.toggle(socket, path)}
+    do: {:noreply, FileViewer.toggle_viewed(socket, path)}
 
   def handle_event("show_changes", %{"view" => view}, socket),
     do: {:noreply, Reloading.show(socket, view)}
@@ -165,17 +163,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("search_close", _params, socket), do: {:noreply, Searching.close(socket)}
 
   def handle_event("search", %{"query" => query}, socket) do
-    {:noreply, socket |> Searching.query(query) |> Files.reveal_match()}
+    {:noreply, socket |> Searching.query(query) |> FileViewer.reveal_match()}
   end
 
   def handle_event("search_step", params, socket) do
     direction = if params["direction"] == "previous", do: :previous, else: :next
-    {:noreply, socket |> Searching.step(direction) |> Files.reveal_match()}
+    {:noreply, socket |> Searching.step(direction) |> FileViewer.reveal_match()}
   end
 
   # The Rendered view of a markdown file of the Changeset, or back to its diff.
   def handle_event("toggle_rendered", %{"path" => path}, socket),
-    do: {:noreply, Files.toggle_rendered(socket, path)}
+    do: {:noreply, FileViewer.toggle_rendered(socket, path)}
 
   @impl true
   # A colour or a Rendered view carries the generation of the Changeset it was made from. One
@@ -184,10 +182,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
     do: {:noreply, Reloading.changeset_loaded(socket, result)}
 
   def handle_async({:colour, path}, result, socket),
-    do: {:noreply, Files.coloured(socket, path, result)}
+    do: {:noreply, FileViewer.coloured(socket, path, result)}
 
   def handle_async({:render, path}, result, socket),
-    do: {:noreply, Files.rendered(socket, path, result)}
+    do: {:noreply, FileViewer.rendered(socket, path, result)}
 
   def handle_async(:check_disk, result, socket), do: {:noreply, Reloading.checked(socket, result)}
   def handle_async(:reload, result, socket), do: {:noreply, Reloading.reloaded(socket, result)}
@@ -206,7 +204,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
        socket
        |> Threads.load(Reviewing.get_session!(socket.assigns.session.id))
        |> Reloading.changed(by)
-       |> Files.reload_remote_threads()}
+       |> Threads.reload_remote()}
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "pull_request", payload: status}, socket),
     do: {:noreply, Reloading.forge_watched(socket, status)}
@@ -224,6 +222,20 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   @impl true
   def render(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :projected,
+        Threads.project(%{
+          threads: assigns.threads,
+          remote_threads: assigns.remote_threads,
+          replies: assigns.replies,
+          replying: assigns.replying,
+          session: assigns.session,
+          view: assigns.view
+        })
+      )
+
     ~H"""
     <Layouts.app flash={@flash} wide>
       <Sections.session_header session={@session} threads={@threads} />
@@ -255,7 +267,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       <SearchBar.search_bar search={@search} />
 
       <Sections.general
-        threads={Sections.all_threads(@remote_threads, @replies, @replying, @session, @threads)}
+        threads={@projected.general}
         remote_threads={@remote_threads}
         editing={@editing}
         composer={@composer}
@@ -264,7 +276,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
 
       <Sections.outdated
-        threads={Sections.all_threads(@remote_threads, @replies, @replying, @session, @threads)}
+        threads={@projected.outdated}
         editing={@editing}
         session={@session}
       />
@@ -273,15 +285,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         <Sections.diff_layout_choice diff_layout={@diff_layout} />
         <Sections.changeset
           changeset={@changeset}
-          threads={
-            Sections.all_threads(
-              @remote_threads,
-              @replies,
-              @replying,
-              @session,
-              Reloading.placed(@threads, @view)
-            )
-          }
+          threads_by_file={@projected.by_file}
           diff_layout={@diff_layout}
           generation={@generation}
           view={@view}

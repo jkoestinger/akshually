@@ -9,6 +9,7 @@ defmodule Akshually.PublishTest do
   alias Akshually.Forge.Fake
   alias Akshually.Forge.RemoteThread
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Publish.Plan
 
   @url "https://github.com/acme/web/pull/482"
   @text "one\ntwo\nthree\n"
@@ -174,7 +175,7 @@ defmodule Akshually.PublishTest do
       {:ok, session} = Reviewing.open_pull_request(@url)
       draft!(session, %{kind: :review}, "Fine.")
 
-      assert {:ok, plan} = Reviewing.publish_plan(session)
+      assert {:ok, %Plan{} = plan} = Reviewing.publish_plan(session)
       assert plan.verdicts == [:feedback]
       assert plan.own?
 
@@ -212,7 +213,7 @@ defmodule Akshually.PublishTest do
       {:ok, _} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
       Fake.push(pr, threads: [])
 
-      assert {:ok, plan} = Reviewing.publish_plan(session)
+      assert {:ok, %Plan{} = plan} = Reviewing.publish_plan(session)
       assert {:ok, _published} = Reviewing.publish(session, :approve, "")
 
       assert [%{forge_id: "PRRT_1"}] = for({thread, _} <- plan.discarded, do: thread)
@@ -256,7 +257,7 @@ defmodule Akshually.PublishTest do
       draft!(session, lines(2, 2), "Rename.")
       {:ok, _} = Reviewing.reply_in_forge_thread(session, remote, "Agreed.")
 
-      assert {:ok, plan} = Reviewing.publish_plan(session)
+      assert {:ok, %Plan{} = plan} = Reviewing.publish_plan(session)
 
       assert plan.host == "github.com"
       assert plan.reference == "acme/web #482"

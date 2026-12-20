@@ -137,6 +137,18 @@ defmodule Akshually.Forge.GitHubTest do
       assert {:error, {:http, ^host, _message}} = GitHub.pull_request(host, ctx.pr)
     end
 
+    test "never follows redirects so the token stays on the API host", ctx do
+      Mock.route(
+        ctx.server,
+        "GET",
+        "/repos/acme/web/pulls/482",
+        {302, [{"location", "#{ctx.server.url}/redirected"}], ""}
+      )
+
+      assert {:error, {:api, _host, 302, ""}} = GitHub.pull_request(ctx.host, ctx.pr)
+      assert length(Mock.requests(ctx.server)) == 1
+    end
+
     test "reports :cli_not_found when `gh` is missing and there are no other credentials", ctx do
       host = %{ctx.host | token: nil}
 
@@ -227,6 +239,33 @@ defmodule Akshually.Forge.GitHubTest do
 
       assert {:error, {:unexpected, _host, message}} = GitHub.changeset(ctx.host, ctx.pr)
       assert message =~ "leads off the API"
+    end
+
+    test "rejects a paginated response whose body is not a list", ctx do
+      Mock.route(
+        ctx.server,
+        "GET",
+        "/repos/acme/web/pulls/482/files",
+        {200, [], %{"files" => []}}
+      )
+
+      assert {:error, {:unexpected, _host, "a page that is not a list"}} =
+               GitHub.changeset(ctx.host, ctx.pr)
+    end
+
+    test "rejects a multi-page link cycle", ctx do
+      page_1 = "#{ctx.server.url}/repos/acme/web/pulls/482/files?per_page=100"
+      page_2 = "#{ctx.server.url}/repos/acme/web/pulls/482/files?per_page=100&page=2"
+
+      Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482/files", fn %{query: query} ->
+        if query =~ "page=2",
+          do: {200, [{"link", ~s(<#{page_1}>; rel="next")}], []},
+          else: {200, [{"link", ~s(<#{page_2}>; rel="next")}], []}
+      end)
+
+      result = GitHub.changeset(ctx.host, ctx.pr)
+
+      assert {:error, {:unexpected, _host, "a page link loops"}} = result
     end
 
     test "says a file it can't download is an error, and doesn't raise", ctx do

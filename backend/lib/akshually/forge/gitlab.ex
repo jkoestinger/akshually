@@ -62,7 +62,7 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def pull_request(%Host{} = host, %PullRequest{} = pr) do
     with {:ok, ctx} <- Client.context(host),
-         {:ok, mr} <- Client.get_json(ctx, Client.pull_request_url(ctx, pr, []), pr) do
+         {:ok, mr} <- Http.get_json(ctx, Client.pull_request_url(ctx, pr, []), pr) do
       pull_request_from(ctx, pr, mr)
     end
   end
@@ -74,23 +74,10 @@ defmodule Akshually.Forge.GitLab do
   @impl Akshually.Forge
   def update(%Host{} = host, %PullRequest{} = pr, etag) do
     with {:ok, ctx} <- Client.context(host),
-         {:ok, response} <-
-           Client.send_request(
-             ctx,
-             :get,
-             Client.pull_request_url(ctx, pr, []),
-             Http.conditional(etag)
-           ) do
-      updated(ctx, pr, response)
-    end
-  end
-
-  defp updated(_ctx, _pr, %{status: 304}), do: {:ok, :unchanged}
-
-  defp updated(ctx, pr, response) do
-    with {:ok, mr} <- Client.decode(ctx, response, Client.not_found(pr)),
+         url = Client.pull_request_url(ctx, pr, []),
+         {:ok, mr, new_etag} <- Http.conditional_get(ctx, url, etag, pr),
          {:ok, current} <- pull_request_from(ctx, pr, mr) do
-      {:ok, current, response.headers["etag"]}
+      {:ok, current, new_etag}
     end
   end
 
@@ -177,9 +164,7 @@ defmodule Akshually.Forge.GitLab do
       Client.project_url(ctx, pr, ["repository", "files", path, "raw"]) <>
         "?" <> URI.encode_query(ref: sha)
 
-    ctx
-    |> Client.send_request(:get, url, [])
-    |> Http.file_text(path, &Client.failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
+    Http.read_file(ctx, url, pr, path)
   end
 
   @doc """
@@ -266,7 +251,7 @@ defmodule Akshually.Forge.GitLab do
   def viewer(%Host{} = host) do
     with {:ok, ctx} <- Client.context(host),
          {:ok, %{"username" => login}} <-
-           Client.get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
+           Http.get_json(ctx, ctx.api <> "/user", Http.host_pr(host)) do
       {:ok, login}
     else
       {:ok, _other} -> {:error, {:unexpected, host, "GitLab answered no username"}}
@@ -283,7 +268,7 @@ defmodule Akshually.Forge.GitLab do
     with {:ok, ctx} <- Client.context(host),
          {:ok, version} <- Client.version(ctx, pr),
          {:ok, approvals} <-
-           Client.get_json(ctx, Client.pull_request_url(ctx, pr, ["approvals"]), pr) do
+           Http.get_json(ctx, Client.pull_request_url(ctx, pr, ["approvals"]), pr) do
       approve =
         if approvals["user_can_approve"] == true or approvals["user_has_approved"] == true,
           do: [:approve],

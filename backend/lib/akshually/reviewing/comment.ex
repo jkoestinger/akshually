@@ -41,6 +41,14 @@ defmodule Akshually.Reviewing.Comment do
       change Changes.Reply
     end
 
+    create :reply_in_forge_thread do
+      description "The human adds another reply Draft in a Thread already on the Forge."
+      accept [:thread_id, :session_id, :body]
+      argument :suggestion, :string, constraints: [allow_empty?: true, trim?: false]
+      change set_attribute(:author, :human)
+      change Changes.AppendForgeReply
+    end
+
     update :withdraw do
       description "A withdrawn Round gives the human's Comment back as a Draft. Only taking the Turn back calls it."
       require_atomic? false

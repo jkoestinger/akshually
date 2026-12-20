@@ -8,7 +8,7 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
   use Ash.Resource.Change
 
   alias Akshually.Changeset
-  alias Akshually.Reviewing.Drafts
+  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Round
   alias Akshually.Reviewing.Thread
 
@@ -61,7 +61,7 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
     |> Ash.Query.filter(session_id == ^session.id)
     |> Ash.Query.load([:comments, :co_review?])
     |> Ash.read!()
-    |> Enum.flat_map(&Drafts.to_carry/1)
+    |> Enum.flat_map(&ConversationRules.to_carry/1)
   end
 
   defp reopened(session) do
@@ -69,7 +69,7 @@ defmodule Akshually.Reviewing.Changes.HandOverRound do
     |> Ash.Query.filter(session_id == ^session.id and reopened)
     |> Ash.Query.load(:co_review?)
     |> Ash.read!()
-    |> Enum.filter(&Drafts.reopening_to_carry?/1)
+    |> Enum.filter(&ConversationRules.reopening_to_carry?/1)
   end
 
   defp each(records, update) do

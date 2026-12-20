@@ -12,7 +12,7 @@ defmodule AkshuallyWeb.SessionLive.Searching do
   import Phoenix.Component, only: [assign: 3]
 
   alias Akshually.Search
-  alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.FileViewer
 
   @typedoc "What the page knows of a search: the query, its matches, the current one and the marks."
   @type t :: %{
@@ -112,7 +112,7 @@ defmodule AkshuallyWeb.SessionLive.Searching do
 
     for path <- Enum.uniq(Map.keys(before) ++ Map.keys(now)),
         Map.get(before, path) != Map.get(now, path) do
-      Phoenix.LiveView.send_update(FileDiff, id: "file-" <> path, marks: Map.get(now, path, %{}))
+      FileViewer.mark(path, Map.get(now, path, %{}))
     end
 
     socket
@@ -120,14 +120,14 @@ defmodule AkshuallyWeb.SessionLive.Searching do
 
   # The files whose lines are searched, as `%{path, lines}`: each in the order of the
   # Changeset, a Rendered one by its source lines, the others by their diff.
-  defp searched(%{assigns: %{rendered: rendered, changeset: %{ok?: true, result: changeset}}}) do
+  defp searched(%{assigns: %{changeset: %{ok?: true, result: changeset}}} = socket) do
     for file <- changeset.files do
-      case Map.fetch(rendered, file.path) do
-        {:ok, %{lines: lines}} ->
-          %{path: file.path, lines: Enum.map(lines, &%{kind: :context, text: &1})}
-
-        :error ->
+      case FileViewer.rendered_lines(socket, file.path) do
+        nil ->
           file
+
+        lines ->
+          %{path: file.path, lines: Enum.map(lines, &%{kind: :context, text: &1})}
       end
     end
   end
