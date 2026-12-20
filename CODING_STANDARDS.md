@@ -61,9 +61,9 @@ ExUnit tests exercise observable behaviour through three seams (the `Akshually.R
 
 The UI follows [`design/DESIGN_SYSTEM.md`](design/DESIGN_SYSTEM.md), which describes the design in `design/design.figcraft`.
 
-- **Read `design/DESIGN_SYSTEM.md` before you write a template or CSS.** It holds the tokens, the rules for colour, text, spacing and components, and the table of every component with the function component or class that draws it.
-- **Use the theme's tokens and the components the document lists**, not new one-off markup or a literal colour or size. A new component is placed by the document's three tests, and a new domain term goes into `GLOSSARY.md` first.
-- **A change to the UI's looks changes `design/design.figcraft` in the same Pull Request**, with the render of each page that changed and, where it applies, the Components table and the component's link. The document says what counts as a change to looks. The reviewer checks it.
+- **Read `design/DESIGN_SYSTEM.md` and [`design/COMPONENTS.md`](design/COMPONENTS.md) before you write a template or CSS.** `DESIGN_SYSTEM.md` holds the tokens and the rules for colour, text, spacing and components; `COMPONENTS.md` holds the table of every component with the function component or class that draws it.
+- **Use the theme's tokens and the components `design/COMPONENTS.md` lists**, not new one-off markup or a literal colour or size. A new component is placed by `DESIGN_SYSTEM.md`'s three tests, and a new domain term goes into `GLOSSARY.md` first.
+- **A change to the UI's looks changes `design/design.figcraft` in the same Pull Request**, with the render of each page that changed and, where it applies, the tables and component links in `design/COMPONENTS.md`. `DESIGN_SYSTEM.md` says what counts as a change to looks. The reviewer checks it.
 
 ### Function components
 

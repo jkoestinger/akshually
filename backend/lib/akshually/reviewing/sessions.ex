@@ -21,8 +21,22 @@ defmodule Akshually.Reviewing.Sessions do
   alias Akshually.Reviewing.ViewedFile
 
   @doc """
-  Opens or attaches to the local Session for the repository branch containing `cwd`.
-  See `Akshually.Reviewing.request_review/2`.
+  The Session for the agent's `review` call in `cwd`: the current one for the repository's
+  branch, or a new one when there is none.
+
+  The current one is a Session that is open, or that ended and whose outcome the agent has
+  not acknowledged yet, so an outcome is never lost. Blocks on `git`. Errors when `cwd` is
+  not in a git repository.
+
+  Options say which local work is reviewed (see `Akshually.Changeset`): `:base`, `:range`
+  and `:untracked`, which the Session keeps for as long as it is open. A call that attaches
+  to an open Session replaces them with its own. Options that can't be used (a ref that
+  doesn't exist, a base together with a range) are an error, and no Session is opened. So is
+  a config file that can't be used, since the Session could never show its Changeset.
+
+  `:claim` is a function called with an open Session before a call that attaches to it
+  replaces its options; when it answers an error, that is the result and the Session is left
+  as it was. The socket uses it to refuse a second waiting call.
   """
   @spec request_review(Path.t(), keyword()) :: {:ok, Session.t()} | {:error, term()}
   def request_review(cwd, opts \\ []) do
@@ -58,8 +72,10 @@ defmodule Akshually.Reviewing.Sessions do
   end
 
   @doc """
-  Snapshots the working tree of the repository containing `cwd` as the Session base of its
-  branch. Blocks on `git`.
+  The agent's `start`: snapshots the working tree of the repository containing `cwd` as the
+  Session base of its branch, so the Review that follows shows only the changes made after
+  it. It is kept until the Session on that branch ends and the agent has its outcome.
+  Blocks on `git`.
   """
   @spec start(Path.t()) :: :ok | {:error, String.t() | Exception.t()}
   def start(cwd) do
@@ -72,8 +88,14 @@ defmodule Akshually.Reviewing.Sessions do
   end
 
   @doc """
-  Computes the Changeset of `session` for `view` (`:full`, `:since_last_round`, or
-  `:whole_branch`). Blocks on `git` for local Sessions and on the Forge for Pull Requests.
+  The Changeset of `session`, computed from git now: it is never stored, so it follows the
+  work as it changes. It is made of what the agent's latest `review` call asked for, and
+  of untracked files as the human's `untracked` setting says when the call didn't. Blocks
+  on `git` for local Sessions and on the Forge for Pull Requests.
+
+  `view` says which changes: `:full` (the default) is all of what the review is about, which
+  after the agent's `start` is what changed since it; `:whole_branch` is the whole branch
+  whatever `start` was; `:since_last_round` is what changed since the last Round handed over.
   """
   @spec changeset(Session.t(), :full | :since_last_round | :whole_branch) ::
           {:ok, Changeset.t()} | {:error, String.t()}
@@ -104,8 +126,9 @@ defmodule Akshually.Reviewing.Sessions do
   end
 
   @doc """
-  Returns the current working tree snapshot of `session`, or `{:ok, nil}` for a commit-range
-  Session.
+  The tree of the work on disk now, to tell whether a Changeset read earlier (its `tree`) is
+  still what the work is: much cheaper than reading the Changeset again. `{:ok, nil}` for a
+  Session reviewing a commit range, which the disk doesn't change.
   """
   @spec work_tree(Session.t()) :: {:ok, String.t() | nil} | {:error, String.t()}
   def work_tree(%Session{repo: repo} = session) do
@@ -115,14 +138,21 @@ defmodule Akshually.Reviewing.Sessions do
     end
   end
 
-  @doc "Returns whether `session` has a recorded Session base on its branch."
+  @doc """
+  Whether the agent's `start` left a Session base for the branch of `session`, so there is a
+  whole branch to see besides what changed since `start`.
+  """
   @spec session_base?(Session.t()) :: boolean()
   def session_base?(%Session{source: :local, repo: repo, branch: branch}),
     do: match?({:ok, %{}}, Reviewing.get_session_base(repo, branch))
 
   def session_base?(%Session{}), do: false
 
-  @doc "Returns the git tree recorded on the latest Round of `session`, or `nil`."
+  @doc """
+  The tree of the Changeset the human had in front of them when they handed over the latest
+  Round of `session`, or `nil` when there is no Round (or none that kept it). The changes
+  since the last Round are the Changeset against it.
+  """
   @spec last_round_tree(Session.t()) :: String.t() | nil
   def last_round_tree(%Session{id: id}) do
     Round
@@ -137,8 +167,11 @@ defmodule Akshually.Reviewing.Sessions do
   end
 
   @doc """
-  Reanchors every Thread of `session` against the current full Changeset and broadcasts the
-  `"changeset"` update with `by` (`:human` or `:agent`).
+  The Threads of `session` follow their code to where it is in the Changeset now, or become
+  Outdated when it is gone (and are placed again if it comes back), as the Rust core's
+  `reanchor` does. They are anchored in the full Changeset, whatever view the Window shows.
+  Once done, the Window is told to show the new Changeset: `by` says who asked, the `:human`
+  (a reload) or the `:agent` (a `review` call).
   """
   @spec reanchor(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
   def reanchor(%Session{} = session, by) do
@@ -152,8 +185,9 @@ defmodule Akshually.Reviewing.Sessions do
   end
 
   @doc """
-  Returns the paths ticked as viewed for `session` whose fingerprint still matches `changeset`,
-  removing stale ticks.
+  The paths of `session`'s files ticked as viewed that still are: a tick whose file changed
+  since is dropped here, and for good. `changeset` is any view of the Changeset: a file has the
+  same fingerprint in all of them. Blocks on `git`.
   """
   @spec viewed_paths(Session.t(), Changeset.t()) :: MapSet.t(String.t())
   def viewed_paths(%Session{id: id}, changeset) do
@@ -170,7 +204,7 @@ defmodule Akshually.Reviewing.Sessions do
     end)
   end
 
-  @doc "Ticks `path` of `changeset` as viewed on `session`."
+  @doc "Ticks `path` of `changeset` as viewed, as the file is now. Blocks on `git`."
   @spec mark_viewed(Session.t(), Changeset.t(), String.t()) :: :ok
   def mark_viewed(%Session{id: id}, changeset, path) do
     ViewedFile
@@ -184,7 +218,7 @@ defmodule Akshually.Reviewing.Sessions do
     :ok
   end
 
-  @doc "Removes the viewed tick for `path` on `session`."
+  @doc "Unticks `path`."
   @spec unmark_viewed(Session.t(), String.t()) :: :ok
   def unmark_viewed(%Session{id: id}, path) do
     ViewedFile

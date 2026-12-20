@@ -2,7 +2,7 @@
 
 Part of [`CODING_STANDARDS.md`](../CODING_STANDARDS.md). Rules for Phoenix LiveView function components in `backend/lib/akshually_web`.
 
-A function component is named after its design component in snake_case, so the name in [`design/DESIGN_SYSTEM.md`](../design/DESIGN_SYSTEM.md), lower-cased, is the function: the File header is `file_header/1`. It is private in the module that draws it when only that module uses it, and public where it is shared: in `CoreComponents` when it knows nothing of the domain, in `ThreadComponents` when it is part of the conversation.
+A function component is named after its design component in snake_case, so the name in [`design/COMPONENTS.md`](../design/COMPONENTS.md), lower-cased, is the function: the File header is `file_header/1`. It is private in the module that draws it when only that module uses it, and public where it is shared: in `CoreComponents` when it knows nothing of the domain, in `ThreadComponents` when it is part of the conversation.
 
 ## Declarations
 
@@ -22,6 +22,6 @@ A function component is named after its design component in snake_case, so the n
 
 ## Documentation
 
-- **Public**: a `@doc` whose first sentence names the design component as [`design/DESIGN_SYSTEM.md`](../design/DESIGN_SYSTEM.md) writes it and says what it draws, and `@spec name(map()) :: Phoenix.LiveView.Rendered.t()`.
+- **Public**: a `@doc` whose first sentence names the design component as [`design/COMPONENTS.md`](../design/COMPONENTS.md) writes it and says what it draws, and `@spec name(map()) :: Phoenix.LiveView.Rendered.t()`.
 - **Private**: no `@doc` and no `@spec`. A one-line comment only where there is a why to give.
-- **The level (atom, molecule, organism) is written nowhere in the code**, only in [`design/DESIGN_SYSTEM.md`](../design/DESIGN_SYSTEM.md). A `@moduledoc` lists nothing per component.
+- **The level (atom, molecule, organism) is written nowhere in the code**, only in [`design/COMPONENTS.md`](../design/COMPONENTS.md). A `@moduledoc` lists nothing per component.

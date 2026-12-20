@@ -59,11 +59,11 @@ defmodule Akshually.Forge.GitLabPublishHelper do
     }
   ]
 
-  @doc "The API path prefix for the fixture merge request."
+  @doc "The API path prefix for the fixture Pull Request."
   @spec mr_path() :: String.t()
   def mr_path, do: @mr
 
-  @doc "The web URL for the fixture merge request."
+  @doc "The web URL for the fixture Pull Request."
   @spec mr_url() :: String.t()
   def mr_url, do: @url
 

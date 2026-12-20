@@ -11,8 +11,12 @@ defmodule Akshually.Reviewing.PullRequests do
   alias Akshually.Reviewing.Session
 
   @doc """
-  Opens a Session on the Pull Request at `url`, or returns the one already open on it. Blocks
-  on the Forge.
+  Opens a Session on the Pull Request at `url`, or returns the one already open on it, which
+  any page of the same Pull Request names. The Pull Request is fetched from its Forge first
+  (nothing is stored when that fails), and the Session's Review is pinned to the head the
+  Forge had then. Blocks on the network.
+
+  The error says what to check: the URL, the credentials, the network.
   """
   @spec open_pull_request(String.t(), keyword()) :: {:ok, Session.t()} | {:error, String.t()}
   def open_pull_request(url, opts \\ []) do
@@ -25,8 +29,8 @@ defmodule Akshually.Reviewing.PullRequests do
   end
 
   @doc """
-  Opens or returns the Pull Request Session at `url` with the agent joined as co-Reviewer.
-  Blocks on the Forge.
+  The Session of the agent's `review --pr` call on the Pull Request at `url`: opened if it isn't
+  yet (in the agent's Turn), the agent in it as co-Reviewer. Blocks on the Forge.
   """
   @spec open_co_review(String.t()) :: {:ok, Session.t()} | {:error, String.t() | Exception.t()}
   def open_co_review(url) do
@@ -38,8 +42,10 @@ defmodule Akshually.Reviewing.PullRequests do
   end
 
   @doc """
-  Repins the Review of a Pull Request `session` to the head the Forge has now and reanchors
-  its Threads; restores the previous pin if reanchoring fails. Blocks on the Forge.
+  The human reloads a Pull Request after a push: the Review is pinned to the head the Forge
+  has now, and the Threads follow their code or become Outdated, as
+  `Akshually.Reviewing.Sessions.reanchor/2` does for local work (it says so to the Window).
+  The Forge is asked first, so a failure leaves the Session as it was. Blocks on the network.
   """
   @spec reload_pull_request(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
   def reload_pull_request(%Session{source: :pull_request} = session, by) do
@@ -57,8 +63,10 @@ defmodule Akshually.Reviewing.PullRequests do
   end
 
   @doc """
-  Polls the Forge conditionally with `etag` for whether the Pull Request of `session` was
-  pushed to, merged, or closed since it was pinned. Blocks on the Forge.
+  Asks the Forge whether the Pull Request of `session` received a push, or was merged or
+  closed, since its Review was pinned. `etag` is the one the last answer came with: the answer
+  is `:unchanged` while the Forge says nothing changed since, which costs no rate limit.
+  Blocks on the network.
   """
   @spec check_pull_request(Session.t(), String.t() | nil) ::
           {:ok, :unchanged}
@@ -75,8 +83,8 @@ defmodule Akshually.Reviewing.PullRequests do
   end
 
   @doc """
-  Formats the display name of `session`: its branch for local work, or `owner/repo #N` /
-  `group/project !N` for a Pull Request.
+  How `session` is named: its branch for local work, for a Pull Request as its Forge names it,
+  `acme/web #482` on GitHub and `platform/infra !97` on GitLab.
   """
   @spec name(Session.t()) :: String.t()
   def name(%Session{source: :pull_request, repo: repo, number: number, url: url}) do
@@ -87,8 +95,9 @@ defmodule Akshually.Reviewing.PullRequests do
   def name(%Session{branch: branch}), do: branch
 
   @doc """
-  Fetches the Threads already on the Pull Request of `session` from its Forge, or `{:ok, []}`
-  for a local Session. Blocks on the Forge.
+  The Threads already on the Pull Request of `session`, from anyone, as the Forge has them
+  now, with their Resolved and Outdated states. Blocks on the network, so it is not part of
+  `Akshually.Reviewing.Conversations.threads/1`; call it from a task.
   """
   @spec remote_threads(Session.t()) :: {:ok, [Forge.RemoteThread.t()]} | {:error, String.t()}
   def remote_threads(%Session{source: :pull_request} = session) do
@@ -103,8 +112,8 @@ defmodule Akshually.Reviewing.PullRequests do
   def remote_threads(%Session{}), do: {:ok, []}
 
   @doc """
-  Returns the Verdict and Forge URL a Published `session` was published with, or `nil` when
-  it was not Published.
+  The Verdict and the Forge's page of the review `session` was Published with, or `nil` when
+  it wasn't.
   """
   @spec publication(Session.t()) :: %{verdict: Forge.Review.verdict(), url: String.t()} | nil
   def publication(%Session{ending: :published} = session) do

@@ -34,7 +34,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :session, Session, required: true
   attr :threads, :list, required: true, doc: "the Session's own: what a Round would carry"
 
-  @doc "Session header drawing the title, Turn indicator, Session actions, and Ending badge."
+  @doc "The Session header: the title, subtitle, Turn indicator, Session actions, and Ending badge."
   @spec session_header(map()) :: Phoenix.LiveView.Rendered.t()
   def session_header(assigns) do
     ~H"""
@@ -102,7 +102,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
 
   attr :session, Session, required: true
 
-  @doc "Waiting banner shown while an open Session is on the agent's Turn."
+  @doc "Waiting for the agent: the soft info Alert shown while an open Session is on the agent's Turn."
   @spec waiting_for_the_agent(map()) :: Phoenix.LiveView.Rendered.t()
   def waiting_for_the_agent(assigns) do
     ~H"""
@@ -125,7 +125,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :changeset, AsyncResult, required: true
   attr :session, Session, required: true
 
-  @doc "General Threads section showing Review-wide Threads, remote Thread errors, and composer."
+  @doc "The General section: Review-wide Threads, remote Thread errors, the Composer, and the Comment on the Review button."
   @spec general(map()) :: Phoenix.LiveView.Rendered.t()
   def general(assigns) do
     ~H"""
@@ -161,7 +161,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :session, Session, required: true
 
-  @doc "Outdated Threads section listing Threads whose Anchors are no longer in the Changeset."
+  @doc "The Outdated section: Threads whose Anchors are no longer in the Changeset."
   @spec outdated(map()) :: Phoenix.LiveView.Rendered.t()
   def outdated(assigns) do
     assigns = assign(assigns, :threads, outdated_threads(assigns.threads))
@@ -181,7 +181,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
 
   attr :diff_layout, :atom, required: true
 
-  @doc "Diff layout switcher choosing between Stacked and Side by side."
+  @doc "The Diff layout choice: the Button group choosing between Stacked and Side by side."
   @spec diff_layout_choice(map()) :: Phoenix.LiveView.Rendered.t()
   # `data-layout-choice` is what the `.KeepPlace` hook hears a press on.
   def diff_layout_choice(assigns) do
@@ -207,7 +207,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :session, Session, required: true
   attr :viewed, AsyncResult, required: true, doc: "the paths ticked as viewed"
 
-  @doc "Changeset section rendering loading, error, empty, or per-file `FileDiff` components."
+  @doc "The Changeset: loading state, error, empty note, or the Files under review."
   @spec changeset(map()) :: Phoenix.LiveView.Rendered.t()
   def changeset(assigns) do
     ~H"""

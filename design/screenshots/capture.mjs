@@ -6,7 +6,7 @@
 //     node capture.mjs --theme dark    one theme
 //     node capture.mjs --out <dir>     into <dir>/dark and <dir>/light, not beside this file
 //
-// A shot is a scenario of fixtures.exs, the steps a human would take from there, and what to
+// A shot is a scenario of fixtures/scenarios.exs, the steps a human would take from there, and what to
 // capture: the Window (default), the whole page (`full`), or one element (`el`).
 
 import { mkdir } from "node:fs/promises"

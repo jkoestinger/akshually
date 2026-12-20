@@ -125,7 +125,7 @@ defmodule Akshually.Forge.GitHub.Client do
   @spec not_found(PullRequest.t()) :: {:error, {:not_found, String.t()}}
   def not_found(pr), do: {:error, not_found_reason(pr)}
 
-  defp not_found_reason(pr), do: {:not_found, "#{pr.host}/#{pr.repo}##{pr.number}"}
+  defp not_found_reason(pr), do: {:not_found, Http.pr_name(pr, "#")}
 
   # github.com's API is `https://api.github.com`, an Enterprise host's `https://HOST/api/v3`.
   defp api_base(%Host{api_base: base}) when is_binary(base), do: String.trim_trailing(base, "/")
