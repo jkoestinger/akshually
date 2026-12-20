@@ -91,6 +91,15 @@ run_pre_commit() {
     capture in_repo "$fakebin:$PATH" "$root/.githooks/pre-commit"
 }
 
+run_check_file_tokens() {
+    capture in_repo "$fakebin:$PATH" "$root/.githooks/check_file_tokens.sh"
+}
+
+write_text_bytes() {
+    local dest=$1 count=$2
+    dd if=/dev/zero bs="$count" count=1 2>/dev/null | tr '\0' 'a' >"$dest"
+}
+
 run_commit_msg() {
     local message=$1
     local msg_file="$work/commit-msg-$name"
@@ -334,6 +343,126 @@ test_git_commit_invokes_both_hooks_via_core_hooks_path() {
 
     capture in_repo "$fakebin:$PATH" git commit -m "📝 Update README (#229)"
     [[ $status -eq 0 ]] || fail "expected git commit with valid message to succeed, got $status: $output"
+}
+
+test_check_file_tokens_passes_at_limit() {
+    setup_repo
+    write_text_bytes "$repo/exact.txt" 20000
+    git -C "$repo" add exact.txt
+
+    run_check_file_tokens
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for 20,000-byte file, got $status: $output"
+}
+
+test_check_file_tokens_fails_over_limit_with_guidance() {
+    setup_repo
+    write_text_bytes "$repo/big.txt" 20001
+    git -C "$repo" add big.txt
+
+    run_check_file_tokens
+
+    [[ $status -ne 0 ]] || fail "expected non-zero exit for 20,001-byte file"
+    [[ $output == *"big.txt"* ]] || fail "expected offending path in output, got: $output"
+    [[ $output == *"5001"* ]] || fail "expected estimated token count 5001 in output, got: $output"
+    [[ $output == *"20001"* ]] || fail "expected byte size 20001 in output, got: $output"
+    [[ $output == *"5000"* ]] || fail "expected 5000 token limit in output, got: $output"
+    [[ $output == *"responsibility"* || $output == *"concern"* ]] || fail "expected splitting guidance in output, got: $output"
+}
+
+test_pre_commit_fails_when_staged_file_exceeds_token_limit() {
+    setup_repo
+    write_text_bytes "$repo/README.md" 20001
+    git -C "$repo" add README.md
+
+    run_pre_commit
+
+    [[ $status -ne 0 ]] || fail "expected pre-commit to fail for oversized README.md"
+    [[ $output == *"README.md"* ]] || fail "expected README.md in output, got: $output"
+    [[ $output == *"5001"* ]] || fail "expected estimated token count in output, got: $output"
+    [[ ! -s $calls_log ]] || fail "expected no tool calls before token check failure, got: $(cat "$calls_log")"
+}
+
+test_check_file_tokens_reports_all_oversized_files() {
+    setup_repo
+    write_text_bytes "$repo/first.txt" 20004
+    write_text_bytes "$repo/second.txt" 24000
+    git -C "$repo" add first.txt second.txt
+
+    run_check_file_tokens
+
+    [[ $status -ne 0 ]] || fail "expected non-zero exit when multiple files exceed limit"
+    [[ $output == *"first.txt"* && $output == *"5001"* ]] || fail "expected first.txt (~5001 tokens) in output, got: $output"
+    [[ $output == *"second.txt"* && $output == *"6000"* ]] || fail "expected second.txt (~6000 tokens) in output, got: $output"
+}
+
+test_check_file_tokens_checks_staged_index_not_working_tree() {
+    setup_repo
+    write_text_bytes "$repo/small_staged.txt" 100
+    git -C "$repo" add small_staged.txt
+    write_text_bytes "$repo/small_staged.txt" 25000
+
+    run_check_file_tokens
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 when only unstaged edits exceed limit, got $status: $output"
+
+    write_text_bytes "$repo/big_staged.txt" 25000
+    git -C "$repo" add big_staged.txt
+    write_text_bytes "$repo/big_staged.txt" 100
+
+    run_check_file_tokens
+
+    [[ $status -ne 0 ]] || fail "expected failure when staged index exceeds limit even if working tree is small"
+    [[ $output == *"big_staged.txt"* ]] || fail "expected big_staged.txt in output, got: $output"
+}
+
+test_check_file_tokens_skips_binary_files() {
+    setup_repo
+    dd if=/dev/zero bs=25000 count=1 2>/dev/null >"$repo/image.bin"
+    git -C "$repo" add image.bin
+
+    run_check_file_tokens
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for oversized binary file, got $status: $output"
+}
+
+test_check_file_tokens_skips_excluded_files() {
+    setup_repo
+    mkdir -p "$repo/backend" "$repo/design"
+    write_text_bytes "$repo/Cargo.lock" 25000
+    write_text_bytes "$repo/backend/mix.lock" 25000
+    write_text_bytes "$repo/design/design.figcraft" 25000
+    write_text_bytes "$repo/design/figcraft.connect.json" 25000
+    git -C "$repo" add Cargo.lock backend/mix.lock design/design.figcraft design/figcraft.connect.json
+
+    run_check_file_tokens
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for excluded files over limit, got $status: $output"
+}
+
+test_check_file_tokens_skips_deleted_files() {
+    setup_repo
+    write_text_bytes "$repo/oversized.txt" 25000
+    git -C "$repo" add oversized.txt
+    git -C "$repo" commit -q -m "✨ Add oversized file"
+    git -C "$repo" rm -q oversized.txt
+
+    run_check_file_tokens
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for deleted oversized file, got $status: $output"
+}
+
+test_check_file_tokens_handles_non_ascii_paths_with_quotepath() {
+    setup_repo
+    git -C "$repo" config core.quotepath true
+    mkdir -p "$repo/docs"
+    write_text_bytes "$repo/docs/café.md" 20001
+    git -C "$repo" add "docs/café.md"
+
+    run_check_file_tokens
+
+    [[ $status -ne 0 ]] || fail "expected failure for oversized non-ASCII path"
+    [[ $output == *"docs/café.md"* ]] || fail "expected docs/café.md in output, got: $output"
 }
 
 # Plain arrays and `read` only: macOS ships bash 3.2, which has no `mapfile`.

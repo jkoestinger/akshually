@@ -5,7 +5,15 @@ set -euo pipefail
 # Warm `mix precommit` budget in milliseconds (CODING_STANDARDS.md).
 MIX_PRECOMMIT_BUDGET_MS=4000
 
+# Resolve sibling scripts without external `dirname`, so minimal PATH environments work.
+hook_dir=${0%/*}
+if [[ $hook_dir == "$0" ]]; then
+    hook_dir=.
+fi
+
 repo_root=$(git rev-parse --show-toplevel)
+
+"$hook_dir/check_file_tokens.sh"
 
 now_ms() {
     local ns

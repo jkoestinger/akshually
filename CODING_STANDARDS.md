@@ -125,11 +125,12 @@ The `akshually` binary is one Rust program: the Tauri shell, the CLI client agen
 
 Tracked git hooks in `.githooks/` run fast checks locally on every commit. `mix setup` in `backend/` activates them by setting `git config core.hooksPath .githooks` (or set it directly from the repo root):
 
-- `.githooks/pre-commit` filters by staged paths:
+- `.githooks/pre-commit` checks staged files:
+  - `.githooks/check_file_tokens.sh` runs on every commit and rejects any staged text file over 5,000 estimated tokens (20,000 bytes at ~4 bytes/token, excluding binary files, lockfiles, and `design/design.figcraft` / `design/figcraft.connect.json`), printing guidance on how to split it.
   - `backend/` changes run `mix precommit`, print its elapsed time, and emit a non-failing warning if it exceeds 4 seconds.
   - Rust changes run `cargo fmt --all --check` (not `cargo clippy`).
   - Shell script changes (`*.sh` and `.githooks/*`) run `shellcheck` on the staged scripts, or print a warning and skip when `shellcheck` is unavailable locally.
-  - Unrelated files (such as documentation-only commits) run none of the above.
+  - Unrelated files (such as documentation-only commits) run only the token check.
 - `.githooks/commit-msg` requires the subject line to start with an official gitmoji followed by a space and non-empty text (with `(#issue)` optional), bypassing `Merge`, `Revert`, `fixup!`, `squash!`, and `amend!` messages.
 
 CI (`.github/workflows/ci.yml`) runs the full checks below, and any warning fails the build. It runs them on macOS for main, and for a Pull Request only when it has the `ci:macos` label: GitHub's macOS runners are few, and a job that waits too long for one is cancelled. Give the label to a Pull Request that touches what differs between the platforms (the socket, paths, packaging, the shell).
@@ -154,7 +155,7 @@ For the Rust code:
 
 For the scripts:
 
-- `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/commit-msg .githooks/hooks_test.sh`.
+- `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/check_file_tokens.sh .githooks/commit-msg .githooks/hooks_test.sh`.
 - `packaging/install_test.sh` on Linux and macOS, plus its `installs_a_real_build` against the built binary.
 - `.githooks/hooks_test.sh` on Linux and macOS.
 
