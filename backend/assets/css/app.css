@@ -168,6 +168,9 @@
 .viewer .line-hit[data-hit=new] { left: calc(0.5rem + 5ch); }
 .viewer-sbs .line-hit[data-hit] { left: 0.5rem; }
 .viewer .line-hit:hover { background: var(--diff-hunk); }
+/* Draw focus rings inside flush elements so the file card's `overflow-clip` doesn't clip them (#169). */
+.viewer .line-hit:focus-visible,
+[data-file] article[tabindex="-1"]:focus { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .viewer .viewer-line-selected { outline: 1px solid var(--diff-gutter); outline-offset: -1px; }
 
 /* Side by side: a row is two cells, so a long line wraps and the row grows for both. */

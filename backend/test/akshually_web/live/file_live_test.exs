@@ -104,6 +104,24 @@ defmodule AkshuallyWeb.FileLiveTest do
   end
 
   describe "a file" do
+    test "clips its contents to its rounded border", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      assert has_element?(
+               view,
+               "section.rounded-box.border.border-base-300.overflow-clip" <> file("doc.md")
+             )
+    end
+
+    test "scrolls wide lines horizontally in stacked layout", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      render_hook(view, "near", %{"path" => "new.txt"})
+      render_async(view)
+
+      assert has_element?(view, file("new.txt") <> " .viewer.overflow-x-auto")
+    end
+
     test "is the section the Search scroll hook is on", %{conn: conn, session: session} do
       view = open(conn, session)
 

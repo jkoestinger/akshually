@@ -82,7 +82,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       data-folded={to_string(@folded)}
       data-current={current(@marks)}
       phx-hook=".SearchScroll"
-      class="rounded-box border border-base-300"
+      class="overflow-clip rounded-box border border-base-300"
     >
       <.file_header
         file={@file}
