@@ -30,7 +30,7 @@ defmodule Akshually.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test, check: :test]
+      preferred_envs: [precommit: :test, check: :test, muex: :test]
     ]
   end
 
@@ -55,6 +55,8 @@ defmodule Akshually.MixProject do
       {:boundary, "~> 0.12.1", runtime: false},
       {:sourceror, "~> 1.8", only: [:dev, :test]},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      # On-demand mutation testing for spotting gaps in ExUnit suites; not part of `mix check` or CI.
+      {:muex, "~> 0.13.2", only: [:dev, :test], runtime: false},
       {:ash_phoenix, "~> 2.0"},
       {:ash_sqlite, "~> 0.3"},
       {:ash, "~> 3.0"},

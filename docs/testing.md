@@ -20,3 +20,12 @@ Plus, for the pieces under them, the plain public function that owns the behavio
 - **Use real things where they're cheap.** Real throwaway git repositories, real temp directories (`@tag :tmp_dir`), the real database. There is no SQL sandbox: the database is the real one on its single connection, and `Akshually.DataCase` empties it before each test, so tests using it are not async. A socket path must stay short (macOS allows about 104 bytes), so use `Akshually.TestRepo.dir!/0`, not `@tag :tmp_dir`, for a directory that holds one. Fake only the boundaries: the Forge behaviour, the notifier, HTTP. A test never touches the network, real credentials, or the user's own config or state directories (the test env's state directory is a temp directory, see `config/test.exs`).
 - **Don't sleep to synchronise.** Wait on a message or a condition with a timeout (`assert_receive`, a polling helper). A short sleep is fine only to prove that something does _not_ happen.
 - **A bug fix starts with a failing test** at the seam where the bug shows.
+
+## Mutation testing
+
+`mix muex` is available on demand in `backend/` when writing or hardening tests to spot untested branches or edge cases. It is not part of `mix precommit`, `mix check`, or CI.
+
+- **Scope runs with `--files` and `--test-paths`.** Because tests exercise public seams, static dependency analysis misses most internal modules and would otherwise fall back to running the full suite.
+- **Relax the optimiser on small pattern-matched modules.** Pass `--no-optimize` or `--optimize-level conservative`; the default `balanced` optimiser can prune every mutant.
+- **Check a whole branch** with `mix muex --since main --preset ash --deadline-minutes 3 --timeout 60000`.
+- **Pin gaps at the public seams.** When a surviving mutant exposes a missing behaviour, add a test at the seam that owns it — don't add unit tests for internal modules just to kill a mutant.
