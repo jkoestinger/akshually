@@ -17,6 +17,23 @@ defmodule Akshually.SearchTest do
            ]
   end
 
+  test "finds matches in added, removed and context lines" do
+    files = [
+      %{
+        path: "a.rs",
+        lines: [
+          %{kind: :added, text: "foo", old: nil, new: 1},
+          %{kind: :removed, text: "foo", old: 1, new: nil},
+          %{kind: :context, text: "foo", old: 2, new: 2}
+        ]
+      }
+    ]
+
+    matches = Search.find(files, "foo")
+
+    assert [%{index: 0}, %{index: 1}, %{index: 2}] = matches
+  end
+
   test "does not look in hunk headers or notes" do
     files = [
       %{
@@ -41,6 +58,14 @@ defmodule Akshually.SearchTest do
       assert Search.step(3, 0, :next) == 1
       assert Search.step(3, 2, :next) == 0
       assert Search.step(3, 0, :previous) == 2
+    end
+
+    test "starts at the first match when no match is selected yet" do
+      next = Search.step(3, nil, :next)
+      previous = Search.step(3, nil, :previous)
+
+      assert next == 0
+      assert previous == 0
     end
 
     test "has nowhere to go without matches" do
