@@ -61,7 +61,7 @@ A **Template** is the arrangement of Organisms in the Window, with placeholder c
 Two more rules:
 
 - **One design component per function component**, and one shared component for markup that has none. Two function components that draw the same thing stay two components (the Thread and the Forge's Thread), with their differences drawn as they are.
-- **Markup that no template draws is a component anyway**, named after its glossary term, with a pointer for its link. The Loading bar is the only one: the topbar library draws it.
+- **Markup that no template draws is a component anyway**, named after its glossary term, with a pointer for its link. The Loading bar (drawn by the topbar library) and the Mermaid diagram (drawn by the `MermaidDiagrams` hook) are the two.
 
 The Icons are Atoms by these tests. They are built on the Tokens page, beside the variables they are drawn with, and their rows are in the Atoms table.
 

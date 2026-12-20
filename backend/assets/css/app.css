@@ -308,6 +308,7 @@
 /* Draft cards sit on base-200, so nested markdown code blocks lift back to base-100. */
 :is([data-sent], [data-left-out]) .markdown pre { background: var(--color-base-100); }
 
-/* Walkthrough Mermaid diagrams: scale SVG to fit the Step card width, scrolling horizontally if wider. */
-.mermaid-viewport svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+/* Walkthrough Mermaid diagrams: Mermaid's default useMaxWidth fits diagrams to the Step card,
+   while diagrams that declare a wider explicit width scroll horizontally inside .overflow-x-auto. */
+.mermaid-viewport svg { display: block; margin: 0 auto; height: auto; }
 .mermaid-source pre { margin: 0; background: var(--color-base-100); }

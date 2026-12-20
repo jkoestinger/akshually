@@ -1,15 +1,50 @@
-import "mermaid"
-
-// Disable auto-rendering on DOMContentLoaded: Mermaid diagrams are rendered explicitly
-// by the MermaidDiagrams LiveView hook inside Walkthrough Step bodies only.
-if (globalThis.mermaid) {
-  globalThis.mermaid.initialize({startOnLoad: false, securityLevel: "strict"})
+// Mermaid renders SVG styles from its own palette, so we map the Window's `data-theme`
+// ("dark" / "light") onto Mermaid's built-in "dark" and "default" themes.
+const MERMAID_BASE_CONFIG = {
+  startOnLoad: false,
+  securityLevel: "strict",
+  suppressErrorRendering: true,
+  dompurifyConfig: {
+    FORBID_TAGS: ["style", "img", "image", "audio", "video", "source", "track"],
+  },
 }
 
 let renderSequence = 0
+let mermaidLoadPromise = null
 
 function activeTheme() {
   return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "default"
+}
+
+function mermaidScriptSrc() {
+  const meta = document.querySelector("meta[name='mermaid-src']")
+  return (meta && meta.getAttribute("content")) || "/assets/js/mermaid.min.js"
+}
+
+function loadMermaid() {
+  if (globalThis.mermaid) return Promise.resolve(globalThis.mermaid)
+  if (mermaidLoadPromise) return mermaidLoadPromise
+
+  mermaidLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script")
+    script.src = mermaidScriptSrc()
+    script.async = true
+    script.onload = () => {
+      if (globalThis.mermaid) {
+        resolve(globalThis.mermaid)
+      } else {
+        mermaidLoadPromise = null
+        reject(new Error("Mermaid bundle loaded without exposing globalThis.mermaid"))
+      }
+    }
+    script.onerror = () => {
+      mermaidLoadPromise = null
+      reject(new Error(`Failed to load Mermaid bundle from ${script.src}`))
+    }
+    document.head.append(script)
+  })
+
+  return mermaidLoadPromise
 }
 
 function buildDiagramFrame(pre, code) {
@@ -42,7 +77,7 @@ function buildDiagramFrame(pre, code) {
   errorBanner.dataset.mermaidError = ""
 
   const errorText = document.createElement("span")
-  errorText.className = "font-mono text-xs break-words"
+  errorText.className = "font-mono break-words"
   errorBanner.append(errorText)
 
   const viewport = document.createElement("div")
@@ -120,14 +155,6 @@ export const MermaidDiagrams = {
     this._renderAll()
   },
 
-  updated() {
-    const before = this._diagrams.length
-    this._collectBlocks()
-    if (this._diagrams.length > before) {
-      this._renderAll()
-    }
-  },
-
   destroyed() {
     this._destroyed = true
     this._generation += 1
@@ -140,24 +167,25 @@ export const MermaidDiagrams = {
   _collectBlocks() {
     const blocks = this.el.querySelectorAll("pre > code.language-mermaid")
     for (const code of blocks) {
-      const pre = code.parentElement
-      if (!pre || pre.closest("[data-mermaid-diagram]")) continue
-      this._diagrams.push(buildDiagramFrame(pre, code))
+      this._diagrams.push(buildDiagramFrame(code.parentElement, code))
     }
   },
 
   async _renderAll() {
-    const mermaid = globalThis.mermaid
-    if (!mermaid) return
-
     const generation = ++this._generation
-    const theme = activeTheme()
 
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      theme,
-    })
+    let mermaid
+    try {
+      mermaid = await loadMermaid()
+    } catch (err) {
+      if (this._destroyed || generation !== this._generation) return
+      for (const item of this._diagrams) applyError(item, err)
+      return
+    }
+
+    if (this._destroyed || generation !== this._generation) return
+
+    mermaid.initialize({...MERMAID_BASE_CONFIG, theme: activeTheme()})
 
     for (const item of this._diagrams) {
       if (this._destroyed || generation !== this._generation) return
@@ -172,9 +200,6 @@ export const MermaidDiagrams = {
         item.toggleBtn.classList.remove("hidden")
         applyMode(item)
       } catch (err) {
-        // Mermaid v11 may leave a temporary error container attached to document.body on syntax errors.
-        const stray = document.getElementById(`d${renderId}`)
-        if (stray) stray.remove()
         if (this._destroyed || generation !== this._generation) return
 
         applyError(item, err)

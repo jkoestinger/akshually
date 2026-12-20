@@ -170,7 +170,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :class, :any, default: nil, doc: "extra classes such as muted text colour"
   attr :rest, :global
 
-  @doc "The Markdown body: a Comment's markdown body rendered safely, with raw HTML dropped."
+  @doc "The Markdown body: a Comment's or Walkthrough Step's markdown body rendered safely, with raw HTML dropped."
   @spec markdown_body(map()) :: Phoenix.LiveView.Rendered.t()
   def markdown_body(assigns) do
     ~H"""

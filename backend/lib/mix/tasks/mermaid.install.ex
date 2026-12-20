@@ -4,7 +4,8 @@ defmodule Mix.Tasks.Mermaid.Install do
   @moduledoc """
   Downloads the pinned prebuilt `mermaid.min.js` bundle from the npm registry,
   verifies its SHA-256 checksums, and writes it to `_build/mermaid.min.js` so
-  esbuild can bundle it completely offline with no Node/npm toolchain.
+  asset builds can copy it into `priv/static/assets/js/` for offline lazy
+  loading with no Node/npm toolchain.
 
   Pass `--if-missing` to skip downloading when `_build/mermaid.min.js` already
   exists with the expected checksum.
@@ -17,15 +18,11 @@ defmodule Mix.Tasks.Mermaid.Install do
   @url "https://registry.npmjs.org/mermaid/-/mermaid-#{@version}.tgz"
   @tarball_sha256 "b9accb9553f706e775428b80fdc12995a1531aef4d176341fd2e4642cfcc2d4d"
   @bundle_sha256 "71dc54e481779b526de5e615c2eb00c99fa5acb75da9c5524d02e333d2fda89a"
-  @bundle_entry ~c"package/dist/mermaid.min.js"
+  @tar_entry "package/dist/mermaid.min.js"
 
   # Generous network timeouts for downloading the ~2.8 MB bundle on slower connections.
   @timeout 120_000
   @connect_timeout 15_000
-
-  @doc "Returns the pinned Mermaid version."
-  @spec version() :: String.t()
-  def version, do: @version
 
   @doc "Returns the path under `_build/` where the prebuilt Mermaid bundle is stored."
   @spec bundle_path() :: String.t()
@@ -38,32 +35,44 @@ defmodule Mix.Tasks.Mermaid.Install do
   @impl Mix.Task
   def run(args) do
     {opts, _rest} = OptionParser.parse!(args, strict: [if_missing: :boolean])
-    dest = bundle_path()
+    install(bundle_path(), opts)
+  end
 
-    if Keyword.get(opts, :if_missing, false) and valid_bundle?(dest) do
+  @doc """
+  Installs the Mermaid bundle to `dest`.
+
+  Accepts `:if_missing` to skip downloading when `dest` already matches the expected
+  SHA-256 digest, plus `:fetch`, `:tarball_sha256`, and `:bundle_sha256` overrides
+  for tests.
+  """
+  @spec install(Path.t(), keyword()) :: :ok
+  def install(dest, opts \\ []) do
+    bundle_sha256 = Keyword.get(opts, :bundle_sha256, @bundle_sha256)
+
+    if Keyword.get(opts, :if_missing, false) and valid_bundle?(dest, bundle_sha256) do
       :ok
     else
-      install!(dest)
+      fetch = Keyword.get(opts, :fetch, &fetch!/1)
+      tarball_sha256 = Keyword.get(opts, :tarball_sha256, @tarball_sha256)
+
+      download_and_extract!(dest, fetch, tarball_sha256, bundle_sha256)
     end
   end
 
-  defp valid_bundle?(path) do
+  defp valid_bundle?(path, expected_sha256) do
     case File.read(path) do
-      {:ok, content} -> sha256(content) == @bundle_sha256
+      {:ok, content} -> sha256(content) == expected_sha256
       {:error, _reason} -> false
     end
   end
 
-  defp install!(dest) do
-    {:ok, _} = Application.ensure_all_started(:inets)
-    {:ok, _} = Application.ensure_all_started(:ssl)
-
+  defp download_and_extract!(dest, fetch, tarball_sha256, bundle_sha256) do
     Mix.shell().info("Downloading mermaid #{@version} from #{@url}")
-    tarball = fetch!(@url)
-    verify_sha256!(tarball, @tarball_sha256, "mermaid-#{@version}.tgz")
+    tarball = fetch.(@url)
+    verify_sha256!(tarball, tarball_sha256, "mermaid-#{@version}.tgz")
 
     bundle = extract_bundle!(tarball)
-    verify_sha256!(bundle, @bundle_sha256, "package/dist/mermaid.min.js")
+    verify_sha256!(bundle, bundle_sha256, @tar_entry)
 
     File.mkdir_p!(Path.dirname(dest))
     tmp = dest <> ".tmp"
@@ -75,6 +84,9 @@ defmodule Mix.Tasks.Mermaid.Install do
   end
 
   defp fetch!(url) do
+    {:ok, _} = Application.ensure_all_started(:inets)
+    {:ok, _} = Application.ensure_all_started(:ssl)
+
     host = url |> URI.parse() |> Map.fetch!(:host) |> String.to_charlist()
 
     http_opts = [
@@ -101,12 +113,14 @@ defmodule Mix.Tasks.Mermaid.Install do
   end
 
   defp extract_bundle!(tarball) do
-    case :erl_tar.extract({:binary, tarball}, [:compressed, :memory, {:files, [@bundle_entry]}]) do
-      {:ok, [{@bundle_entry, bundle}]} ->
+    entry = String.to_charlist(@tar_entry)
+
+    case :erl_tar.extract({:binary, tarball}, [:compressed, :memory, {:files, [entry]}]) do
+      {:ok, [{^entry, bundle}]} ->
         bundle
 
       other ->
-        Mix.raise("failed to extract package/dist/mermaid.min.js from tarball: #{inspect(other)}")
+        Mix.raise("failed to extract #{@tar_entry} from tarball: #{inspect(other)}")
     end
   end
 
