@@ -34,6 +34,12 @@ defmodule Akshually.Reviewing.Wire do
   def round(%Round{number: number, session_id: session_id} = round) do
     session = Reviewing.get_session!(session_id)
 
+    walkthroughs_by_thread =
+      session
+      |> Reviewing.walkthroughs()
+      |> Enum.filter(& &1.requested_by_thread_id)
+      |> Enum.group_by(& &1.requested_by_thread_id, &Reviewing.walkthrough_id/1)
+
     threads =
       for {thread, comments} <- Reviewing.round_threads(round) do
         base = %{
@@ -43,12 +49,15 @@ defmodule Akshually.Reviewing.Wire do
           comments: Enum.map(comments, &comment(&1, number))
         }
 
+        linked = Map.get(walkthroughs_by_thread, thread.id, [])
+
         # The CLI reads what is missing as unset: not Resolved, not Outdated, not Reopened.
         base
         |> put_if(:resolved, thread.resolved_by)
         |> put_if(:reopened, thread.reopened_round_id == round.id || nil)
         |> put_if(:outdated, thread.outdated || nil)
         |> put_if(:walkthrough_requested, thread.walkthrough_requested || nil)
+        |> put_if(:walkthroughs, if(linked != [], do: linked))
       end
 
     %{outcome: :round, number: number, threads: threads}

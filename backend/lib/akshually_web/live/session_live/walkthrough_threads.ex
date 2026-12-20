@@ -10,6 +10,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughThreads do
 
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Thread
   alias Akshually.Reviewing.Walkthrough
 
   @typedoc "Walkthrough Threads partitioned by Anchor level and Outdated state."
@@ -65,7 +66,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughThreads do
 
   attr :threads, :list, required: true
   attr :walkthrough, Walkthrough, default: nil
-  attr :requested_by_thread, :map, default: nil
+  attr :requested_by_thread, Thread, default: nil
   attr :composer, :map, default: nil
   attr :editing, :string, default: nil
   attr :session, Session, required: true

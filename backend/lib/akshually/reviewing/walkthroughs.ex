@@ -6,6 +6,7 @@ defmodule Akshually.Reviewing.Walkthroughs do
 
   require Ash.Query
 
+  alias Akshually.Forge
   alias Akshually.Git
   alias Akshually.PubSub
   alias Akshually.Repo
@@ -19,6 +20,7 @@ defmodule Akshually.Reviewing.Walkthroughs do
   alias Akshually.Reviewing.Walkthrough
   alias Akshually.Reviewing.WalkthroughDocument
   alias Akshually.Reviewing.WalkthroughPointers
+  alias Akshually.Reviewing.WalkthroughRevisions
 
   @doc "How the agent and the Window name `walkthrough`: `W1`, `W2`, …"
   @spec walkthrough_id(Walkthrough.t()) :: String.t()
@@ -60,15 +62,11 @@ defmodule Akshually.Reviewing.Walkthroughs do
   def open_walkthrough(cwd, doc) when is_map(doc) do
     with {:ok, validated} <- WalkthroughDocument.validate(doc, :standalone),
          {:ok, repo} <- Git.toplevel(cwd),
-         {:ok, branch} <- Git.branch(repo),
-         {:ok, session} <-
-           Reviewing.open_walkthrough_session(%{
-             repo: repo,
-             branch: branch,
-             title: validated.title
-           }),
-         {:ok, walkthrough} <- create_walkthrough(session, 1, validated, nil) do
-      {:ok, {session, walkthrough}}
+         {:ok, branch} <- Git.branch(repo) do
+      # Capture excerpts outside the SQLite write transaction so disk I/O never holds the lock.
+      draft_session = %Session{source: :walkthrough, repo: repo, branch: branch}
+      prepared = WalkthroughRevisions.prepare_steps(validated.steps, draft_session, nil)
+      WalkthroughRevisions.commit_open(repo, branch, validated, prepared)
     end
   end
 
@@ -80,9 +78,11 @@ defmodule Akshually.Reviewing.Walkthroughs do
   given, e.g. `"W1"`) on a local Review Session (`cwd`) or a Pull Request Review Session
   (`{:pr, url}`).
 
-  When called on a local branch with no open Review Session yet, opens one in the agent's
-  Turn without setting `agent`, so a subsequent `draft` (`:co_reviewer`) or `review`
-  (`:author`) locks the role cleanly. Blocks on `git` or the Forge.
+  When called on a local branch with no open Review Session yet (and neither `opts[:id]` nor
+  `opts[:thread]` is given), opens one in the agent's Turn without setting `agent`, so a
+  subsequent `draft` (`:co_reviewer`) or `review` (`:author`) locks the role cleanly. When
+  `opts[:id]` or `opts[:thread]` is given, requires an existing open Session. Blocks on
+  `git` or the Forge.
   """
   @spec attach_walkthrough(Path.t() | {:pr, String.t()}, map(), keyword()) ::
           {:ok, {Session.t(), Walkthrough.t()}}
@@ -91,11 +91,22 @@ defmodule Akshually.Reviewing.Walkthroughs do
 
   def attach_walkthrough(target, doc, opts) when is_map(doc) do
     with {:ok, validated} <- WalkthroughDocument.validate(doc, :review),
-         {:ok, session} <- open_review_session(target),
-         {:ok, requested_by_thread_id} <- resolve_requested_thread(session, opts[:thread]),
+         {:ok, walkthrough_number} <- parse_optional_id(opts[:id], "W", "Walkthrough"),
+         {:ok, thread_number} <- parse_optional_id(opts[:thread], "T", "Thread"),
+         must_exist? = not is_nil(walkthrough_number) or not is_nil(thread_number),
+         {:ok, session} <- resolve_review_session(target, must_exist?),
+         {:ok, requested_by_thread_id} <- resolve_requested_thread(session, thread_number),
          changeset = maybe_load_changeset(session, validated.steps),
+         # Capture excerpts outside the session lock and DB transaction.
+         prepared = WalkthroughRevisions.prepare_steps(validated.steps, session, changeset),
          {:ok, walkthrough} <-
-           upsert_walkthrough(session, validated, changeset, opts[:id], requested_by_thread_id) do
+           upsert_walkthrough(
+             session,
+             validated,
+             prepared,
+             walkthrough_number,
+             requested_by_thread_id
+           ) do
       PubSub.broadcast("session:" <> session.id, "walkthrough", %{id: walkthrough.id})
       {:ok, {session, walkthrough}}
     end
@@ -118,8 +129,8 @@ defmodule Akshually.Reviewing.Walkthroughs do
          {:ok, %Session{} = session} <- load_open_walkthrough_session(session_id),
          %Walkthrough{} = current <- walkthrough(session) do
       # Capture excerpts outside the SQLite write transaction so disk I/O never holds the lock.
-      prepared = prepare_steps(validated.steps, session, nil)
-      commit_revision(session, current, validated, prepared, retitle?: true)
+      prepared = WalkthroughRevisions.prepare_steps(validated.steps, session, nil)
+      WalkthroughRevisions.commit_revision(session, current, validated, prepared, retitle?: true)
     else
       nil -> {:error, "Session #{session_id} has no Walkthrough"}
       {:error, _} = error -> error
@@ -207,12 +218,13 @@ defmodule Akshually.Reviewing.Walkthroughs do
           path: path,
           start: first,
           end: last
-        }
+        } = anchor
       )
       when is_binary(path) and is_integer(first) and is_integer(last) do
     with {:ok, wt} <- find_walkthrough(session, wt_id),
          {:ok, step} <- find_step(wt, step_id),
-         {:ok, excerpt} <- step_lines_excerpt(session, step, path, first, last) do
+         side = anchor[:side] || infer_pointer_side(step, path, first, last),
+         {:ok, excerpt} <- step_lines_excerpt(session, step, path, first, last, side) do
       {:ok,
        %{
          walkthrough_id: wt.id,
@@ -236,6 +248,37 @@ defmodule Akshually.Reviewing.Walkthroughs do
   end
 
   # --- Review Session attachment ---
+
+  defp resolve_review_session(target, false), do: open_review_session(target)
+  defp resolve_review_session(target, true), do: find_existing_review_session(target)
+
+  defp find_existing_review_session({:pr, url}) when is_binary(url) do
+    with {:ok, {host, place}} <- Forge.locate(url) do
+      found =
+        host.host
+        |> String.downcase()
+        |> Reviewing.pull_request_sessions!(place.number)
+        |> Enum.find(&(String.downcase(&1.repo) == String.downcase(place.repo)))
+
+      case found do
+        nil -> {:error, "no Session on #{url}"}
+        %Session{ending: nil} = session -> {:ok, session}
+        %Session{} -> {:error, :ended}
+      end
+    end
+  end
+
+  defp find_existing_review_session(cwd) when is_binary(cwd) do
+    with {:ok, repo} <- Git.toplevel(cwd),
+         {:ok, branch} <- Git.branch(repo) do
+      case Reviewing.current_session(repo, branch) do
+        {:ok, nil} -> {:error, "no Session for #{repo} on branch #{branch}"}
+        {:ok, %Session{ending: nil} = session} -> {:ok, session}
+        {:ok, %Session{}} -> {:error, :ended}
+        {:error, error} -> {:error, error}
+      end
+    end
+  end
 
   defp open_review_session({:pr, url}) when is_binary(url) do
     case PullRequests.open_co_review(url) do
@@ -280,31 +323,71 @@ defmodule Akshually.Reviewing.Walkthroughs do
     end
   end
 
+  defp parse_optional_id(nil, _prefix, _label), do: {:ok, nil}
+
+  defp parse_optional_id(value, prefix, label) when is_binary(value) do
+    case parse_prefixed_id(value, prefix) do
+      {:ok, number} -> {:ok, number}
+      :error -> {:error, "#{label} ID `#{value}` must look like `#{prefix}1`"}
+    end
+  end
+
+  defp parse_optional_id(other, prefix, label),
+    do: {:error, "#{label} ID `#{inspect(other)}` must look like `#{prefix}1`"}
+
+  defp parse_prefixed_id(value, prefix) when is_binary(value) do
+    prefix_len = byte_size(prefix)
+
+    case value do
+      <<^prefix::binary-size(^prefix_len), digits::binary>> ->
+        case Integer.parse(digits) do
+          {number, ""} when number >= 1 -> {:ok, number}
+          _ -> :error
+        end
+
+      _other ->
+        :error
+    end
+  end
+
   defp resolve_requested_thread(_session, nil), do: {:ok, nil}
 
-  defp resolve_requested_thread(session, thread_ref) when is_binary(thread_ref) do
-    with {:ok, number} <- parse_thread_id(thread_ref),
-         %Thread{id: id} <- Enum.find(Reviewing.threads(session), &(&1.number == number)) do
-      {:ok, id}
-    else
-      :error -> {:error, "Thread ID `#{thread_ref}` must look like `T1`"}
-      nil -> {:error, "no Thread #{thread_ref} in this Session"}
+  defp resolve_requested_thread(session, number) when is_integer(number) do
+    case Enum.find(Reviewing.threads(session), &(&1.number == number)) do
+      %Thread{id: id} -> {:ok, id}
+      nil -> {:error, "no Thread T#{number} in this Session"}
     end
   end
 
-  defp resolve_requested_thread(_session, other),
-    do: {:error, "Thread ID `#{inspect(other)}` must look like `T1`"}
-
-  defp parse_thread_id("T" <> digits) do
-    case Integer.parse(digits) do
-      {number, ""} when number >= 1 -> {:ok, number}
-      _ -> :error
-    end
+  defp with_session_lock(session_id, fun) do
+    lock = {{Reviewing, :session_walkthrough, session_id}, self()}
+    :global.trans(lock, fun, [node()], :infinity)
   end
 
-  defp parse_thread_id(_other), do: :error
+  defp upsert_walkthrough(session, validated, prepared, nil, requested_by_thread_id) do
+    with_session_lock(session.id, fn ->
+      Repo.transaction(fn ->
+        insert_next_walkthrough(session, validated, prepared, requested_by_thread_id)
+      end)
+    end)
+  end
 
-  defp upsert_walkthrough(session, validated, changeset, nil, requested_by_thread_id) do
+  defp upsert_walkthrough(session, validated, prepared, number, _requested_by_thread_id)
+       when is_integer(number) do
+    with_session_lock(session.id, fn ->
+      case Enum.find(walkthroughs(session), &(&1.number == number)) do
+        %Walkthrough{} = existing ->
+          WalkthroughRevisions.commit_revision(session, existing, validated, prepared,
+            retitle?: false
+          )
+
+        nil ->
+          {:error, "no Walkthrough W#{number} in this Session"}
+      end
+    end)
+  end
+
+  defp insert_next_walkthrough(session, validated, prepared, requested_by_thread_id) do
     next_number =
       session
       |> walkthroughs()
@@ -312,31 +395,17 @@ defmodule Akshually.Reviewing.Walkthroughs do
       |> Enum.max(fn -> 0 end)
       |> Kernel.+(1)
 
-    create_walkthrough(session, next_number, validated, changeset, requested_by_thread_id)
-  end
-
-  defp upsert_walkthrough(session, validated, changeset, id, _requested_by_thread_id)
-       when is_binary(id) do
-    with {:ok, number} <- parse_walkthrough_id(id),
-         %Walkthrough{} = existing <- Enum.find(walkthroughs(session), &(&1.number == number)) do
-      prepared = prepare_steps(validated.steps, session, changeset)
-      commit_revision(session, existing, validated, prepared, retitle?: false)
-    else
-      :error -> {:error, "Walkthrough ID `#{id}` must look like `W1`"}
-      nil -> {:error, "no Walkthrough #{id} in this Session"}
+    case WalkthroughRevisions.insert_with_steps(
+           session,
+           next_number,
+           validated,
+           prepared,
+           requested_by_thread_id
+         ) do
+      {:ok, walkthrough} -> walkthrough
+      {:error, error} -> Repo.rollback(error)
     end
   end
-
-  defp parse_walkthrough_id("W" <> digits) do
-    case Integer.parse(digits) do
-      {number, ""} when number >= 1 -> {:ok, number}
-      _ -> :error
-    end
-  end
-
-  defp parse_walkthrough_id(_other), do: :error
-
-  # --- Revision internals ---
 
   defp load_open_walkthrough_session(session_id) do
     case Reviewing.get_session(session_id) do
@@ -347,168 +416,18 @@ defmodule Akshually.Reviewing.Walkthroughs do
     end
   end
 
-  defp prepare_steps(steps, session, changeset) do
-    Enum.map(steps, fn step ->
-      pointers =
-        Enum.map(step.pointers, &WalkthroughPointers.capture_excerpt(&1, session, changeset))
+  # --- Anchor helpers ---
 
-      %{step | pointers: pointers}
-    end)
-  end
-
-  defp commit_revision(session, current, validated, prepared, opts) do
-    case Repo.transaction(fn -> apply_revision(session, current, validated, prepared, opts) end) do
-      {:ok, {:ok, updated, notifications}} ->
-        Ash.Notifier.notify(notifications)
-        {:ok, updated}
-
-      {:ok, {:error, error}} ->
-        {:error, error}
-
-      {:error, error} ->
-        {:error, error}
-    end
-  end
-
-  defp apply_revision(session, current, validated, prepared_steps, opts) do
-    existing_by_id = Map.new(current.steps, &{&1.step_id, &1})
-    new_ids = MapSet.new(prepared_steps, & &1.step_id)
-    removed = Enum.reject(current.steps, &MapSet.member?(new_ids, &1.step_id))
-
-    with {:ok, updated_wt} <-
-           current
-           |> Ash.Changeset.for_update(:revise, %{
-             title: validated.title,
-             summary: validated.summary
-           })
-           |> Ash.update(),
-         {:ok, thread_notifications} <- outdate_and_remove_steps(current, removed),
-         {:ok, steps} <- upsert_steps(updated_wt, existing_by_id, prepared_steps),
-         {:ok, session_notifications} <- maybe_retitle(session, validated.title, opts[:retitle?]) do
-      {:ok, %{updated_wt | steps: steps}, thread_notifications ++ session_notifications}
-    else
-      {:error, error} -> Repo.rollback(error)
-    end
-  end
-
-  defp maybe_retitle(session, title, true) do
-    case session
-         |> Ash.Changeset.for_update(:retitle, %{title: title})
-         |> Ash.update(return_notifications?: true) do
-      {:ok, _session, notifications} -> {:ok, notifications}
-      {:error, error} -> {:error, error}
-    end
-  end
-
-  defp maybe_retitle(_session, _title, _false), do: {:ok, []}
-
-  defp outdate_and_remove_steps(walkthrough, removed) do
-    Enum.reduce_while(removed, {:ok, []}, fn step, {:ok, acc} ->
-      with {:ok, notifications} <- mark_step_threads_outdated(walkthrough.id, step),
-           :ok <- step |> Ash.Changeset.for_destroy(:remove) |> Ash.destroy() do
-        {:cont, {:ok, acc ++ notifications}}
-      else
-        {:error, error} -> {:halt, {:error, error}}
-      end
-    end)
-  end
-
-  defp mark_step_threads_outdated(walkthrough_id, step) do
-    threads =
-      Thread
-      |> Ash.Query.filter(walkthrough_id == ^walkthrough_id and step_id == ^step.step_id)
-      |> Ash.read!()
-
-    Enum.reduce_while(threads, {:ok, []}, fn thread, {:ok, acc} ->
-      excerpt =
-        if thread.kind == :step and thread.excerpt == "", do: step.title, else: thread.excerpt
-
-      case thread
-           |> Ash.Changeset.for_update(:mark_step_outdated, %{outdated: true, excerpt: excerpt})
-           |> Ash.update(return_notifications?: true) do
-        {:ok, _updated, notifications} -> {:cont, {:ok, acc ++ notifications}}
-        {:error, error} -> {:halt, {:error, error}}
-      end
-    end)
-  end
-
-  defp upsert_steps(walkthrough, existing_by_id, prepared_steps) do
-    prepared_steps
-    |> Enum.with_index(1)
-    |> Enum.reduce_while({:ok, []}, fn {step_spec, position}, {:ok, acc} ->
-      result =
-        case Map.get(existing_by_id, step_spec.step_id) do
-          nil ->
-            Step
-            |> Ash.Changeset.for_create(:create, %{
-              walkthrough_id: walkthrough.id,
-              step_id: step_spec.step_id,
-              position: position,
-              title: step_spec.title,
-              body: step_spec.body,
-              pointers: step_spec.pointers,
-              visited: false
-            })
-            |> Ash.create()
-
-          existing ->
-            existing
-            |> Ash.Changeset.for_update(:revise, %{
-              position: position,
-              title: step_spec.title,
-              body: step_spec.body,
-              pointers: step_spec.pointers
-            })
-            |> Ash.update()
-        end
-
-      case result do
-        {:ok, saved} -> {:cont, {:ok, [saved | acc]}}
-        {:error, error} -> {:halt, {:error, error}}
-      end
-    end)
-    |> case do
-      {:ok, saved} -> {:ok, Enum.reverse(saved)}
-      error -> error
-    end
-  end
-
-  # --- Creation & Anchor helpers ---
-
-  defp create_walkthrough(
-         session,
-         number,
-         validated,
-         changeset,
-         requested_by_thread_id \\ nil
-       ) do
-    prepared = prepare_steps(validated.steps, session, changeset)
-
-    with {:ok, walkthrough} <-
-           Walkthrough
-           |> Ash.Changeset.for_create(:create, %{
-             session_id: session.id,
-             number: number,
-             title: validated.title,
-             summary: validated.summary,
-             requested_by_thread_id: requested_by_thread_id
-           })
-           |> Ash.create(),
-         {:ok, steps} <- upsert_steps(walkthrough, %{}, prepared) do
-      {:ok, %{walkthrough | steps: steps}}
-    end
-  end
-
-  defp find_walkthrough(session, "W" <> digits) do
-    case Integer.parse(digits) do
-      {number, ""} when number >= 1 ->
+  defp find_walkthrough(session, wt_id) when is_binary(wt_id) do
+    case parse_prefixed_id(wt_id, "W") do
+      {:ok, number} ->
         case Enum.find(walkthroughs(session), &(&1.number == number)) do
           nil -> {:error, "no Walkthrough W#{number} in this Session"}
           wt -> {:ok, wt}
         end
 
-      _other ->
-        {:error, "invalid Walkthrough ID `W#{digits}`"}
+      :error ->
+        {:error, "invalid Walkthrough ID `#{wt_id}`"}
     end
   end
 
@@ -523,7 +442,7 @@ defmodule Akshually.Reviewing.Walkthroughs do
 
   defp find_step(_walkthrough, step_id), do: {:error, "invalid Step ID `#{inspect(step_id)}`"}
 
-  defp step_lines_excerpt(session, step, path, first, last) do
+  defp step_lines_excerpt(session, step, path, first, last, side) do
     cond do
       first < 1 or first > last ->
         {:error, "#{path} has no lines #{first}-#{last}"}
@@ -532,7 +451,26 @@ defmodule Akshually.Reviewing.Walkthroughs do
         {:error, "#{path} is not pointed to by Step `#{step.step_id}`"}
 
       true ->
-        WalkthroughPointers.read_line_slice(session, path, first, last)
+        WalkthroughPointers.read_line_slice(session, path, first, last, side)
+    end
+  end
+
+  defp infer_pointer_side(step, path, first, last) do
+    matching = Enum.filter(step.pointers, &(&1["path"] == path))
+
+    cond do
+      Enum.any?(
+        matching,
+        &(&1["kind"] == "diff" and &1["side"] == "old" and first >= &1["start_line"] and
+              last <= &1["end_line"])
+      ) ->
+        :old
+
+      matching != [] and Enum.all?(matching, &(&1["kind"] == "diff" and &1["side"] == "old")) ->
+        :old
+
+      true ->
+        :new
     end
   end
 end

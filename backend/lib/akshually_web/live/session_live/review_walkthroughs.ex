@@ -12,8 +12,10 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
 
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Thread
   alias AkshuallyWeb.SessionLive.FileViewer
   alias AkshuallyWeb.SessionLive.Threads
+  alias AkshuallyWeb.SessionLive.WalkthroughThreads
   alias AkshuallyWeb.SessionLive.WalkthroughView
 
   @type socket :: Phoenix.LiveView.Socket.t()
@@ -175,8 +177,18 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
     |> Enum.group_by(& &1.requested_by_thread_id)
   end
 
+  @doc "Computes Walkthrough Thread partitions and link maps for `Show.render/1`."
+  @spec view_assigns(map()) :: keyword()
+  def view_assigns(assigns) do
+    [
+      wt_threads: WalkthroughThreads.partition(assigns.threads, assigns.walkthrough),
+      walkthroughs_by_thread: by_thread(assigns.walkthroughs),
+      requested_by_thread: requested_by_thread(assigns.walkthrough, assigns.threads)
+    ]
+  end
+
   @doc "The Thread that triggered `walkthrough`, if any, looked up in `threads`."
-  @spec requested_by_thread(Reviewing.Walkthrough.t() | nil, [map()]) :: map() | nil
+  @spec requested_by_thread(Reviewing.Walkthrough.t() | nil, [Thread.t()]) :: Thread.t() | nil
   def requested_by_thread(%{requested_by_thread_id: id}, threads) when is_binary(id),
     do: Enum.find(threads, &(&1.id == id))
 
@@ -187,7 +199,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   attr :resolved_pointers, :list, required: true
   attr :session, Session, required: true
   attr :wt_threads, :map, required: true
-  attr :requested_by_thread, :map, default: nil
+  attr :requested_by_thread, Thread, default: nil
   attr :composer, :map, default: nil
   attr :editing, :string, default: nil
 
@@ -234,9 +246,10 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
     <aside
       id="review-mode-switcher"
       aria-label="Review views"
-      class="rounded-box border border-base-300 bg-base-100 p-2"
+      class="rounded-box border border-base-300 bg-base-100 p-3 self-start"
     >
-      <ul class="menu menu-horizontal w-full flex-wrap gap-1 p-0">
+      <h2 class="mb-2 text-sm font-semibold text-base-content/70">Views</h2>
+      <ul class="menu w-full gap-1 p-0">
         <li>
           <button
             type="button"
@@ -264,9 +277,9 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
               @review_mode == {:walkthrough, wt.id} && "menu-active"
             ]}
           >
-            <span class="font-mono text-xs opacity-70">{label}</span>
-            <span class="truncate">{wt.title}</span>
-            <span data-walkthrough-progress class="badge badge-outline badge-xs">
+            <span class="font-mono text-xs text-base-content/70">{label}</span>
+            <span class="min-w-0 truncate">{wt.title}</span>
+            <span data-walkthrough-progress class="badge badge-outline badge-xs shrink-0">
               {visited}/{total}
             </span>
           </button>

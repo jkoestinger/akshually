@@ -127,14 +127,7 @@ defmodule Akshually.Reviewing.Session do
       argument :untracked, :boolean
       validate attribute_equals(:ending, nil), message: "this Session has ended"
 
-      change fn changeset, _context ->
-        if is_nil(changeset.data.agent) do
-          Ash.Changeset.force_change_attribute(changeset, :agent, :author)
-        else
-          changeset
-        end
-      end
-
+      change Changes.EnsureAuthorAgent
       change Changes.SetReviewOptions
     end
 

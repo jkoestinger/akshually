@@ -233,9 +233,10 @@ defmodule Akshually.Forge.Http do
   @spec read_file(context(), String.t(), PullRequest.t(), String.t(), [header()]) ::
           String.t() | {:error, String.t()}
   def read_file(ctx, url, pr, path, headers \\ []) do
-    ctx
-    |> request(:get, url, headers)
-    |> file_text(path, &failure(ctx, &1, {:not_found, "#{pr.repo}: #{path}"}))
+    case fetch_file(ctx, url, pr, path, headers) do
+      {:ok, body} -> body
+      {:error, reason} -> {:error, Forge.error_message(reason)}
+    end
   end
 
   @doc """
@@ -318,19 +319,6 @@ defmodule Akshually.Forge.Http do
       {:ok, json, response.headers["etag"]}
     end
   end
-
-  defp file_text({:ok, %{status: status, body: body}}, _path, _refused)
-       when status in 200..299 and byte_size(body) <= @max_file,
-       do: body
-
-  defp file_text({:ok, %{status: status}}, path, _refused) when status in 200..299,
-    do: {:error, "#{path} is larger than akshually reads (#{div(@max_file, 1024 * 1024)} MB)"}
-
-  defp file_text({:ok, response}, _path, refused),
-    do: {:error, Forge.error_message(refused.(response))}
-
-  defp file_text({:error, reason}, _path, _refused),
-    do: {:error, Forge.error_message(reason)}
 
   defp charlists(headers) do
     Enum.map(headers, fn {name, value} ->

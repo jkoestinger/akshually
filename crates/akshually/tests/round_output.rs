@@ -385,3 +385,20 @@ fn a_walkthrough_requested_thread_is_marked_in_markdown_and_json() {
     assert_eq!(js["threads"][0]["walkthrough_requested"], true);
     assert_eq!(js["threads"][1]["walkthrough_requested"], true);
 }
+
+#[test]
+fn linked_walkthrough_ids_are_shown_in_markdown_and_json() {
+    let mut linked =
+        thread("T1", json!({ "kind": "file", "path": "lib.rs" }), "", json!([human("Add one more step.")]));
+    linked["walkthrough_requested"] = json!(true);
+    linked["walkthroughs"] = json!(["W1", "W2"]);
+
+    let printed = markdown(round(json!([linked.clone()])));
+    assert!(
+        printed.contains("## T1 · lib.rs, whole file · Walkthrough requested · Walkthrough: W1, W2\n"),
+        "{printed}"
+    );
+
+    let js = json_of(round(json!([linked])));
+    assert_eq!(js["threads"][0]["walkthroughs"], json!(["W1", "W2"]));
+}

@@ -8,10 +8,13 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
 
   use AkshuallyWeb, :html
 
-  alias Akshually.Markdown
+  import AkshuallyWeb.ThreadComponents, only: [markdown_body: 1]
+  import Phoenix.LiveView, only: [connected?: 1, start_async: 3]
+
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Walkthrough
+  alias AkshuallyWeb.SessionLive.WalkthroughPointerView
   alias AkshuallyWeb.SessionLive.WalkthroughThreads
   alias Phoenix.LiveView.AsyncResult
 
@@ -70,8 +73,20 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
   def refresh_pointers(%{assigns: %{walkthrough: nil}} = socket), do: socket
 
   def refresh_pointers(socket) do
-    resolve_active_pointers(socket, socket.assigns.session)
+    resolve_active_pointers(socket, socket.assigns.session, force: true)
   end
+
+  @doc "Applies the result of async pointer resolution, dropping stale in-flight results."
+  @spec pointers_resolved(socket(), {:ok, {reference(), [map()]}} | {:exit, term()}) :: socket()
+  def pointers_resolved(socket, {:ok, {ref, resolved}}) do
+    if socket.assigns[:pointer_request_ref] == ref do
+      assign(socket, :resolved_pointers, resolved)
+    else
+      socket
+    end
+  end
+
+  def pointers_resolved(socket, {:exit, _reason}), do: socket
 
   @doc "Selects the Step with `step_id`, marks it visited, and resolves its code pointers."
   @spec select_step(socket(), String.t()) :: socket()
@@ -156,6 +171,21 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
     wt_id = assigns.walkthrough && Reviewing.walkthrough_id(assigns.walkthrough)
     step_threads = (active && Map.get(assigns.partitioned.by_step, active.step_id, [])) || []
 
+    {threads_by_pointer, unplaced_line_threads} =
+      WalkthroughPointerView.assign_line_threads(
+        assigns.resolved_pointers,
+        step_line_threads(assigns.partitioned.by_step_lines, active)
+      )
+
+    composer_pointer =
+      active &&
+        WalkthroughPointerView.composer_pointer_index(
+          assigns.composer,
+          assigns.resolved_pointers,
+          wt_id,
+          active.step_id
+        )
+
     assigns =
       assign(assigns,
         steps: steps,
@@ -165,7 +195,10 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
         visited_count: visited_count,
         open?: open?,
         wt_id: wt_id,
-        step_threads: step_threads
+        step_threads: step_threads,
+        threads_by_pointer: threads_by_pointer,
+        unplaced_line_threads: unplaced_line_threads,
+        composer_pointer: composer_pointer
       )
 
     ~H"""
@@ -218,28 +251,31 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
         data-step-id={@active.step_id}
         class="min-w-0 space-y-4"
       >
-        <div class="rounded-box border border-base-300 bg-base-100 p-4 space-y-3">
+        <div class="rounded-box border border-base-300 bg-base-100 p-3 space-y-3">
           <div>
             <p class="text-xs font-semibold text-base-content/70">
               Step {@active.position} of {@total_steps}
             </p>
-            <h2 class="text-lg font-semibold">{@active.title}</h2>
+            <h2 class="text-base font-semibold">{@active.title}</h2>
           </div>
-          <div :if={@active.body != ""} class="markdown text-sm">
-            {raw(Markdown.to_html(@active.body))}
-          </div>
+          <.markdown_body :if={@active.body != ""} body={@active.body} class="text-sm" />
         </div>
 
-        <.code_pointer
+        <WalkthroughPointerView.code_pointer
           :for={{resolved, index} <- Enum.with_index(@resolved_pointers)}
           resolved={resolved}
           index={index}
           wt_id={@wt_id}
           step_id={@active.step_id}
-          line_threads={
-            Map.get(@partitioned.by_step_lines, {@active.step_id, resolved.pointer["path"]}, [])
-          }
-          composer={@composer}
+          line_threads={Map.get(@threads_by_pointer, index, [])}
+          composer={if @composer_pointer == index, do: @composer}
+          editing={@editing}
+          open?={@open?}
+        />
+
+        <WalkthroughThreads.line_threads
+          :if={@unplaced_line_threads != []}
+          threads={@unplaced_line_threads}
           editing={@editing}
           open?={@open?}
         />
@@ -310,168 +346,11 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
     """
   end
 
-  attr :resolved, :map, required: true
-  attr :index, :integer, required: true
-  attr :wt_id, :string, required: true
-  attr :step_id, :string, required: true
-  attr :line_threads, :list, required: true
-  attr :composer, :map, default: nil
-  attr :editing, :string, default: nil
-  attr :open?, :boolean, required: true
+  defp step_line_threads(_by_step_lines, nil), do: []
 
-  defp code_pointer(assigns) do
-    pointer = assigns.resolved.pointer
-    range = format_range(pointer["start_line"], pointer["end_line"])
-    visible_numbers = MapSet.new(assigns.resolved.lines, & &1.number)
-    by_line = Enum.group_by(assigns.line_threads, & &1.end_line)
-
-    unplaced_threads =
-      Enum.reject(assigns.line_threads, &MapSet.member?(visible_numbers, &1.end_line))
-
-    assigns =
-      assign(assigns,
-        pointer: pointer,
-        range: range,
-        by_line: by_line,
-        unplaced_threads: unplaced_threads
-      )
-
-    ~H"""
-    <section
-      data-pointer={@index}
-      class="rounded-box border border-base-300 bg-base-100 overflow-clip"
-    >
-      <header class="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 bg-base-200 px-3 py-2">
-        <div class="min-w-0">
-          <span class="font-mono text-xs font-semibold">
-            {@pointer["path"]}:{@range}
-          </span>
-          <p :if={@pointer["caption"]} class="text-xs text-base-content/70">
-            {@pointer["caption"]}
-          </p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button
-            :if={@pointer["kind"] == "diff" and not @resolved.outdated?}
-            type="button"
-            data-jump-to-diff={@pointer["path"]}
-            class="btn btn-ghost btn-xs"
-            phx-click="jump_to_diff"
-            phx-value-path={@pointer["path"]}
-            phx-value-side={@pointer["side"] || "new"}
-            phx-value-line={@pointer["start_line"]}
-          >
-            View in diff
-          </button>
-          <span :if={@resolved.outdated?} data-outdated class="badge badge-warning badge-sm">
-            Outdated
-          </span>
-        </div>
-      </header>
-
-      <%= if @resolved.outdated? do %>
-        <div class="p-3">
-          <.code_excerpt code={@resolved.excerpt} />
-        </div>
-      <% else %>
-        <div
-          :if={@resolved.can_expand_above?}
-          class="border-b border-base-300 bg-base-200/50 px-3 py-1"
-        >
-          <button
-            type="button"
-            data-expand="above"
-            class="btn btn-ghost btn-xs"
-            phx-click="expand_pointer"
-            phx-value-index={@index}
-            phx-value-direction="above"
-          >
-            <.icon name="hero-chevron-up" class="size-3" /> Show more lines above
-          </button>
-        </div>
-
-        <div class="viewer font-mono text-xs overflow-x-auto py-1">
-          <div :for={line <- @resolved.lines}>
-            <div
-              class="viewer-line relative"
-              data-line={line.number}
-              data-kind={Map.get(line, :kind, :context)}
-              data-target={to_string(line.target?)}
-              data-gutter={format_gutter(line.number)}
-            >
-              <button
-                :if={@open?}
-                type="button"
-                data-step-line={line.number}
-                aria-label={"Comment on line #{line.number}"}
-                class="viewer-line-button"
-                phx-click="select_step_line"
-                phx-value-walkthrough={@wt_id}
-                phx-value-step={@step_id}
-                phx-value-path={@pointer["path"]}
-                phx-value-line={line.number}
-              />
-              <span class="viewer-code">{raw(line.html)}</span>
-            </div>
-            <WalkthroughThreads.line_threads
-              threads={Map.get(@by_line, line.number, [])}
-              composer={line_composer(@composer, @wt_id, @step_id, @pointer["path"], line.number)}
-              editing={@editing}
-              open?={@open?}
-            />
-          </div>
-        </div>
-
-        <div
-          :if={@resolved.can_expand_below?}
-          class="border-t border-base-300 bg-base-200/50 px-3 py-1"
-        >
-          <button
-            type="button"
-            data-expand="below"
-            class="btn btn-ghost btn-xs"
-            phx-click="expand_pointer"
-            phx-value-index={@index}
-            phx-value-direction="below"
-          >
-            <.icon name="hero-chevron-down" class="size-3" /> Show more lines below
-          </button>
-        </div>
-      <% end %>
-
-      <WalkthroughThreads.line_threads
-        :if={@unplaced_threads != []}
-        threads={@unplaced_threads}
-        editing={@editing}
-        open?={@open?}
-      />
-    </section>
-    """
+  defp step_line_threads(by_step_lines, %{step_id: active_id}) do
+    for {{^active_id, _path}, list} <- by_step_lines, thread <- list, do: thread
   end
-
-  defp line_composer(
-         %{
-           anchor: %{
-             kind: :step_lines,
-             walkthrough: wt_id,
-             step: step_id,
-             path: path,
-             end: line
-           }
-         } = composer,
-         wt_id,
-         step_id,
-         path,
-         line
-       ),
-       do: composer
-
-  defp line_composer(_composer, _wt_id, _step_id, _path, _line), do: nil
-
-  defp format_range(line, line), do: "#{line}"
-  defp format_range(start_line, end_line), do: "#{start_line}-#{end_line}"
-
-  defp format_gutter(number), do: String.pad_leading(Integer.to_string(number), 4)
 
   defp maybe_mark_visited(nil, _step), do: nil
   defp maybe_mark_visited(walkthrough, nil), do: walkthrough
@@ -488,27 +367,70 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
     Enum.map(steps, fn s -> if s.id == visited.id, do: visited, else: s end)
   end
 
-  defp resolve_active_pointers(socket, session) do
-    walkthrough = socket.assigns.walkthrough
-    active_id = socket.assigns.active_step_id
+  defp resolve_active_pointers(socket, session, opts \\ []) do
+    active = active_step(socket.assigns)
+    cache_key = pointer_cache_key(socket.assigns, active)
+
+    cond do
+      pointer_cache_hit?(socket, cache_key, opts) ->
+        socket
+
+      active == nil or active.pointers == [] ->
+        assign(socket,
+          resolved_pointers: [],
+          pointer_cache_key: cache_key,
+          pointer_request_ref: nil
+        )
+
+      not connected?(socket) or waiting_for_changeset?(socket, active.pointers) ->
+        assign(socket, resolved_pointers: [], pointer_cache_key: nil, pointer_request_ref: nil)
+
+      true ->
+        start_pointer_resolution(socket, session, active, cache_key)
+    end
+  end
+
+  defp active_step(%{walkthrough: nil}), do: nil
+
+  defp active_step(%{walkthrough: wt, active_step_id: active_id}),
+    do: Enum.find(wt.steps, &(&1.step_id == active_id))
+
+  defp pointer_cache_key(assigns, active) do
+    wt_id = assigns.walkthrough && assigns.walkthrough.id
+    pointers = active && active.pointers
+    {wt_id, assigns.active_step_id, pointers, assigns.pointer_expansions, assigns[:generation]}
+  end
+
+  defp pointer_cache_hit?(socket, cache_key, opts) do
+    not Keyword.get(opts, :force, false) and
+      socket.assigns[:pointer_cache_key] == cache_key and
+      is_list(socket.assigns[:resolved_pointers])
+  end
+
+  defp start_pointer_resolution(socket, session, active, cache_key) do
+    ref = make_ref()
+    changeset = loaded_changeset(socket)
     expansions = socket.assigns.pointer_expansions
 
-    active = walkthrough && Enum.find(walkthrough.steps, &(&1.step_id == active_id))
+    socket
+    |> assign(pointer_cache_key: cache_key, pointer_request_ref: ref)
+    |> assign_new(:resolved_pointers, fn -> [] end)
+    |> start_async(:resolve_pointers, fn ->
+      {ref,
+       active.pointers
+       |> Enum.with_index()
+       |> Enum.map(&resolve_step_pointer(session, changeset, expansions, &1))}
+    end)
+  end
 
-    resolved =
-      case active do
-        nil ->
-          []
+  defp waiting_for_changeset?(socket, pointers) do
+    has_diff? = Enum.any?(pointers, &(&1["kind"] == "diff"))
 
-        step ->
-          changeset = loaded_changeset(socket)
-
-          step.pointers
-          |> Enum.with_index()
-          |> Enum.map(&resolve_step_pointer(session, changeset, expansions, &1))
-      end
-
-    assign(socket, :resolved_pointers, resolved)
+    has_diff? and
+      match?(
+        %AsyncResult{ok?: false, loading: loading} when not is_nil(loading),
+        socket.assigns[:changeset]
+      )
   end
 
   defp loaded_changeset(socket) do

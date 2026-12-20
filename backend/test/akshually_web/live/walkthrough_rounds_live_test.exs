@@ -75,6 +75,7 @@ defmodule AkshuallyWeb.WalkthroughRoundsLiveTest do
 
     # 3. Step-code-line Thread on verify step
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
     view |> element("[data-pointer='0'] [data-step-line='2']") |> render_click()
 
     assert has_element?(
@@ -188,6 +189,7 @@ defmodule AkshuallyWeb.WalkthroughRoundsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
 
     assert has_element?(view, "[data-pointer='0'] [data-outdated]", "Outdated")
     assert has_element?(view, "[data-pointer='0']", "def verify(token) do")

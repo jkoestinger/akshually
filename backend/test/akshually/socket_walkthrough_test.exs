@@ -489,4 +489,43 @@ defmodule Akshually.SocketWalkthroughTest do
     assert [%{requested_by_thread_id: thread_id}] = Reviewing.walkthroughs(session)
     assert thread_id == t1.id
   end
+
+  test "reconnecting to an already-acknowledged closed Walkthrough returns ended", %{
+    runtime_dir: dir,
+    repo: repo
+  } do
+    sock = open_walkthrough(dir, repo)
+    session = await_walkthrough_session()
+
+    {:ok, _closed} = Reviewing.abandon(session)
+    assert %{"ok" => %{"outcome" => "closed"}} = read(sock)
+    :ok = send_line(sock, %{v: @version, op: "ack"})
+    assert %{"ok" => %{}} = read(sock)
+    :gen_tcp.close(sock)
+
+    sock2 = connect(dir)
+    :ok = send_line(sock2, %{v: @version, op: "walkthrough", session: session.id})
+    assert %{"err" => %{"code" => "ended", "message" => "this Session has ended"}} = read(sock2)
+    :gen_tcp.close(sock2)
+  end
+
+  test "reply --session with a missing Session ID returns a clear no_session message", %{
+    runtime_dir: dir
+  } do
+    sock = connect(dir)
+
+    :ok =
+      send_line(sock, %{
+        v: @version,
+        op: "reply",
+        session: "missing-session-id",
+        thread: "T1",
+        body: "Hello"
+      })
+
+    assert %{"err" => %{"code" => "no_session", "message" => "no Session missing-session-id"}} =
+             read(sock)
+
+    :gen_tcp.close(sock)
+  end
 end

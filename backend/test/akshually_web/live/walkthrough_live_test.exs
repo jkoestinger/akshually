@@ -86,6 +86,7 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
 
     # Step 1 -> Step 2 via Next
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
 
     assert has_element?(view, "[data-step-progress]", "2 of 3")
     assert has_element?(view, "#walkthrough-step h2", "Entry and helper")
@@ -114,15 +115,18 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
 
     # Default context is 5 lines around 10..12 -> lines 5..17
     refute has_element?(view, "[data-pointer='0'] [data-line='1']")
     refute has_element?(view, "[data-pointer='0'] [data-line='20']")
 
     view |> element("[data-pointer='0'] [data-expand='above']") |> render_click()
+    _ = render_async(view)
     assert has_element?(view, "[data-pointer='0'] [data-line='1']")
 
     view |> element("[data-pointer='0'] [data-expand='below']") |> render_click()
+    _ = render_async(view)
     assert has_element?(view, "[data-pointer='0'] [data-line='20']")
   end
 
@@ -149,8 +153,60 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
 
     assert has_element?(view, "[data-pointer='1'] [data-outdated]", "Outdated")
     assert has_element?(view, "[data-pointer='1']", "defmodule Helper do")
+  end
+
+  test "assigns step_lines Threads and composer to a single pointer when two pointers share a file",
+       %{conn: conn, repo: repo} do
+    {:ok, {session, _wt}} =
+      Reviewing.open_walkthrough(repo, %{
+        "title" => "Same file twice",
+        "steps" => [
+          %{
+            "id" => "dual",
+            "title" => "Top and bottom of flow.ex",
+            "body" => "Two pointers to the same file.",
+            "pointers" => [
+              %{"kind" => "file", "path" => "lib/flow.ex", "start_line" => 2, "end_line" => 3},
+              %{"kind" => "file", "path" => "lib/flow.ex", "start_line" => 18, "end_line" => 19}
+            ]
+          }
+        ]
+      })
+
+    {:ok, thread} =
+      Reviewing.start_thread(
+        session,
+        %{
+          kind: :step_lines,
+          walkthrough: "W1",
+          step: "dual",
+          path: "lib/flow.ex",
+          start: 2,
+          end: 2
+        },
+        "Only on pointer 0"
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    html = render_async(view)
+
+    # Thread appears only once (inside pointer 0, not duplicated in pointer 1).
+    assert length(Regex.scan(~r/id="thread-#{thread.id}"/, html)) == 1
+    assert has_element?(view, "[data-pointer='0'] #thread-#{thread.id}")
+    refute has_element?(view, "[data-pointer='1'] #thread-#{thread.id}")
+
+    # Clicking a line on pointer 1 renders exactly one #composer inside pointer 1.
+    html_after =
+      view
+      |> element("[data-pointer='1'] [data-step-line='18']")
+      |> render_click()
+
+    assert length(Regex.scan(~r/id="composer"/, html_after)) == 1
+    assert has_element?(view, "[data-pointer='1'] #composer")
+    refute has_element?(view, "[data-pointer='0'] #composer")
   end
 end

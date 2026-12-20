@@ -149,6 +149,9 @@ pub struct Thread {
     /// The human asked for a Walkthrough at this Anchor via "Ask for walkthrough".
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub walkthrough_requested: bool,
+    /// Walkthrough IDs linked to this Thread via `walkthrough --review --thread` (e.g. `["W1"]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walkthroughs: Vec<String>,
     /// Which Pull Request of a Stack it is on, in a Round handed to the agent.
     #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<PullRequestMark>,

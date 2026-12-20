@@ -448,7 +448,7 @@ defmodule Akshually.Reviewing.Conversations do
     case Reviewing.get_session(session_id) do
       {:ok, %Session{ending: nil} = session} -> find_carried_thread(session, name)
       {:ok, %Session{}} -> {:error, :ended}
-      {:error, _not_found} -> {:error, {:no_session, session_id}}
+      {:error, _not_found} -> {:error, {:no_session_id, session_id}}
     end
   end
 

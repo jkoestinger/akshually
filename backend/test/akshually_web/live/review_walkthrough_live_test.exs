@@ -118,6 +118,7 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
 
     # Step to step 2 (diff + file pointers).
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
     assert has_element?(view, "#walkthrough-step h2", "Guard in Auth.verify")
     assert has_element?(view, "[data-step-progress]", "2 of 2")
     assert has_element?(view, "[data-pointer='0']", "lib/auth.ex:3")
@@ -138,6 +139,7 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
     # Switch back to W1 and use "View in diff" jump link.
     view |> element("#review-mode-switcher [data-review-view='W1']") |> render_click()
     view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
     view |> element("[data-jump-to-diff='lib/auth.ex']") |> render_click()
 
     assert has_element?(
@@ -240,6 +242,7 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
     _ = render_async(view)
+    _ = render_async(view)
 
     assert has_element?(view, "[data-pointer='0'] [data-line='2'][data-target='true']")
     assert has_element?(view, "[data-pointer='1']", "src/unchanged.rs:1-2")
@@ -260,7 +263,67 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
     assert :ok = Reviewing.reload_pull_request(session, :human)
 
     _ = render_async(view)
+    _ = render_async(view)
     assert has_element?(view, "[data-pointer='0'] [data-outdated]", "Outdated")
     assert has_element?(view, "[data-pointer='0']", "fn b() { 1 }")
+  end
+
+  test "comments on a side: old diff pointer capture the old-side excerpt and never duplicate Threads on replaced lines",
+       %{conn: conn, repo: repo} do
+    doc = %{
+      "title" => "Old vs new line 3",
+      "steps" => [
+        %{
+          "id" => "replaced",
+          "title" => "Removed line 3",
+          "body" => "Points at the old version of line 3.",
+          "pointers" => [
+            %{
+              "kind" => "diff",
+              "path" => "lib/auth.ex",
+              "side" => "old",
+              "start_line" => 3,
+              "end_line" => 3
+            }
+          ]
+        }
+      ]
+    }
+
+    {:ok, {_session, _w1}} = Reviewing.attach_walkthrough(repo, doc)
+    {:ok, session} = Reviewing.request_review(repo)
+    :ok = Reviewing.agent_asks_for_review(session)
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    _ = render_async(view)
+    _ = render_async(view)
+
+    # Line 3 was replaced (- old line 3, + new line 3): only the old-side row is commentable.
+    assert has_element?(
+             view,
+             "[data-pointer='0'] [data-side='old'][data-line='3'] [data-step-line='3']"
+           )
+
+    refute has_element?(
+             view,
+             "[data-pointer='0'] [data-side='new'][data-line='3'] [data-step-line='3']"
+           )
+
+    view
+    |> element("[data-pointer='0'] [data-side='old'][data-line='3'] [data-step-line='3']")
+    |> render_click()
+
+    html =
+      view
+      |> form("#composer", %{body: "Why was this old check removed?"})
+      |> render_submit()
+
+    [thread] = Reviewing.threads(session)
+    assert thread.side == :old
+    assert thread.excerpt =~ ~s(token != "")
+    refute thread.excerpt =~ "is_binary(token)"
+
+    # Thread renders once (only under old line 3, not duplicated under new line 3).
+    assert length(Regex.scan(~r/id="thread-#{thread.id}"/, html)) == 1
   end
 end

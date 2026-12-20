@@ -48,7 +48,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
             confirming: nil
           )
           |> FileViewer.init()
-          |> Reloading.init()
+          |> Reloading.init(session)
           |> Threads.load(session)
           |> mount_source(session)
 
@@ -247,6 +247,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_async(:check_forge, result, socket),
     do: {:noreply, Reloading.forge_checked(socket, result)}
 
+  def handle_async(:resolve_pointers, result, socket),
+    do: {:noreply, WalkthroughView.pointers_resolved(socket, result)}
+
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{topic: "preferences"}, socket) do
     {:noreply, assign(socket, :diff_layout, Preferences.diff_layout())}
@@ -331,15 +334,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           view: assigns.view
         })
       )
-      |> assign(
-        :wt_threads,
-        WalkthroughThreads.partition(assigns.threads, assigns.walkthrough)
-      )
-      |> assign(:walkthroughs_by_thread, ReviewWalkthroughs.by_thread(assigns.walkthroughs))
-      |> assign(
-        :requested_by_thread,
-        ReviewWalkthroughs.requested_by_thread(assigns.walkthrough, assigns.threads)
-      )
+      |> assign(ReviewWalkthroughs.view_assigns(assigns))
 
     ~H"""
     <Layouts.app flash={@flash} wide>
@@ -369,58 +364,64 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
       <Sections.waiting_for_the_agent session={@session} />
 
-      <ReviewWalkthroughs.mode_switcher
-        :if={@walkthroughs != []}
-        walkthroughs={@walkthroughs}
-        review_mode={@review_mode}
-      />
-
-      <ReviewWalkthroughs.walkthrough_panel
-        :if={ReviewWalkthroughs.active?(@review_mode)}
-        walkthrough={@walkthrough}
-        active_step_id={@active_step_id}
-        resolved_pointers={@resolved_pointers}
-        session={@session}
-        wt_threads={@wt_threads}
-        requested_by_thread={@requested_by_thread}
-        composer={@composer}
-        editing={@editing}
-      />
-
-      <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="contents">
-        <SearchBar.search_bar search={@search} />
-
-        <Sections.general
-          threads={@projected.general}
-          remote_threads={@remote_threads}
-          editing={@editing}
-          composer={@composer}
-          changeset={@changeset}
-          session={@session}
-          walkthroughs_by_thread={@walkthroughs_by_thread}
+      <div class={[
+        @walkthroughs != [] && "grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]"
+      ]}>
+        <ReviewWalkthroughs.mode_switcher
+          :if={@walkthroughs != []}
+          walkthroughs={@walkthroughs}
+          review_mode={@review_mode}
         />
 
-        <Sections.outdated
-          threads={@projected.outdated}
-          editing={@editing}
-          session={@session}
-          walkthroughs_by_thread={@walkthroughs_by_thread}
-        />
-
-        <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
-          <Sections.diff_layout_choice diff_layout={@diff_layout} />
-          <Sections.changeset
-            changeset={@changeset}
-            threads_by_file={@projected.by_file}
-            diff_layout={@diff_layout}
-            generation={@generation}
-            view={@view}
+        <div class="min-w-0 space-y-4">
+          <ReviewWalkthroughs.walkthrough_panel
+            :if={ReviewWalkthroughs.active?(@review_mode)}
+            walkthrough={@walkthrough}
+            active_step_id={@active_step_id}
+            resolved_pointers={@resolved_pointers}
+            session={@session}
+            wt_threads={@wt_threads}
+            requested_by_thread={@requested_by_thread}
             composer={@composer}
             editing={@editing}
-            session={@session}
-            viewed={@viewed}
-            walkthroughs_by_thread={@walkthroughs_by_thread}
           />
+
+          <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="contents">
+            <SearchBar.search_bar search={@search} />
+
+            <Sections.general
+              threads={@projected.general}
+              remote_threads={@remote_threads}
+              editing={@editing}
+              composer={@composer}
+              changeset={@changeset}
+              session={@session}
+              walkthroughs_by_thread={@walkthroughs_by_thread}
+            />
+
+            <Sections.outdated
+              threads={@projected.outdated}
+              editing={@editing}
+              session={@session}
+              walkthroughs_by_thread={@walkthroughs_by_thread}
+            />
+
+            <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
+              <Sections.diff_layout_choice diff_layout={@diff_layout} />
+              <Sections.changeset
+                changeset={@changeset}
+                threads_by_file={@projected.by_file}
+                diff_layout={@diff_layout}
+                generation={@generation}
+                view={@view}
+                composer={@composer}
+                editing={@editing}
+                session={@session}
+                viewed={@viewed}
+                walkthroughs_by_thread={@walkthroughs_by_thread}
+              />
+            </div>
+          </div>
         </div>
       </div>
 

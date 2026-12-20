@@ -95,7 +95,7 @@ defmodule Akshually.Reviewing.ConversationRules do
   local work the agent co-reviews) the human's Drafts are theirs to keep or Publish, and only
   what they ask the co-Reviewer goes to it: their replies in a Thread the agent's Draft
   opened, Walkthrough Threads, and Threads marked `walkthrough_requested`, not the Drafts that
-  open their own PR comments, nor replies in a Thread the Forge already has.
+  open their own Pull Request comments, nor replies in a Thread the Forge already has.
   """
   @spec to_carry(Thread.t()) :: [Comment.t()]
   def to_carry(%Thread{co_review?: false, comments: comments}),

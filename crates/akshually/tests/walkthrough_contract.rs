@@ -325,3 +325,24 @@ fn walkthrough_review_supports_thread_flag_and_rejects_thread_with_id() {
         request("walkthrough", json!({ "cwd": cwd, "review": true, "pr": PR_URL, "thread": "T4", "walkthrough": doc }))
     );
 }
+
+#[test]
+fn reply_and_resolve_with_missing_session_omit_walkthrough_hint() {
+    let app = FakeApp::answering(vec![
+        ("reply", Answer::Err("no_session", "no Session missing-id")),
+        ("resolve", Answer::Err("no_session", "no Session missing-id")),
+    ]);
+    let (_dir, cwd) = working_dir();
+
+    let out = app.run(&cwd, &["reply", "--session", "missing-id", "T1", "Hello"]);
+    assert!(!out.status.success());
+    let err = stderr_of(&out);
+    assert!(err.contains("no Session missing-id"), "stderr was: {err}");
+    assert!(!err.contains("walkthrough --session"), "unexpected impossible hint in: {err}");
+
+    let out = app.run(&cwd, &["resolve", "--session", "missing-id", "T1"]);
+    assert!(!out.status.success());
+    let err = stderr_of(&out);
+    assert!(err.contains("no Session missing-id"), "stderr was: {err}");
+    assert!(!err.contains("walkthrough --session"), "unexpected impossible hint in: {err}");
+}

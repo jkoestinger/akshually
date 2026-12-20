@@ -113,6 +113,7 @@ defmodule Akshually.Reviewing do
           :ended
           | {:no_session, repo :: Path.t(), branch :: String.t()}
           | {:no_session, pull_request_url :: String.t()}
+          | {:no_session_id, session_id :: String.t()}
           | {:unknown_thread, String.t()}
 
   # --- Sessions and Changesets ---

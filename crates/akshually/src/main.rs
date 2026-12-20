@@ -302,6 +302,7 @@ fn hint(error: &anyhow::Error, pr: Option<&str>, session: Option<&str>, waiting:
         // `review` / `walkthrough` is refused as `Ended` only when there's nothing left to collect.
         Some(ErrorCode::Ended) if waiting => String::new(),
         Some(ErrorCode::Ended) => format!("; your next {wait_cmd} collects its outcome"),
+        Some(ErrorCode::NoSession) if session.is_some() => String::new(),
         Some(ErrorCode::NoSession) => format!("; run {wait_cmd} first"),
         _ => String::new(),
     }

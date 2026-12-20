@@ -309,5 +309,82 @@ defmodule Akshually.WalkthroughTest do
       assert resolved.outdated?
       assert resolved.excerpt =~ "def verify(token) do"
     end
+
+    test "rejects symlinks resolving outside the repository root", %{repo: repo} do
+      outside_dir =
+        Path.join(System.tmp_dir!(), "akshually_symlink_#{System.unique_integer([:positive])}")
+
+      File.mkdir_p!(outside_dir)
+      on_exit(fn -> File.rm_rf!(outside_dir) end)
+
+      secret_path = Path.join(outside_dir, "secret.txt")
+      File.write!(secret_path, "top secret line 1\ntop secret line 2\n")
+      File.ln_s!(secret_path, Path.join(repo, "escape.txt"))
+
+      {:ok, {session, _}} =
+        Reviewing.open_walkthrough(repo, %{
+          "title" => "Symlink check",
+          "steps" => [
+            %{
+              "title" => "Escape",
+              "body" => "Points at symlink.",
+              "pointers" => [
+                %{"kind" => "file", "path" => "escape.txt", "start_line" => 1, "end_line" => 2}
+              ]
+            }
+          ]
+        })
+
+      [step] = Reviewing.walkthrough(session).steps
+      [pointer] = step.pointers
+
+      assert pointer["excerpt"] == nil
+      resolved = Reviewing.resolve_pointer(session, pointer)
+      assert resolved.outdated?
+      assert resolved.excerpt == ""
+      assert resolved.lines == []
+    end
+
+    test "treats failed excerpt capture and changed blank lines as Outdated, while keeping unchanged blank lines valid",
+         %{repo: repo} do
+      TestRepo.write!(repo, "lib/blank.ex", "a\n\nb\n")
+
+      {:ok, {session, _}} =
+        Reviewing.open_walkthrough(repo, %{
+          "title" => "Empty excerpts",
+          "steps" => [
+            %{
+              "title" => "Pointers",
+              "body" => "Check missing and blank.",
+              "pointers" => [
+                %{
+                  "kind" => "file",
+                  "path" => "lib/missing.ex",
+                  "start_line" => 1,
+                  "end_line" => 1
+                },
+                %{"kind" => "file", "path" => "lib/blank.ex", "start_line" => 2, "end_line" => 2}
+              ]
+            }
+          ]
+        })
+
+      [step] = Reviewing.walkthrough(session).steps
+      [missing_ptr, blank_ptr] = step.pointers
+
+      assert missing_ptr["excerpt"] == nil
+      assert blank_ptr["excerpt"] == ""
+
+      # Even if the missing file appears later, failed initial capture remains Outdated.
+      TestRepo.write!(repo, "lib/missing.ex", "appeared later\n")
+      assert Reviewing.resolve_pointer(session, missing_ptr).outdated?
+
+      # Genuinely blank line still matches when unchanged.
+      refute Reviewing.resolve_pointer(session, blank_ptr).outdated?
+
+      # Editing the blank line to non-empty text marks the pointer Outdated.
+      TestRepo.write!(repo, "lib/blank.ex", "a\nnow_non_empty\nb\n")
+      assert Reviewing.resolve_pointer(session, blank_ptr).outdated?
+    end
   end
 end

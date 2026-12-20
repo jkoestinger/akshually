@@ -62,6 +62,15 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         >
           Take the Turn back
         </button>
+        <button
+          :if={@session.source != :walkthrough}
+          type="button"
+          class="btn btn-ghost btn-sm"
+          phx-click="ask_walkthrough_on_review"
+          data-ask-walkthrough-review
+        >
+          Ask for walkthrough
+        </button>
         <button class="btn" phx-click="ask_close">Close</button>
         <%!-- A Pull Request's Verdict is given by Publishing its Drafts. --%>
         <button
@@ -146,14 +155,6 @@ defmodule AkshuallyWeb.SessionLive.Sections do
       <div :if={reviewable?(@session)} class="flex flex-wrap items-center gap-2">
         <button class="btn btn-ghost btn-sm" phx-click="comment_on_review">
           Comment on the Review
-        </button>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          phx-click="ask_walkthrough_on_review"
-          data-ask-walkthrough-review
-        >
-          Ask for walkthrough
         </button>
       </div>
     </section>

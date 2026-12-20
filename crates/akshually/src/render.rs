@@ -72,10 +72,15 @@ fn thread_markdown(out: &mut String, thread: &Thread) {
     let outdated = if thread.outdated { " · Outdated" } else { "" };
     let reopened = if thread.reopened { " · Reopened" } else { "" };
     let walkthrough_requested = if thread.walkthrough_requested { " · Walkthrough requested" } else { "" };
+    let walkthroughs = if thread.walkthroughs.is_empty() {
+        String::new()
+    } else {
+        format!(" · Walkthrough: {}", thread.walkthroughs.join(", "))
+    };
     let pull_request = thread.pull_request.as_ref().map(|m| format!("{} · ", m.pull_request_name)).unwrap_or_default();
     let _ = writeln!(
         out,
-        "\n## {} · {pull_request}{}{outdated}{reopened}{walkthrough_requested}",
+        "\n## {} · {pull_request}{}{outdated}{reopened}{walkthrough_requested}{walkthroughs}",
         thread.id, thread.anchor
     );
     if thread.reopened {

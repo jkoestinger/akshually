@@ -141,6 +141,9 @@ defmodule Akshually.Socket.Connection do
   defp answer_thread({:error, {:no_session, url}}),
     do: {:error, :no_session, "no Session on #{url}"}
 
+  defp answer_thread({:error, {:no_session_id, session_id}}),
+    do: {:error, :no_session, "no Session #{session_id}"}
+
   defp answer_thread({:error, :ended}), do: {:error, :ended, "this Session has ended"}
 
   defp answer_thread({:error, {:unknown_thread, name}}) do
@@ -298,6 +301,7 @@ defmodule Akshually.Socket.Connection do
 
   defp walkthrough(%{"session" => session_id} = request, socket) when is_binary(session_id) do
     with {:ok, %Session{source: :walkthrough} = session} <- Reviewing.get_session(session_id),
+         :ok <- check_walkthrough_active(session),
          :ok <- wait_on(session.id),
          :ok <- maybe_update_walkthrough(session, request["walkthrough"]) do
       PubSub.subscribe("session:" <> session.id)
@@ -384,6 +388,12 @@ defmodule Akshually.Socket.Connection do
       _other -> {:error, :bad_request, "`#{key}` must be a string"}
     end
   end
+
+  defp check_walkthrough_active(%Session{ending: ending, acknowledged_at: acked})
+       when not is_nil(ending) and not is_nil(acked),
+       do: {:error, :ended}
+
+  defp check_walkthrough_active(_session), do: :ok
 
   defp maybe_update_walkthrough(_session, nil), do: :ok
 

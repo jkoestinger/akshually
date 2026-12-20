@@ -28,12 +28,13 @@ defmodule Akshually.Reviewing.Anchor do
           | %{kind: :walkthrough, walkthrough: String.t()}
           | %{kind: :step, walkthrough: String.t(), step: String.t()}
           | %{
-              kind: :step_lines,
-              walkthrough: String.t(),
-              step: String.t(),
-              path: String.t(),
-              start: pos_integer(),
-              end: pos_integer()
+              required(:kind) => :step_lines,
+              required(:walkthrough) => String.t(),
+              required(:step) => String.t(),
+              required(:path) => String.t(),
+              required(:start) => pos_integer(),
+              required(:end) => pos_integer(),
+              optional(:side) => :old | :new
             }
 
   @doc "The Anchor of `thread`, as a map."
@@ -58,7 +59,7 @@ defmodule Akshually.Reviewing.Anchor do
     do: %{kind: :step, walkthrough: "W#{number}", step: step_id}
 
   def of(%Thread{kind: :step_lines} = thread) do
-    %{
+    base = %{
       kind: :step_lines,
       walkthrough: "W#{thread.walkthrough_number}",
       step: thread.step_id,
@@ -66,6 +67,8 @@ defmodule Akshually.Reviewing.Anchor do
       start: thread.start_line,
       end: thread.end_line
     }
+
+    if thread.side == :old, do: Map.put(base, :side, :old), else: base
   end
 
   @doc """

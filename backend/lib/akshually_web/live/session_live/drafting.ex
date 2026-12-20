@@ -96,6 +96,13 @@ defmodule AkshuallyWeb.SessionLive.Drafting do
   @doc "The human opens the Composer in Walkthrough-request mode for a Review or file Anchor."
   @spec ask_walkthrough_on(socket(), Reviewing.Anchor.t()) :: socket()
   def ask_walkthrough_on(socket, anchor) do
+    socket =
+      if anchor.kind == :review and match?({:walkthrough, _}, socket.assigns[:review_mode]) do
+        assign(socket, :review_mode, :diff)
+      else
+        socket
+      end
+
     assign(socket,
       composer: %{anchor: anchor, pivot: nil, walkthrough_request?: true},
       editing: nil
@@ -122,32 +129,48 @@ defmodule AkshuallyWeb.SessionLive.Drafting do
         } = params
       ) do
     line = String.to_integer(line)
+    side = if params["side"] == "old", do: :old, else: :new
+    pointer_index = parse_pointer_index(params["pointer"])
     shift? = params["shiftKey"] == true
 
     pivot =
       case socket.assigns.composer do
         %{
-          anchor: %{kind: :step_lines, walkthrough: ^wt, step: ^step_id, path: ^path},
+          anchor: %{kind: :step_lines, walkthrough: ^wt, step: ^step_id, path: ^path} = prev,
           pivot: pivot
         }
         when shift? ->
-          pivot
+          if Map.get(prev, :side, :new) == side, do: pivot, else: line
 
         _other ->
           line
       end
 
-    anchor = %{
-      kind: :step_lines,
-      walkthrough: wt,
-      step: step_id,
-      path: path,
-      start: min(pivot, line),
-      end: max(pivot, line)
-    }
+    anchor =
+      %{
+        kind: :step_lines,
+        walkthrough: wt,
+        step: step_id,
+        path: path,
+        start: min(pivot, line),
+        end: max(pivot, line)
+      }
+      |> then(&if side == :old, do: Map.put(&1, :side, :old), else: &1)
 
-    assign(socket, composer: %{anchor: anchor, pivot: pivot}, editing: nil)
+    assign(socket,
+      composer: %{anchor: anchor, pivot: pivot, pointer_index: pointer_index},
+      editing: nil
+    )
   end
+
+  defp parse_pointer_index(idx) when is_binary(idx) do
+    case Integer.parse(idx) do
+      {n, ""} when n >= 0 -> n
+      _ -> nil
+    end
+  end
+
+  defp parse_pointer_index(_other), do: nil
 
   @doc "The human gave up the Comment being written."
   @spec cancel_composer(socket()) :: socket()

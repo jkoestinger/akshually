@@ -146,7 +146,7 @@ defmodule Akshually.WalkthroughRoundsTest do
 
     test "agent_reply_in_session and agent_resolve_in_session reject missing, ended, and uncarried Threads",
          %{session: session} do
-      assert {:error, {:no_session, "missing-id"}} =
+      assert {:error, {:no_session_id, "missing-id"}} =
                Reviewing.agent_reply_in_session("missing-id", "T1", "hi")
 
       assert {:ok, _draft} =
@@ -163,6 +163,40 @@ defmodule Akshually.WalkthroughRoundsTest do
 
       assert {:error, :ended} =
                Reviewing.agent_resolve_in_session(session.id, "T1")
+    end
+
+    test "removing a Step marks only open Step Threads Outdated, leaving Resolved Threads alone",
+         %{session: session} do
+      [intro_step, verify_step] = Reviewing.walkthrough(session).steps
+
+      {:ok, resolved_thread} =
+        Reviewing.start_thread(
+          session,
+          %{kind: :step, walkthrough: "W1", step: verify_step.step_id},
+          "Already handled"
+        )
+
+      {:ok, open_thread} =
+        Reviewing.start_thread(
+          session,
+          %{kind: :step, walkthrough: "W1", step: verify_step.step_id},
+          "Still open"
+        )
+
+      {:ok, _round} = Reviewing.hand_over_round(session)
+      {:ok, _} = Reviewing.agent_resolve_in_session(session.id, "T#{resolved_thread.number}")
+
+      {:ok, _revised} =
+        Reviewing.update_walkthrough(session, %{
+          "title" => "Only intro",
+          "steps" => [
+            %{"id" => intro_step.step_id, "title" => intro_step.title, "body" => intro_step.body}
+          ]
+        })
+
+      threads_by_id = session |> Reviewing.threads() |> Map.new(&{&1.id, &1})
+      refute threads_by_id[resolved_thread.id].outdated
+      assert threads_by_id[open_thread.id].outdated
     end
   end
 

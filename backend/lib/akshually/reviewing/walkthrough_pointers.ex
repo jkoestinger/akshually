@@ -15,10 +15,13 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
   # Lines of surrounding context shown above and below a pointer's target range by default.
   @default_context 5
 
+  # Maximum symlink hops allowed when canonicalising a local file path.
+  @max_symlink_hops 40
+
   @doc """
   Captures the plain-text excerpt for `pointer` from `source` at creation or update time,
-  storing it under `"excerpt"` so stale pointers can still show what the Step originally
-  referenced.
+  storing it under `"excerpt"` so Outdated pointers can still show what the Step originally
+  referenced. Stores `nil` when capture fails so resolution treats the pointer as Outdated.
   """
   @spec capture_excerpt(map(), Session.t(), Changeset.t() | nil) :: map()
   def capture_excerpt(%{"kind" => "diff"} = pointer, _session, %Changeset{} = changeset) do
@@ -32,24 +35,24 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
              find_diff_range(diff_lines, side, pointer["start_line"], pointer["end_line"]) do
         diff_excerpt(diff_lines, first_idx, last_idx, side)
       else
-        _missing -> ""
+        _missing -> nil
       end
 
     Map.put(pointer, "excerpt", excerpt)
   end
 
   def capture_excerpt(%{"kind" => "diff"} = pointer, _session, _no_changeset) do
-    Map.put(pointer, "excerpt", "")
+    Map.put(pointer, "excerpt", nil)
   end
 
   def capture_excerpt(pointer, %Session{} = session, _changeset) do
     excerpt =
       case read_file(session, pointer["path"]) do
         {:ok, content} ->
-          slice_plain_lines(content, pointer["start_line"], pointer["end_line"]) || ""
+          slice_plain_lines(content, pointer["start_line"], pointer["end_line"])
 
         :error ->
-          ""
+          nil
       end
 
     Map.put(pointer, "excerpt", excerpt)
@@ -93,13 +96,14 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
 
   @doc """
   Reads 1-based inclusive lines `first..last` from `path` in `session`'s repository (or pinned
-  Pull Request head) to capture an excerpt for a `:step_lines` Anchor.
+  Pull Request head, or Changeset side when `side` is `:old` / `:new`) to capture an excerpt
+  for a `:step_lines` Anchor.
   """
-  @spec read_line_slice(Session.t(), String.t(), pos_integer(), pos_integer()) ::
+  @spec read_line_slice(Session.t(), String.t(), pos_integer(), pos_integer(), :old | :new | nil) ::
           {:ok, String.t()} | {:error, String.t()}
-  def read_line_slice(%Session{} = session, path, first, last)
+  def read_line_slice(%Session{} = session, path, first, last, side \\ nil)
       when is_binary(path) and is_integer(first) and is_integer(last) do
-    with {:ok, content} <- read_file_or_changeset(session, path),
+    with {:ok, content} <- read_file_or_changeset(session, path, side),
          lines = String.split(content, ~r/(?<=\n)/, trim: true),
          true <- last <= length(lines) do
       {:ok, lines |> Enum.slice(first - 1, last - first + 1) |> Enum.join()}
@@ -109,7 +113,17 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
     end
   end
 
-  defp read_file_or_changeset(session, path) do
+  defp read_file_or_changeset(session, path, :old) do
+    with {:ok, changeset} <- Reviewing.changeset(session),
+         %Changeset.FileDiff{} = file <- Enum.find(changeset.files, &(&1.path == path)),
+         {:ok, text} <- Changeset.side_text(changeset, file, :old) do
+      {:ok, String.replace(text, "\r\n", "\n")}
+    else
+      _ -> :error
+    end
+  end
+
+  defp read_file_or_changeset(session, path, _side) do
     case read_file(session, path) do
       {:ok, content} ->
         {:ok, content}
@@ -158,6 +172,8 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
         |> Enum.map(fn {html, number} ->
           %{
             number: number,
+            side: :new,
+            commentable?: true,
             kind: :context,
             old: nil,
             new: number,
@@ -168,6 +184,7 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
 
       %{
         pointer: pointer,
+        side: :new,
         outdated?: false,
         lines: lines,
         from_line: from_line,
@@ -202,7 +219,7 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
         below: below
       })
     else
-      _stale -> outdated_pointer(pointer)
+      _outdated -> outdated_pointer(pointer)
     end
   end
 
@@ -216,13 +233,17 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
       |> Enum.with_index()
       |> Enum.slice(from_idx..to_idx)
       |> Enum.map(fn {line, idx} ->
+        commentable? = Map.get(line, ctx.side) != nil
+
         %{
           number: Map.get(line, ctx.side) || line.new || line.old,
+          side: row_side(line.kind, ctx.side),
+          commentable?: commentable?,
           old: line.old,
           new: line.new,
           kind: line.kind,
           html: line.html,
-          target?: idx >= ctx.first_idx and idx <= ctx.last_idx and Map.get(line, ctx.side) != nil
+          target?: idx >= ctx.first_idx and idx <= ctx.last_idx and commentable?
         }
       end)
 
@@ -243,6 +264,7 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
 
     %{
       pointer: ctx.pointer,
+      side: ctx.side,
       outdated?: false,
       lines: lines,
       from_line: first_num,
@@ -310,6 +332,8 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
     |> Enum.map(fn {html, number} ->
       %{
         number: number,
+        side: side,
+        commentable?: true,
         old: if(side == :old, do: number),
         new: if(side == :new, do: number),
         kind: :context,
@@ -351,13 +375,13 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
     |> Enum.map_join("\n", & &1.text)
   end
 
-  defp excerpt_matches?(nil, _live), do: true
-  defp excerpt_matches?("", _live), do: true
-  defp excerpt_matches?(captured, live), do: captured == live
+  defp excerpt_matches?(nil, _live), do: false
+  defp excerpt_matches?(captured, live) when is_binary(captured), do: captured == live
 
   defp outdated_pointer(pointer) do
     %{
       pointer: pointer,
+      side: if(pointer["kind"] == "diff", do: side_atom(pointer["side"]), else: :new),
       outdated?: true,
       excerpt: pointer["excerpt"] || "",
       lines: [],
@@ -379,23 +403,52 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
   end
 
   defp read_file(%Session{repo: repo}, path) when is_binary(repo) and is_binary(path) do
-    full = Path.expand(path, repo)
-
-    if safe_subpath?(repo, full) do
-      case File.read(full) do
-        {:ok, content} -> {:ok, String.replace(content, "\r\n", "\n")}
-        {:error, _} -> :error
-      end
+    with {:ok, root} <- realpath(repo),
+         full = Path.expand(path, root),
+         true <- safe_subpath?(root, full),
+         {:ok, resolved} <- realpath(full),
+         true <- safe_subpath?(root, resolved),
+         {:ok, content} <- File.read(resolved) do
+      {:ok, String.replace(content, "\r\n", "\n")}
     else
-      :error
+      _ -> :error
     end
   end
 
   defp read_file(_session, _path), do: :error
 
-  defp safe_subpath?(repo, full) do
-    root = Path.expand(repo)
+  defp safe_subpath?(root, full) do
     full == root or String.starts_with?(full, root <> "/")
+  end
+
+  defp realpath(path) do
+    case Path.split(Path.expand(path)) do
+      ["/" | segments] -> resolve_segments("/", segments, 0)
+      _ -> :error
+    end
+  end
+
+  defp resolve_segments(current, [], _hops), do: {:ok, current}
+
+  defp resolve_segments(_current, _segments, hops) when hops >= @max_symlink_hops,
+    do: {:error, :eloop}
+
+  defp resolve_segments(current, [seg | rest], hops) do
+    candidate = Path.join(current, seg)
+
+    case File.read_link(candidate) do
+      {:ok, target} ->
+        case Path.split(Path.expand(target, current)) do
+          ["/" | expanded] -> resolve_segments("/", expanded ++ rest, hops + 1)
+          _ -> :error
+        end
+
+      {:error, :einval} ->
+        resolve_segments(candidate, rest, hops)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   defp slice_plain_lines(content, start_line, end_line) do
@@ -417,4 +470,8 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
 
   defp side_atom("old"), do: :old
   defp side_atom(_new), do: :new
+
+  defp row_side(:removed, _pointer_side), do: :old
+  defp row_side(:added, _pointer_side), do: :new
+  defp row_side(_context, pointer_side), do: pointer_side
 end

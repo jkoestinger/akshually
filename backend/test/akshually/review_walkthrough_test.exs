@@ -334,5 +334,48 @@ defmodule Akshually.ReviewWalkthroughTest do
       assert stale_file.outdated?
       assert stale_file.excerpt == "fn main() {\n    call_helper();"
     end
+
+    test "does not open an orphan Session when --id or --thread is invalid or has no open Session",
+         %{repo: repo} do
+      doc = %{
+        "title" => "Bad opts",
+        "steps" => [%{"title" => "One", "body" => "Body"}]
+      }
+
+      assert {:error, msg1} = Reviewing.attach_walkthrough(repo, doc, id: "bad")
+      assert msg1 =~ "W1"
+      assert Reviewing.list_sessions!() == []
+
+      assert {:error, msg2} = Reviewing.attach_walkthrough(repo, doc, thread: "bad")
+      assert msg2 =~ "T1"
+      assert Reviewing.list_sessions!() == []
+
+      assert {:error, msg3} = Reviewing.attach_walkthrough(repo, doc, id: "W1")
+      assert msg3 =~ "no Session"
+      assert Reviewing.list_sessions!() == []
+
+      assert {:error, msg4} = Reviewing.attach_walkthrough(repo, doc, thread: "T1")
+      assert msg4 =~ "no Session"
+      assert Reviewing.list_sessions!() == []
+    end
+
+    test "serialises concurrent attach_walkthrough calls so W1 and W2 never collide", %{
+      repo: repo
+    } do
+      {:ok, session} = Reviewing.request_review(repo)
+
+      doc = fn title ->
+        %{"title" => title, "steps" => [%{"title" => "Step", "body" => "Body"}]}
+      end
+
+      results =
+        ["First", "Second"]
+        |> Enum.map(&Task.async(fn -> Reviewing.attach_walkthrough(repo, doc.(&1)) end))
+        |> Enum.map(&Task.await(&1, 5_000))
+
+      assert [{:ok, {_, wt_a}}, {:ok, {_, wt_b}}] = results
+      assert Enum.sort([wt_a.number, wt_b.number]) == [1, 2]
+      assert length(Reviewing.walkthroughs(session)) == 2
+    end
   end
 end

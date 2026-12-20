@@ -337,5 +337,69 @@ defmodule Akshually.ReviewWalkthroughThreadsTest do
       assert {:error, msg} = Reviewing.attach_walkthrough(repo, local_doc(), thread: "bad")
       assert msg =~ "T1"
     end
+
+    test "Wire.round/1 includes linked Walkthrough IDs on Threads linked via requested_by_thread_id",
+         %{repo: repo} do
+      {:ok, session} = Reviewing.request_review(repo)
+      :ok = Reviewing.agent_asks_for_review(session)
+
+      {:ok, t1} =
+        Reviewing.request_walkthrough(
+          session,
+          %{kind: :file, path: "lib/auth.ex"},
+          "Explain auth"
+        )
+
+      {:ok, round1} = Reviewing.hand_over_round(session)
+      {:ok, _} = Reviewing.acknowledge_round(round1)
+      {:ok, {_, _w1}} = Reviewing.attach_walkthrough(repo, local_doc(), thread: "T1")
+      :ok = Reviewing.agent_asks_for_review(session)
+
+      {:ok, _reply} = Reviewing.reply_in_thread(t1, "Can you add one more detail?")
+      {:ok, round2} = Reviewing.hand_over_round(session)
+
+      assert [%{id: "T1", walkthrough_requested: true, walkthroughs: ["W1"]}] =
+               Reviewing.wire(round2).threads
+    end
+
+    test "reopening a Walkthrough Thread and a walkthrough_requested Thread in a Pull Request carries both with reopened: true" do
+      setup_pr()
+      {:ok, {session, _w1}} = Reviewing.attach_walkthrough({:pr, @pr_url}, pr_doc())
+      :ok = Reviewing.agent_asks_for_review(session)
+
+      {:ok, wt_thread} =
+        Reviewing.start_thread(
+          session,
+          %{kind: :walkthrough, walkthrough: "W1"},
+          "Clarify W1"
+        )
+
+      {:ok, req_thread} =
+        Reviewing.request_walkthrough(
+          session,
+          %{kind: :file, path: "lib.rs"},
+          "Explain lib.rs"
+        )
+
+      {:ok, round1} = Reviewing.hand_over_round(session)
+      {:ok, _} = Reviewing.acknowledge_round(round1)
+
+      {:ok, _} = Reviewing.agent_resolve_in_pull_request(@pr_url, Reviewing.thread_id(wt_thread))
+      {:ok, _} = Reviewing.agent_resolve_in_pull_request(@pr_url, Reviewing.thread_id(req_thread))
+      :ok = Reviewing.agent_asks_for_review(session)
+
+      {:ok, _} = Reviewing.reopen_thread(wt_thread)
+      {:ok, _} = Reviewing.reopen_thread(req_thread)
+
+      assert Reviewing.to_hand_over(Reviewing.threads(session)) == 2
+      {:ok, round2} = Reviewing.hand_over_round(session)
+
+      wire_threads = Reviewing.wire(round2).threads
+
+      assert Enum.map(wire_threads, &{&1.id, &1.reopened}) == [
+               {Reviewing.thread_id(wt_thread), true},
+               {Reviewing.thread_id(req_thread), true}
+             ]
+    end
   end
 end
