@@ -15,6 +15,7 @@ defmodule Akshually.Forge do
   alias Akshually.Changeset
   alias Akshually.Config
   alias Akshually.Config.Settings
+  alias Akshually.Forge.Credentials
   alias Akshually.Forge.Host
   alias Akshually.Forge.PullRequest
   alias Akshually.Forge.RemoteThread
@@ -23,6 +24,7 @@ defmodule Akshually.Forge do
   @typedoc "Why a Forge request failed."
   @type reason ::
           {:no_credentials, Host.t(), Path.t()}
+          | {:cli_not_found, Host.t(), Path.t()}
           | {:unauthorized, Host.t(), status :: pos_integer()}
           | {:not_found, String.t()}
           | {:api, Host.t(), status :: pos_integer(), message :: String.t()}
@@ -224,6 +226,7 @@ defmodule Akshually.Forge do
   @doc "A Forge failure, worded for the person who reads it, with what to check."
   @spec error_message(reason()) :: String.t()
   def error_message({:no_credentials, %Host{} = host, config}), do: no_credentials(host, config)
+  def error_message({:cli_not_found, %Host{} = host, config}), do: cli_not_found(host, config)
 
   def error_message({:unauthorized, host, status}) do
     "#{host.host} refused the token (HTTP #{status}); " <>
@@ -253,20 +256,32 @@ defmodule Akshually.Forge do
       "publish with this review: submit or delete them there first"
   end
 
-  defp no_credentials(%Host{kind: kind, host: host}, config) do
-    {login, env, name} =
-      case kind do
-        :gitlab ->
-          {"glab", "set GITLAB_TOKEN (with GITLAB_HOST for a host other than gitlab.com)",
-           "gitlab"}
+  defp no_credentials(%Host{host: hostname} = host, config) do
+    {cli, env, name} = cli_and_env_guidance(host)
 
-        :github ->
-          {"gh", if(github_com?(host), do: "set GITHUB_TOKEN", else: "set GH_ENTERPRISE_TOKEN"),
-           "github"}
-      end
+    "no credentials for #{hostname}: log in with `#{cli} auth login --hostname #{hostname}`, " <>
+      "#{env}, " <> config_fallback(name, hostname, config)
+  end
 
-    "no credentials for #{host}: log in with `#{login} auth login --hostname #{host}`, #{env}, " <>
-      "or paste a token into #{config}:\n\n" <>
+  defp cli_not_found(%Host{host: hostname} = host, config) do
+    {cli, env, name} = cli_and_env_guidance(host)
+    fallback_dirs = Enum.join(Credentials.default_fallback_dirs(), ", ")
+
+    "no credentials for #{hostname}: `#{cli}` wasn't found on PATH; make sure `#{cli}` is on " <>
+      "PATH (or in #{fallback_dirs}) and logged in, #{env}, " <>
+      config_fallback(name, hostname, config)
+  end
+
+  defp cli_and_env_guidance(%Host{kind: :gitlab}),
+    do: {"glab", "set GITLAB_TOKEN (with GITLAB_HOST for a host other than gitlab.com)", "gitlab"}
+
+  defp cli_and_env_guidance(%Host{kind: :github, host: hostname}) do
+    env = if github_com?(hostname), do: "set GITHUB_TOKEN", else: "set GH_ENTERPRISE_TOKEN"
+    {"gh", env, "github"}
+  end
+
+  defp config_fallback(name, host, config) do
+    "or paste a token into #{config}:\n\n" <>
       ~s([[hosts]]\nkind = "#{name}"\nhost = "#{host}"\ntoken = "<your token>"\n\n) <>
       "then restart akshually"
   end

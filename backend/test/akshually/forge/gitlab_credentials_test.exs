@@ -65,9 +65,73 @@ defmodule Akshually.Forge.GitLabCredentialsTest do
              {:ok, "pasted"}
   end
 
-  test "knows no token without a `glab` program either" do
+  test "reports :cli_not_found when `glab` is missing and no other source has a token" do
     host = %Host{kind: :gitlab, host: "gitlab.com"}
-    assert Credentials.gitlab_token(host, sources("/nonexistent/glab")) == {:error, :none}
+
+    assert Credentials.gitlab_token(host, sources("/nonexistent/glab")) ==
+             {:error, :cli_not_found}
+  end
+
+  test "falls back to GITLAB_TOKEN when `glab` is missing" do
+    host = %Host{kind: :gitlab, host: "gitlab.com", token: "pasted"}
+
+    token =
+      Credentials.gitlab_token(
+        host,
+        sources("/nonexistent/glab", %{"GITLAB_TOKEN" => "from_env"})
+      )
+
+    assert token == {:ok, "from_env"}
+  end
+
+  test "falls back to the pasted token when `glab` is missing" do
+    host = %Host{kind: :gitlab, host: "gitlab.com", token: "pasted"}
+
+    token = Credentials.gitlab_token(host, sources("/nonexistent/glab"))
+
+    assert token == {:ok, "pasted"}
+  end
+
+  test "falls back to fallback directories when bare `glab` is absent from PATH", %{tmp_dir: dir} do
+    path_dir = Path.join(dir, "path_bin")
+    fallback_dir = Path.join(dir, "fallback_bin")
+    File.mkdir_p!(path_dir)
+    File.mkdir_p!(fallback_dir)
+    host = %Host{kind: :gitlab, host: "gitlab.example.com"}
+    glab(fallback_dir, host.host, "from_fallback")
+
+    sources =
+      sources("glab", %{"PATH" => path_dir})
+      |> Map.put(:fallback_dirs, [fallback_dir])
+
+    assert Credentials.gitlab_token(host, sources) == {:ok, "from_fallback"}
+  end
+
+  test "prefers bare `glab` on PATH over fallback directories", %{tmp_dir: dir} do
+    path_dir = Path.join(dir, "path_bin")
+    fallback_dir = Path.join(dir, "fallback_bin")
+    File.mkdir_p!(path_dir)
+    File.mkdir_p!(fallback_dir)
+    host = %Host{kind: :gitlab, host: "gitlab.example.com"}
+    glab(fallback_dir, host.host, "from_fallback")
+    glab(path_dir, host.host, "from_path")
+
+    sources =
+      sources("glab", %{"PATH" => path_dir})
+      |> Map.put(:fallback_dirs, [fallback_dir])
+
+    assert Credentials.gitlab_token(host, sources) == {:ok, "from_path"}
+  end
+
+  test "an explicit `glab` path never falls back to PATH or fallback directories", %{tmp_dir: dir} do
+    host = %Host{kind: :gitlab, host: "gitlab.example.com"}
+    glab(dir, host.host, "should_not_run")
+
+    sources =
+      sources("/nonexistent/glab", %{"PATH" => dir})
+      |> Map.put(:fallback_dirs, [dir])
+
+    assert Credentials.gitlab_token(host, sources) == {:error, :cli_not_found}
   end
 end
 

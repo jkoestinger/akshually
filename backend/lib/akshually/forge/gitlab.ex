@@ -743,6 +743,7 @@ defmodule Akshually.Forge.GitLab do
 
     case Credentials.gitlab_token(host, sources) do
       {:ok, token} -> {:ok, %{host: host, api: api_base(host), token: token}}
+      {:error, :cli_not_found} -> {:error, {:cli_not_found, host, sources.config}}
       {:error, :none} -> {:error, {:no_credentials, host, sources.config}}
     end
   end

@@ -546,6 +546,9 @@ defmodule Akshually.Forge.GitHub do
         api = api_base(host)
         {:ok, %{host: host, api: api, graphql: graphql_url(api), token: token}}
 
+      {:error, :cli_not_found} ->
+        {:error, {:cli_not_found, host, sources.config}}
+
       {:error, :none} ->
         {:error, {:no_credentials, host, sources.config}}
     end

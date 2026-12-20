@@ -2,6 +2,8 @@ defmodule Akshually.Forge.GitLabTest do
   # The GitLab adapter's mapping and HTTP, against a mock server and never a real GitLab.
   use ExUnit.Case, async: false
 
+  import Akshually.CredentialSourcesHelper
+
   alias Akshually.Forge
   alias Akshually.Forge.GitLab
   alias Akshually.Forge.Host
@@ -156,7 +158,17 @@ defmodule Akshually.Forge.GitLabTest do
       refute message =~ "merge request"
     end
 
-    test "asks for credentials when there are none, without calling the Forge", ctx do
+    test "reports :cli_not_found when `glab` is missing and there are no other credentials",
+         ctx do
+      host = %{ctx.host | token: nil}
+
+      assert {:error, {:cli_not_found, ^host, _config}} = GitLab.pull_request(host, ctx.pr)
+      assert Mock.requests(ctx.server) == []
+    end
+
+    @tag :tmp_dir
+    test "asks for credentials when `glab` has none, without calling the Forge", ctx do
+      put_unauthenticated_cli!(ctx.tmp_dir, :glab)
       host = %{ctx.host | token: nil}
 
       assert {:error, {:no_credentials, ^host, _config}} = GitLab.pull_request(host, ctx.pr)
