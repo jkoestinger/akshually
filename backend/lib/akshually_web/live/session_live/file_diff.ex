@@ -240,6 +240,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           phx-click="toggle_viewed"
           phx-value-path={@file.path}
           data-viewed-toggle={@file.path}
+          title="Toggle file viewed (v)"
         >
           Viewed
         </.labelled_control>

@@ -318,10 +318,25 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       assert has_element?(view, "[data-shortcuts-open]")
 
       for key <-
-            ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++
+            ~w(n p j k ] [ v Enter Shift+Enter Escape ?) ++
               ["Ctrl+F or Cmd+F", "Shift+Enter or Alt+Enter", "Ctrl+C or Cmd+C"] do
         assert has_element?(view, "#shortcuts kbd", key), "#{key} is not listed"
       end
+    end
+
+    test "lists v under The diff to toggle file viewed", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      diff_group = view |> element("#shortcuts section", "The diff") |> render()
+      tree = LazyHTML.from_fragment(diff_group)
+
+      pairs =
+        Enum.zip(
+          tree |> LazyHTML.query("dt kbd") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())),
+          tree |> LazyHTML.query("dd") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+        )
+
+      assert {"v", "Toggle file viewed"} in pairs
     end
 
     test "set their own text size on each row", %{conn: conn, session: session} do

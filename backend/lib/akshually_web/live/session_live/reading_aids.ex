@@ -78,7 +78,8 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
        {"j", "Next hunk"},
        {"k", "Previous hunk"},
        {"]", "Next file"},
-       {"[", "Previous file"}
+       {"[", "Previous file"},
+       {"v", "Toggle file viewed"}
      ]},
     {"Search",
      [
@@ -139,9 +140,10 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
       <.shortcuts_dialog shortcuts={@shortcuts} />
       <script :type={Phoenix.LiveView.ColocatedHook} name=".ReadingKeys">
         // The keys of the diff, Thread to Thread and hunk to hunk and file to file. What they
-        // do is the server's (Threads) or the page's (scrolling); they are ignored while a
+        // do is the server's (Threads, viewed) or the page's (scrolling); they are ignored while a
         // field has the keys, and with Ctrl, Cmd or Alt held.
         const TOP = 64 // where a jump puts the thing it went to: under the sticky search bar
+        const EDGE_SLOP = 4 // pixel tolerance around TOP for subpixel scroll alignment
         const SETTLE_MS = 250 // how long after a jump to check that what drew above didn't move it
 
         export default {
@@ -191,6 +193,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             const field = target.closest && target.closest("input, textarea, select, [contenteditable]")
             if (event.key === "Escape") return this.escape(target, field)
             if (field) return
+            if (document.querySelector("dialog[open], [role=dialog]")) return
             const jump = {
               n: () => this.visit("next"),
               p: () => this.visit("previous"),
@@ -198,6 +201,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
               k: () => this.hop("[data-kind=hunk]", -1),
               "]": () => this.hop("[data-file]", 1),
               "[": () => this.hop("[data-file]", -1),
+              v: () => !event.repeat && this.toggleViewed(),
               "?": () => document.getElementById("shortcuts").showModal(),
             }[event.key]
             if (jump) { event.preventDefault(); jump() }
@@ -216,7 +220,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
           // to go on from.
           firstInView() {
             const threads = this.unresolved()
-            const found = threads.find((el) => el.getBoundingClientRect().top >= TOP - 4)
+            const found = threads.find((el) => el.getBoundingClientRect().top >= TOP - EDGE_SLOP)
             return found ? found.id : null
           },
           unresolved() {
@@ -236,12 +240,15 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
               return
             }
             el.tabIndex = -1
-            el.style.scrollMarginTop = TOP + "px"
-            el.scrollIntoView({block: "start"})
+            this.scrollToTop(el)
             el.focus({preventScroll: true})
             setTimeout(() => {
-              if (Math.abs(el.getBoundingClientRect().top - TOP) > 4) el.scrollIntoView({block: "start"})
+              if (Math.abs(el.getBoundingClientRect().top - TOP) > EDGE_SLOP) el.scrollIntoView({block: "start"})
             }, SETTLE_MS)
+          },
+          scrollToTop(el) {
+            el.style.scrollMarginTop = TOP + "px"
+            el.scrollIntoView({block: "start"})
           },
           // The next (or previous) element of `selector` that starts below (above) the top of
           // the view, scrolled to.
@@ -249,11 +256,27 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             const all = [...document.querySelectorAll(selector)]
             const top = (el) => el.getBoundingClientRect().top
             const found = direction > 0
-              ? all.find((el) => top(el) > TOP + 4)
-              : all.reverse().find((el) => top(el) < TOP - 4)
+              ? all.find((el) => top(el) > TOP + EDGE_SLOP)
+              : all.reverse().find((el) => top(el) < TOP - EDGE_SLOP)
             if (!found) return
-            found.style.scrollMarginTop = TOP + "px"
-            found.scrollIntoView({block: "start"})
+            this.scrollToTop(found)
+          },
+          currentFile() {
+            const files = [...document.querySelectorAll("[data-file]")]
+            return files.find((el) => {
+              const {top, bottom} = el.getBoundingClientRect()
+              return top <= TOP + EDGE_SLOP && bottom > TOP
+            }) || files.find((el) => {
+              const {top} = el.getBoundingClientRect()
+              return top >= TOP + EDGE_SLOP && top < window.innerHeight
+            })
+          },
+          toggleViewed() {
+            const file = this.currentFile()
+            if (!file) return
+            // Align the header to TOP before folding so a second `v` undoes it and `]` advances.
+            if (file.getBoundingClientRect().top < TOP) this.scrollToTop(file)
+            this.pushEvent("toggle_viewed", {path: file.dataset.file})
           },
         }
       </script>
