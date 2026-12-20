@@ -12,7 +12,7 @@ defmodule AkshuallyWeb.SessionLive.Threads do
   alias Akshually.Forge.RemoteThread
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
-  alias AkshuallyWeb.SessionLive.Files
+  alias AkshuallyWeb.SessionLive.FileViewer
   alias AkshuallyWeb.SessionLive.Reloading
   alias Phoenix.LiveView.AsyncResult
 
@@ -96,7 +96,7 @@ defmodule AkshuallyWeb.SessionLive.Threads do
     end
   end
 
-  defp reveal_thread(socket, %{kind: :lines, path: path}), do: Files.reveal(socket, path)
+  defp reveal_thread(socket, %{kind: :lines, path: path}), do: FileViewer.reveal(socket, path)
   defp reveal_thread(socket, _file_thread), do: socket
 
   @doc """
