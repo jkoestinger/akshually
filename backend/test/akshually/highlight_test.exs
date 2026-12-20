@@ -78,8 +78,12 @@ defmodule Akshually.HighlightTest do
     }
 
     for {path, snippet} <- snippets do
-      assert [first | _] = Highlight.lines(path, snippet <> "\n")
-      assert first =~ ~s(<span class="l-), "#{path} is not coloured"
+      lines = Highlight.lines(path, snippet <> "\n")
+      assert lines != []
+
+      for {line, index} <- Enum.with_index(lines), String.trim(line) != "" do
+        assert line =~ ~s(<span class="l-), "#{path} line #{index + 1} is not coloured: #{line}"
+      end
     end
   end
 

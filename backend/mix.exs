@@ -91,6 +91,7 @@ defmodule Akshually.MixProject do
       {:mdex, "~> 0.12"},
       {:lumis, "~> 0.10"},
       # One dependency per language the Window colours; a language without one is shown plain.
+      # `lumis_wasm_zsh` was skipped at 6.12 MiB under the ~5 MB per-parser guardrail (#168).
       {:lumis_wasm_rust, "~> 0.26"},
       {:lumis_wasm_elixir, "~> 0.26"},
       {:lumis_wasm_heex, "~> 0.26"},
