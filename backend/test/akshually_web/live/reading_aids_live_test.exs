@@ -318,10 +318,25 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       assert has_element?(view, "[data-shortcuts-open]")
 
       for key <-
-            ~w(n p j k ] [ Enter Shift+Enter Escape ?) ++
+            ~w(n p j k ] [ v Enter Shift+Enter Escape ?) ++
               ["Ctrl+F or Cmd+F", "Shift+Enter or Alt+Enter", "Ctrl+C or Cmd+C"] do
         assert has_element?(view, "#shortcuts kbd", key), "#{key} is not listed"
       end
+    end
+
+    test "lists v under The diff to toggle file viewed", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      diff_group = view |> element("#shortcuts section", "The diff") |> render()
+      tree = LazyHTML.from_fragment(diff_group)
+
+      pairs =
+        Enum.zip(
+          tree |> LazyHTML.query("dt kbd") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim())),
+          tree |> LazyHTML.query("dd") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+        )
+
+      assert {"v", "Toggle file viewed"} in pairs
     end
 
     test "set their own text size on each row", %{conn: conn, session: session} do
@@ -418,6 +433,19 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       render_hook(view, "cancel_composer", %{})
 
       refute has_element?(view, "#composer")
+    end
+
+    test "v toggles viewed on a file through toggle_viewed, folding and unfolding it",
+         %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      render_hook(view, "toggle_viewed", %{"path" => "README.md"})
+      assert folded?(view, "README.md")
+      assert has_element?(view, ~s([data-viewed-toggle="README.md"][checked]))
+
+      render_hook(view, "toggle_viewed", %{"path" => "README.md"})
+      refute folded?(view, "README.md")
+      refute has_element?(view, ~s([data-viewed-toggle="README.md"][checked]))
     end
   end
 

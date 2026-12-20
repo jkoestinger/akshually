@@ -78,7 +78,8 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
        {"j", "Next hunk"},
        {"k", "Previous hunk"},
        {"]", "Next file"},
-       {"[", "Previous file"}
+       {"[", "Previous file"},
+       {"v", "Toggle file viewed"}
      ]},
     {"Search",
      [
@@ -139,7 +140,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
       <.shortcuts_dialog shortcuts={@shortcuts} />
       <script :type={Phoenix.LiveView.ColocatedHook} name=".ReadingKeys">
         // The keys of the diff, Thread to Thread and hunk to hunk and file to file. What they
-        // do is the server's (Threads) or the page's (scrolling); they are ignored while a
+        // do is the server's (Threads, viewed) or the page's (scrolling); they are ignored while a
         // field has the keys, and with Ctrl, Cmd or Alt held.
         const TOP = 64 // where a jump puts the thing it went to: under the sticky search bar
         const SETTLE_MS = 250 // how long after a jump to check that what drew above didn't move it
@@ -198,6 +199,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
               k: () => this.hop("[data-kind=hunk]", -1),
               "]": () => this.hop("[data-file]", 1),
               "[": () => this.hop("[data-file]", -1),
+              v: () => this.toggleViewed(),
               "?": () => document.getElementById("shortcuts").showModal(),
             }[event.key]
             if (jump) { event.preventDefault(); jump() }
@@ -254,6 +256,28 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             if (!found) return
             found.style.scrollMarginTop = TOP + "px"
             found.scrollIntoView({block: "start"})
+          },
+          // The file spanning the reference line, or the first one visible below it.
+          currentFile() {
+            const files = [...document.querySelectorAll("[data-file]")]
+            return files.find((el) => {
+              const {top, bottom} = el.getBoundingClientRect()
+              return top <= TOP + 4 && bottom > TOP
+            }) || files.find((el) => {
+              const {top} = el.getBoundingClientRect()
+              return top >= TOP + 4 && top < window.innerHeight
+            })
+          },
+          // Toggles viewed on the current file, aligning its header to TOP if scrolled past so
+          // a second `v` undoes it and `]` moves on to the next file.
+          toggleViewed() {
+            const file = this.currentFile()
+            if (!file) return
+            if (file.getBoundingClientRect().top < TOP) {
+              file.style.scrollMarginTop = TOP + "px"
+              file.scrollIntoView({block: "start"})
+            }
+            this.pushEvent("toggle_viewed", {path: file.dataset.file})
           },
         }
       </script>
