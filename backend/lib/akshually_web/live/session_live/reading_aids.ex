@@ -149,6 +149,13 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             if (event.key === "Escape") return this.escape(target, field)
             if (field) return
             if (document.querySelector("dialog[open], [role=dialog]")) return
+            if (document.getElementById("walkthrough-stepper")) {
+              if (event.key === "?") {
+                event.preventDefault()
+                document.getElementById("shortcuts").showModal()
+              }
+              return
+            }
             const jump = {
               n: () => this.visit("next"),
               p: () => this.visit("previous"),

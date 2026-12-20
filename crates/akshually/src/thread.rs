@@ -38,6 +38,31 @@ pub enum Anchor {
     },
     /// The Review as a whole.
     Review,
+    /// A Walkthrough as a whole (e.g. `W1`).
+    Walkthrough {
+        /// Walkthrough identifier within the Session (`W1`, `W2`, …).
+        walkthrough: String,
+    },
+    /// A specific Step of a Walkthrough.
+    Step {
+        /// Walkthrough identifier within the Session (`W1`, `W2`, …).
+        walkthrough: String,
+        /// Stable Step identifier (`step_id`).
+        step: String,
+    },
+    /// Lines `start..=end` (1-based) of `path` inside a Step's code.
+    StepLines {
+        /// Walkthrough identifier within the Session (`W1`, `W2`, …).
+        walkthrough: String,
+        /// Stable Step identifier (`step_id`).
+        step: String,
+        /// Repository-relative file path.
+        path: String,
+        /// First anchored line (1-based, inclusive).
+        start: u32,
+        /// Last anchored line (1-based, inclusive).
+        end: u32,
+    },
 }
 
 impl Anchor {
@@ -61,6 +86,14 @@ impl fmt::Display for Anchor {
             Anchor::Lines { path, side, start, end } => write!(f, "{path}, {side} lines {start}-{end}"),
             Anchor::File { path } => write!(f, "{path}, whole file"),
             Anchor::Review => f.write_str("whole Review"),
+            Anchor::Walkthrough { walkthrough } => write!(f, "Walkthrough {walkthrough}"),
+            Anchor::Step { walkthrough, step } => write!(f, "Walkthrough {walkthrough}, Step {step}"),
+            Anchor::StepLines { walkthrough, step, path, start, end } if start == end => {
+                write!(f, "Walkthrough {walkthrough}, Step {step}, {path} line {start}")
+            }
+            Anchor::StepLines { walkthrough, step, path, start, end } => {
+                write!(f, "Walkthrough {walkthrough}, Step {step}, {path} lines {start}-{end}")
+            }
         }
     }
 }
@@ -113,6 +146,12 @@ pub struct Thread {
     /// without a new Comment.
     #[serde(default)]
     pub reopened: bool,
+    /// The human asked for a Walkthrough at this Anchor via "Ask for walkthrough".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walkthrough_requested: bool,
+    /// Walkthrough IDs linked to this Thread via `walkthrough --review --thread` (e.g. `["W1"]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walkthroughs: Vec<String>,
     /// Which Pull Request of a Stack it is on, in a Round handed to the agent.
     #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<PullRequestMark>,
@@ -203,6 +242,9 @@ impl NewComment {
 pub struct Round {
     /// Counts up from 1 within the Session.
     pub number: u32,
+    /// The standalone Walkthrough Session ID, when this Round belongs to one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// Threads touched in this Round, each holding only the Comments this Round carries.
     pub threads: Vec<Thread>,
 }

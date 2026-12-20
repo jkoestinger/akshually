@@ -25,6 +25,17 @@ defmodule Akshually.Reviewing.Anchor do
           }
           | %{kind: :file, path: String.t()}
           | %{kind: :review}
+          | %{kind: :walkthrough, walkthrough: String.t()}
+          | %{kind: :step, walkthrough: String.t(), step: String.t()}
+          | %{
+              required(:kind) => :step_lines,
+              required(:walkthrough) => String.t(),
+              required(:step) => String.t(),
+              required(:path) => String.t(),
+              required(:start) => pos_integer(),
+              required(:end) => pos_integer(),
+              optional(:side) => :old | :new
+            }
 
   @doc "The Anchor of `thread`, as a map."
   @spec of(Thread.t()) :: t()
@@ -40,6 +51,25 @@ defmodule Akshually.Reviewing.Anchor do
 
   def of(%Thread{kind: :file, path: path}), do: %{kind: :file, path: path}
   def of(%Thread{kind: :review}), do: %{kind: :review}
+
+  def of(%Thread{kind: :walkthrough, walkthrough_number: number}),
+    do: %{kind: :walkthrough, walkthrough: "W#{number}"}
+
+  def of(%Thread{kind: :step, walkthrough_number: number, step_id: step_id}),
+    do: %{kind: :step, walkthrough: "W#{number}", step: step_id}
+
+  def of(%Thread{kind: :step_lines} = thread) do
+    base = %{
+      kind: :step_lines,
+      walkthrough: "W#{thread.walkthrough_number}",
+      step: thread.step_id,
+      path: thread.path,
+      start: thread.start_line,
+      end: thread.end_line
+    }
+
+    if thread.side == :old, do: Map.put(base, :side, :old), else: base
+  end
 
   @doc """
   The anchored code in `changeset`: for a line range, the lines read from the whole file on
@@ -164,7 +194,10 @@ defmodule Akshually.Reviewing.Anchor do
     do: thread |> Ash.Changeset.for_update(:reanchor, attrs) |> Ash.update!()
 
   # A File Thread goes Outdated only when its file leaves the Changeset, a General Thread never.
-  defp locate(%Thread{kind: :review}, _changeset), do: {:ok, :kept}
+  # Walkthrough Threads follow Step revisions, not Changesets.
+  defp locate(%Thread{kind: kind}, _changeset)
+       when kind in [:review, :walkthrough, :step, :step_lines],
+       do: {:ok, :kept}
 
   defp locate(%Thread{kind: :file, path: path}, changeset),
     do: {:ok, if(Enum.any?(changeset.files, &(&1.path == path)), do: :kept, else: :gone)}

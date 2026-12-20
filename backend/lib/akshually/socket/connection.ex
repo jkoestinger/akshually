@@ -11,6 +11,7 @@ defmodule Akshually.Socket.Connection do
 
   alias Akshually.PubSub
   alias Akshually.Reviewing
+  alias Akshually.Reviewing.Session
   alias Akshually.Shell
   alias Akshually.Socket
   alias Akshually.Socket.ShellLink
@@ -56,6 +57,9 @@ defmodule Akshually.Socket.Connection do
 
   defp dispatch({:ok, %{"op" => "review"} = request}, socket), do: review(request, socket)
 
+  defp dispatch({:ok, %{"op" => "walkthrough"} = request}, socket),
+    do: walkthrough(request, socket)
+
   defp dispatch({:ok, %{"op" => "shell"} = request}, socket),
     do: ShellLink.serve(request, socket)
 
@@ -86,6 +90,14 @@ defmodule Akshually.Socket.Connection do
   end
 
   defp answer(%{"op" => "start"}), do: {:error, :bad_request, "`start` needs a `cwd`"}
+
+  defp answer(%{"op" => "reply", "session" => session_id, "thread" => thread, "body" => body})
+       when is_binary(session_id) and is_binary(thread) and is_binary(body),
+       do: answer_thread(Reviewing.agent_reply_in_session(session_id, thread, body))
+
+  defp answer(%{"op" => "resolve", "session" => session_id, "thread" => thread})
+       when is_binary(session_id) and is_binary(thread),
+       do: answer_thread(Reviewing.agent_resolve_in_session(session_id, thread))
 
   defp answer(%{"op" => "reply", "pr" => pr, "thread" => thread, "body" => body})
        when is_binary(pr) and is_binary(thread) and is_binary(body),
@@ -128,6 +140,9 @@ defmodule Akshually.Socket.Connection do
   # The CLI tells what to run first (`hint` in `main.rs`): said once.
   defp answer_thread({:error, {:no_session, url}}),
     do: {:error, :no_session, "no Session on #{url}"}
+
+  defp answer_thread({:error, {:no_session_id, session_id}}),
+    do: {:error, :no_session, "no Session #{session_id}"}
 
   defp answer_thread({:error, :ended}), do: {:error, :ended, "this Session has ended"}
 
@@ -277,6 +292,117 @@ defmodule Akshually.Socket.Connection do
 
   defp review(_request, socket),
     do: send_reply(socket, {:error, :bad_request, "`review` needs a `cwd`"})
+
+  # --- walkthrough ---
+
+  defp walkthrough(%{"review" => true} = request, socket) do
+    send_reply(socket, attach_review_walkthrough(request))
+  end
+
+  defp walkthrough(%{"session" => session_id} = request, socket) when is_binary(session_id) do
+    with {:ok, %Session{source: :walkthrough} = session} <- Reviewing.get_session(session_id),
+         :ok <- check_walkthrough_active(session),
+         :ok <- wait_on(session.id),
+         :ok <- maybe_update_walkthrough(session, request["walkthrough"]) do
+      PubSub.subscribe("session:" <> session.id)
+      Reviewing.agent_asks_for_review(session)
+      await_outcome(session.id, socket)
+    else
+      {:ok, _other_session} ->
+        send_reply(
+          socket,
+          {:error, :failed, "Session #{session_id} is not a standalone Walkthrough"}
+        )
+
+      {:error, :busy} ->
+        send_reply(
+          socket,
+          {:error, :busy, "another agent's `walkthrough` call is already waiting on this Session"}
+        )
+
+      {:error, :ended} ->
+        send_reply(socket, {:error, :ended, "this Session has ended"})
+
+      {:error, error} ->
+        send_reply(socket, {:error, :failed, message(error)})
+    end
+  end
+
+  defp walkthrough(%{"cwd" => cwd, "walkthrough" => doc}, socket)
+       when is_binary(cwd) and is_map(doc) do
+    with {:ok, {session, _walkthrough}} <- Reviewing.open_walkthrough(cwd, doc),
+         :ok <- wait_on(session.id) do
+      PubSub.subscribe("session:" <> session.id)
+      await_outcome(session.id, socket)
+    else
+      {:error, :busy} ->
+        send_reply(
+          socket,
+          {:error, :busy, "another agent's `walkthrough` call is already waiting on this Session"}
+        )
+
+      {:error, error} ->
+        send_reply(socket, {:error, :failed, message(error)})
+    end
+  end
+
+  defp walkthrough(_request, socket),
+    do:
+      send_reply(
+        socket,
+        {:error, :bad_request, "`walkthrough` needs `cwd` and `walkthrough`, or `session`"}
+      )
+
+  defp attach_review_walkthrough(%{"walkthrough" => doc} = request) when is_map(doc) do
+    with {:ok, target} <- walkthrough_review_target(request),
+         {:ok, opts} <- walkthrough_review_opts(request),
+         {:ok, {_session, wt}} <- Reviewing.attach_walkthrough(target, doc, opts) do
+      {:ok, %{walkthrough: Reviewing.walkthrough_id(wt)}}
+    else
+      {:error, :bad_request, msg} -> {:error, :bad_request, msg}
+      {:error, :ended} -> {:error, :ended, "this Session has ended"}
+      {:error, error} -> {:error, :failed, message(error)}
+    end
+  end
+
+  defp attach_review_walkthrough(_request),
+    do: {:error, :bad_request, "`walkthrough --review` needs a `walkthrough` document"}
+
+  defp walkthrough_review_target(%{"pr" => pr}) when is_binary(pr), do: {:ok, {:pr, pr}}
+  defp walkthrough_review_target(%{"cwd" => cwd}) when is_binary(cwd), do: {:ok, cwd}
+
+  defp walkthrough_review_target(_request),
+    do: {:error, :bad_request, "`walkthrough --review` needs a `cwd` or a `pr`"}
+
+  defp walkthrough_review_opts(request) do
+    with {:ok, id_opt} <- optional_string_opt(request, "id", :id),
+         {:ok, thread_opt} <- optional_string_opt(request, "thread", :thread) do
+      {:ok, id_opt ++ thread_opt}
+    end
+  end
+
+  defp optional_string_opt(request, key, opt_key) do
+    case request[key] do
+      nil -> {:ok, []}
+      val when is_binary(val) -> {:ok, [{opt_key, val}]}
+      _other -> {:error, :bad_request, "`#{key}` must be a string"}
+    end
+  end
+
+  defp check_walkthrough_active(%Session{ending: ending, acknowledged_at: acked})
+       when not is_nil(ending) and not is_nil(acked),
+       do: {:error, :ended}
+
+  defp check_walkthrough_active(_session), do: :ok
+
+  defp maybe_update_walkthrough(_session, nil), do: :ok
+
+  defp maybe_update_walkthrough(session, doc) when is_map(doc) do
+    with {:ok, _walkthrough} <- Reviewing.update_walkthrough(session, doc), do: :ok
+  end
+
+  defp maybe_update_walkthrough(_session, _other),
+    do: {:error, "Walkthrough document must be a JSON object"}
 
   # The options the CLI sends when the agent gave them, as `Reviewing.request_review/2` takes them.
   defp review_options(request) do

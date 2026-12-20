@@ -27,7 +27,9 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     <div class="flex items-center justify-between gap-4">
       <div class="min-w-0">
         <h1 class="truncate text-xl font-semibold">
-          {if @session.source == :pull_request, do: @session.title, else: @session.branch}
+          {if @session.source in [:pull_request, :walkthrough],
+            do: @session.title,
+            else: @session.branch}
         </h1>
         <p class="truncate text-sm text-base-content/70">
           {if @session.source == :pull_request,
@@ -59,6 +61,15 @@ defmodule AkshuallyWeb.SessionLive.Sections do
           phx-click="take_turn_back"
         >
           Take the Turn back
+        </button>
+        <button
+          :if={@session.source != :walkthrough}
+          type="button"
+          class="btn btn-ghost btn-sm"
+          phx-click="ask_walkthrough_on_review"
+          data-ask-walkthrough-review
+        >
+          Ask for walkthrough
         </button>
         <button class="btn" phx-click="ask_close">Close</button>
         <%!-- A Pull Request's Verdict is given by Publishing its Drafts. --%>
@@ -97,9 +108,13 @@ defmodule AkshuallyWeb.SessionLive.Sections do
       data-waiting
       class="alert alert-info alert-soft"
     >
-      Waiting for the agent. You can go on writing Comments: {if @session.source == :local,
-        do: "they go with the next Round.",
-        else: "your questions go with the next Round, the rest waits for Publish."}
+      Waiting for the agent. You can go on writing Comments: {if @session.source in [
+                                                                   :local,
+                                                                   :walkthrough
+                                                                 ],
+                                                                 do: "they go with the next Round.",
+                                                                 else:
+                                                                   "your questions go with the next Round, the rest waits for Publish."}
     </p>
     """
   end
@@ -110,8 +125,9 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :composer, :map, required: true, doc: "the Comment being written, if any"
   attr :changeset, AsyncResult, required: true
   attr :session, Session, required: true
+  attr :walkthroughs_by_thread, :map, default: %{}
 
-  @doc "The General section: Review-wide Threads, remote Thread errors, the Composer, and the Comment on the Review button."
+  @doc "The General section: Review-wide Threads, remote Thread errors, the Composer, and Review actions."
   @spec general(map()) :: Phoenix.LiveView.Rendered.t()
   def general(assigns) do
     ~H"""
@@ -122,6 +138,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         thread={thread}
         editing={@editing}
         open?={reviewable?(@session)}
+        linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
       />
       <.async_result :let={_threads} assign={@remote_threads}>
         <:failed :let={reason}>
@@ -133,8 +150,9 @@ defmodule AkshuallyWeb.SessionLive.Sections do
       <.composer
         :if={@composer && (@composer.anchor.kind == :review or unplaced?(@composer, @changeset))}
         anchor={@composer.anchor}
+        walkthrough_request?={Map.get(@composer, :walkthrough_request?, false)}
       />
-      <div :if={reviewable?(@session)}>
+      <div :if={reviewable?(@session)} class="flex flex-wrap items-center gap-2">
         <button class="btn btn-ghost btn-sm" phx-click="comment_on_review">
           Comment on the Review
         </button>
@@ -146,6 +164,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :threads, :list, required: true, doc: "the Outdated Threads to draw"
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :session, Session, required: true
+  attr :walkthroughs_by_thread, :map, default: %{}
 
   @doc "The Outdated section: Threads whose Anchors are no longer in the Changeset."
   @spec outdated(map()) :: Phoenix.LiveView.Rendered.t()
@@ -158,6 +177,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         thread={thread}
         editing={@editing}
         open?={reviewable?(@session)}
+        linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
       />
     </section>
     """
@@ -194,6 +214,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :session, Session, required: true
   attr :viewed, AsyncResult, required: true, doc: "the paths ticked as viewed"
+  attr :walkthroughs_by_thread, :map, default: %{}
 
   @doc "The Changeset: loading state, error, empty note, or the Files under review."
   @spec changeset(map()) :: Phoenix.LiveView.Rendered.t()
@@ -220,6 +241,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         editing={Threads.editing_in(@editing, file_threads)}
         open?={reviewable?(@session)}
         viewed?={FileViewer.viewed?(@viewed, file.path)}
+        walkthroughs_by_thread={@walkthroughs_by_thread}
       />
     </.async_result>
     """
@@ -229,9 +251,10 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     Enum.map(files, &{&1, Map.get(threads_by_file, &1.path, [])})
   end
 
-  # Whether the Session passes the Turn to an agent: local work always, a Pull Request once a
-  # co-Reviewer is in it (the human's questions go to it).
-  defp agent_turns?(session), do: session.source == :local or session.agent == :co_reviewer
+  # Whether the Session passes the Turn to an agent: local work and standalone Walkthroughs
+  # always, a Pull Request once a co-Reviewer is in it (the human's questions go to it).
+  defp agent_turns?(session),
+    do: session.source in [:local, :walkthrough] or session.agent == :co_reviewer
 
   # Comments are written while the Session is open.
   defp reviewable?(session), do: Reviewing.outcome(session) == nil

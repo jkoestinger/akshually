@@ -21,12 +21,13 @@ defmodule Akshually.Reviewing.Thread do
   alias Akshually.Reviewing.Changes
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Walkthrough
 
   sqlite do
     table "threads"
     repo Akshually.Repo
     # So the migration can add the columns to a table that already holds Threads.
-    migration_defaults outdated: "false", reopened: "false"
+    migration_defaults outdated: "false", reopened: "false", walkthrough_requested: "false"
   end
 
   actions do
@@ -78,6 +79,11 @@ defmodule Akshually.Reviewing.Thread do
       accept [:start_line, :end_line, :outdated]
     end
 
+    update :mark_step_outdated do
+      description "Marks a Walkthrough Step Thread Outdated when its Step is removed (or clears it if restored), keeping its captured title or excerpt."
+      accept [:outdated, :excerpt]
+    end
+
     create :reply_in_forge_thread do
       description "The human's first reply Draft in a Thread already on the Forge opens this Thread for the replies in it."
       accept []
@@ -115,6 +121,7 @@ defmodule Akshually.Reviewing.Thread do
 
       # Who writes the opening Comment: the agent's is a co-Reviewer's Draft for the human to keep.
       argument :by, :atom, default: :human, constraints: [one_of: [:human, :agent]]
+      argument :walkthrough_requested, :boolean, default: false
       change Changes.StartThread
     end
   end
@@ -135,12 +142,14 @@ defmodule Akshually.Reviewing.Thread do
     attribute :kind, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:lines, :file, :review]]
+      constraints: [one_of: [:lines, :file, :review, :walkthrough, :step, :step_lines]]
 
     attribute :path, :string, public?: true
     attribute :side, :atom, public?: true, constraints: [one_of: [:old, :new]]
     attribute :start_line, :integer, public?: true
     attribute :end_line, :integer, public?: true
+    attribute :walkthrough_number, :integer, public?: true
+    attribute :step_id, :string, public?: true
 
     attribute :excerpt, :string,
       allow_nil?: false,
@@ -161,6 +170,9 @@ defmodule Akshually.Reviewing.Thread do
     # excerpt. Set by `reanchor`.
     attribute :outdated, :boolean, allow_nil?: false, default: false, public?: true
 
+    # The human started this Thread via "Ask for walkthrough" to request a Walkthrough from the agent.
+    attribute :walkthrough_requested, :boolean, allow_nil?: false, default: false, public?: true
+
     # The Forge's id of the Thread this one replies in, on a Pull Request: such a Thread holds
     # only the human's reply Drafts, and the Forge's own Comments are shown from the Forge.
     attribute :forge_id, :string, public?: true
@@ -174,6 +186,7 @@ defmodule Akshually.Reviewing.Thread do
 
   relationships do
     belongs_to :session, Session, allow_nil?: false, public?: true
+    belongs_to :walkthrough, Walkthrough, allow_nil?: true, public?: true
     has_many :comments, Comment, sort: [inserted_at: :asc, id: :asc]
   end
 

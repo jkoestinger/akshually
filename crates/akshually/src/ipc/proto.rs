@@ -48,6 +48,23 @@ pub(crate) enum Request {
         #[serde(skip_serializing_if = "Option::is_none")]
         pr: Option<String>,
     },
+    /// Opens or reconnects to a standalone Walkthrough Session (blocking), or with `review: true`
+    /// attaches/updates a Walkthrough on a Review Session non-blockingly (`{"walkthrough":"W1"}`).
+    Walkthrough {
+        cwd: PathBuf,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        review: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pr: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        walkthrough: Option<serde_json::Value>,
+    },
     /// The co-Reviewer adds a Draft at `anchor` on the Pull Request `pr`, or without one on
     /// the local work in `cwd`. Replies `{"thread":"T1"}` once the Draft is in the Session.
     Draft {
@@ -63,20 +80,24 @@ pub(crate) enum Request {
     Ack,
     /// Records the Session base; replies `{}` at once.
     Start { cwd: PathBuf },
-    /// The agent replies to a Thread in the Session of the Pull Request `pr`, or without one
-    /// of the local work in `cwd`. Replies `{}` at once.
+    /// The agent replies to a Thread in the Session of `session`, `pr`, or without either of
+    /// the local work in `cwd`. Replies `{}` at once.
     Reply {
         cwd: PathBuf,
         #[serde(skip_serializing_if = "Option::is_none")]
         pr: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
         thread: ThreadId,
         body: String,
     },
-    /// The agent resolves a Thread in the Session of `pr`, or of `cwd`. Replies `{}` at once.
+    /// The agent resolves a Thread in the Session of `session`, `pr`, or `cwd`. Replies `{}` at once.
     Resolve {
         cwd: PathBuf,
         #[serde(skip_serializing_if = "Option::is_none")]
         pr: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
         thread: ThreadId,
     },
     /// Launching the app again while it runs: bring its window up, activated with the launch's

@@ -10,6 +10,7 @@ defmodule Akshually.Reviewing.Changes.StartThread do
   alias Akshually.Reviewing.Comment
   alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Walkthroughs
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -22,11 +23,14 @@ defmodule Akshually.Reviewing.Changes.StartThread do
   defp anchor(changeset) do
     %{session_id: session_id, anchor: anchor, body: body} = changeset.arguments
     suggestion = changeset.arguments[:suggestion]
+    walkthrough_requested = changeset.arguments[:walkthrough_requested] || false
 
-    with :ok <- ConversationRules.check_comment(anchor, body, suggestion),
+    with :ok <-
+           ConversationRules.check_comment(anchor, body, suggestion,
+             allow_empty?: walkthrough_requested
+           ),
          {:ok, session} <- Ash.get(Session, session_id),
-         {:ok, shown} <- Akshually.Reviewing.changeset(session),
-         {:ok, excerpt} <- Anchor.excerpt_in(shown, anchor) do
+         {:ok, resolved} <- resolve_anchor(session, anchor) do
       changeset
       |> Ash.Changeset.force_change_attribute(:session_id, session_id)
       |> Ash.Changeset.force_change_attribute(:kind, anchor.kind)
@@ -34,9 +38,25 @@ defmodule Akshually.Reviewing.Changes.StartThread do
       |> Ash.Changeset.force_change_attribute(:side, anchor[:side])
       |> Ash.Changeset.force_change_attribute(:start_line, anchor[:start])
       |> Ash.Changeset.force_change_attribute(:end_line, anchor[:end])
-      |> Ash.Changeset.force_change_attribute(:excerpt, excerpt)
+      |> Ash.Changeset.force_change_attribute(:walkthrough_id, resolved[:walkthrough_id])
+      |> Ash.Changeset.force_change_attribute(:walkthrough_number, resolved[:walkthrough_number])
+      |> Ash.Changeset.force_change_attribute(:step_id, resolved[:step_id])
+      |> Ash.Changeset.force_change_attribute(:walkthrough_requested, walkthrough_requested)
+      |> Ash.Changeset.force_change_attribute(:excerpt, resolved.excerpt)
     else
       {:error, error} -> Ash.Changeset.add_error(changeset, error)
+    end
+  end
+
+  defp resolve_anchor(session, %{kind: kind} = anchor)
+       when kind in [:walkthrough, :step, :step_lines] do
+    Walkthroughs.resolve_anchor(session, anchor)
+  end
+
+  defp resolve_anchor(session, anchor) do
+    with {:ok, shown} <- Akshually.Reviewing.changeset(session),
+         {:ok, excerpt} <- Anchor.excerpt_in(shown, anchor) do
+      {:ok, %{excerpt: excerpt}}
     end
   end
 

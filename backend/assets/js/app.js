@@ -53,6 +53,16 @@ document.addEventListener("click", event => {
   if (event.target.closest && event.target.closest(".rendered a, .markdown a")) event.preventDefault()
 })
 
+// Jumping from a Walkthrough diff pointer switches to the Diff view and scrolls to the target file or line.
+window.addEventListener("phx:scroll_to_diff", ({detail: {path, side, line}}) => {
+  requestAnimationFrame(() => {
+    const section = [...document.querySelectorAll("[data-file]")].find(el => el.dataset.file === path)
+    if (!section) return
+    const target = section.querySelector(`[data-side="${side}"][data-line="${line}"]`) || section
+    target.scrollIntoView({block: "center"})
+  })
+})
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 

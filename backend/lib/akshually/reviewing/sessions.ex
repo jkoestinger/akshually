@@ -106,6 +106,9 @@ defmodule Akshually.Reviewing.Sessions do
 
   # A Pull Request's is the Forge's, at the head its Review was pinned to, and blocks on the
   # network. There are no Rounds on it to show the changes since.
+  def changeset(%Session{source: :walkthrough}, _view),
+    do: {:error, "a standalone Walkthrough has no Changeset"}
+
   def changeset(%Session{source: :pull_request} = session, _view) do
     with {:ok, host, pr} <- PullRequests.forge_pull_request(session),
          {:ok, changeset} <- Forge.changeset(host, pr) do

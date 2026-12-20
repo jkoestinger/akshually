@@ -1,15 +1,7 @@
 defmodule AkshuallyWeb.SessionLive.Show do
   @moduledoc """
-  The Window's page for one Session: its Changeset as a coloured diff with the Threads at
-  their Anchors, General Threads above it, Hand over, Close and Approve.
-
-  It follows the Session without a reload: every change to it is broadcast, and the page
-  reads the Session and its Threads again. The Changeset is computed from git off the
-  LiveView's process, since `git` can be slow.
-
-  A file is rendered only once it is near the viewport: until then it is a placeholder
-  as tall as the file will be, and the browser tells the page when it comes near. The file is
-  then coloured off the LiveView's process, from the whole text of each of its sides.
+  The Window's page for one Session: its Changeset as a coloured diff with Threads at their
+  Anchors, attached Walkthroughs, General Threads, Hand over, Close, and Approve.
   """
 
   use AkshuallyWeb, :live_view
@@ -25,10 +17,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias AkshuallyWeb.SessionLive.PublishDialog
   alias AkshuallyWeb.SessionLive.ReadingAids
   alias AkshuallyWeb.SessionLive.Reloading
+  alias AkshuallyWeb.SessionLive.ReviewWalkthroughs
   alias AkshuallyWeb.SessionLive.SearchBar
   alias AkshuallyWeb.SessionLive.Searching
   alias AkshuallyWeb.SessionLive.Sections
   alias AkshuallyWeb.SessionLive.Threads
+  alias AkshuallyWeb.SessionLive.WalkthroughThreads
+  alias AkshuallyWeb.SessionLive.WalkthroughView
+  alias Phoenix.LiveView.AsyncResult
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -39,22 +35,42 @@ defmodule AkshuallyWeb.SessionLive.Show do
           PubSub.subscribe("preferences")
         end
 
-        {:ok,
-         socket
-         |> assign(:diff_layout, Preferences.diff_layout())
-         |> assign(:search, nil)
-         |> assign(:visiting, nil)
-         |> assign(composer: nil, editing: nil, replying: nil, publishing: false, confirming: nil)
-         |> FileViewer.init()
-         |> Reloading.init()
-         |> Threads.load(session)
-         |> Reloading.start_view()
-         |> Reloading.load_changeset()
-         |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)}
+        socket =
+          socket
+          |> assign(:diff_layout, Preferences.diff_layout())
+          |> assign(:search, nil)
+          |> assign(:visiting, nil)
+          |> assign(
+            composer: nil,
+            editing: nil,
+            replying: nil,
+            publishing: false,
+            confirming: nil
+          )
+          |> FileViewer.init()
+          |> Reloading.init(session)
+          |> Threads.load(session)
+          |> mount_source(session)
+
+        {:ok, socket}
 
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
     end
+  end
+
+  defp mount_source(socket, %{source: :walkthrough} = session) do
+    socket
+    |> assign(:remote_threads, AsyncResult.ok([]))
+    |> WalkthroughView.init(session)
+  end
+
+  defp mount_source(socket, session) do
+    socket
+    |> Reloading.start_view()
+    |> Reloading.load_changeset()
+    |> ReviewWalkthroughs.init(session)
+    |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)
   end
 
   @impl true
@@ -74,6 +90,24 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_event("comment_on_file", %{"path" => path}, socket),
     do: {:noreply, Drafting.comment_on(socket, %{kind: :file, path: path})}
+
+  def handle_event("ask_walkthrough_on_review", _params, socket),
+    do: {:noreply, Drafting.ask_walkthrough_on(socket, %{kind: :review})}
+
+  def handle_event("ask_walkthrough_on_file", %{"path" => path}, socket),
+    do: {:noreply, Drafting.ask_walkthrough_on(socket, %{kind: :file, path: path})}
+
+  def handle_event("switch_to_walkthrough_request", _params, socket),
+    do: {:noreply, Drafting.switch_to_walkthrough_request(socket)}
+
+  def handle_event("comment_on_walkthrough", _params, socket),
+    do: {:noreply, Drafting.comment_on_walkthrough(socket)}
+
+  def handle_event("comment_on_step", %{"step" => step_id}, socket),
+    do: {:noreply, Drafting.comment_on_step(socket, step_id)}
+
+  def handle_event("select_step_line", params, socket),
+    do: {:noreply, Drafting.select_step_line(socket, params)}
 
   def handle_event("cancel_composer", _params, socket),
     do: {:noreply, Drafting.cancel_composer(socket)}
@@ -141,16 +175,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
     end
   end
 
-  # The browser says a file is near the viewport. Only a file of the Changeset is coloured,
-  # and only once.
   def handle_event("near", %{"path" => path}, socket),
     do: {:noreply, FileViewer.colour(socket, path)}
 
   def handle_event("reload", _params, socket), do: {:noreply, Reloading.reload(socket)}
 
   def handle_event("visit_thread", %{"direction" => direction} = params, socket) do
-    direction = if direction == "previous", do: :previous, else: :next
-    {:noreply, Threads.visit(socket, direction, params["from"])}
+    dir = if direction == "previous", do: :previous, else: :next
+    {:noreply, Threads.visit(socket, dir, params["from"])}
   end
 
   def handle_event("toggle_viewed", %{"path" => path}, socket),
@@ -162,24 +194,46 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_event("search_open", _params, socket), do: {:noreply, Searching.open(socket)}
   def handle_event("search_close", _params, socket), do: {:noreply, Searching.close(socket)}
 
-  def handle_event("search", %{"query" => query}, socket) do
-    {:noreply, socket |> Searching.query(query) |> FileViewer.reveal_match()}
-  end
+  def handle_event("search", %{"query" => query}, socket),
+    do: {:noreply, socket |> Searching.query(query) |> FileViewer.reveal_match()}
 
   def handle_event("search_step", params, socket) do
-    direction = if params["direction"] == "previous", do: :previous, else: :next
-    {:noreply, socket |> Searching.step(direction) |> FileViewer.reveal_match()}
+    dir = if params["direction"] == "previous", do: :previous, else: :next
+    {:noreply, socket |> Searching.step(dir) |> FileViewer.reveal_match()}
   end
 
-  # The Rendered view of a markdown file of the Changeset, or back to its diff.
   def handle_event("toggle_rendered", %{"path" => path}, socket),
     do: {:noreply, FileViewer.toggle_rendered(socket, path)}
+
+  def handle_event("select_step", %{"step" => step_id}, socket),
+    do:
+      {:noreply,
+       socket |> WalkthroughView.select_step(step_id) |> ReviewWalkthroughs.sync_active()}
+
+  def handle_event("step_nav", %{"direction" => direction}, socket) do
+    dir = if direction == "previous", do: :previous, else: :next
+    {:noreply, socket |> WalkthroughView.step_nav(dir) |> ReviewWalkthroughs.sync_active()}
+  end
+
+  def handle_event("select_review_view", %{"view" => view}, socket),
+    do: {:noreply, ReviewWalkthroughs.select_view(socket, view)}
+
+  def handle_event("jump_to_diff", %{"path" => path, "side" => side, "line" => line}, socket),
+    do: {:noreply, ReviewWalkthroughs.jump_to_diff(socket, path, side, line)}
+
+  def handle_event("jump_to_thread", %{"id" => thread_id}, socket),
+    do: {:noreply, ReviewWalkthroughs.jump_to_thread(socket, thread_id)}
+
+  def handle_event("expand_pointer", %{"index" => index, "direction" => direction}, socket),
+    do: {:noreply, WalkthroughView.expand_pointer_param(socket, index, direction)}
 
   @impl true
   # A colour or a Rendered view carries the generation of the Changeset it was made from. One
   # that finishes after the Changeset was replaced is of the old one, and is dropped.
-  def handle_async(:changeset, result, socket),
-    do: {:noreply, Reloading.changeset_loaded(socket, result)}
+  def handle_async(:changeset, result, socket) do
+    {:noreply,
+     socket |> Reloading.changeset_loaded(result) |> ReviewWalkthroughs.changeset_updated()}
+  end
 
   def handle_async({:colour, path}, result, socket),
     do: {:noreply, FileViewer.coloured(socket, path, result)}
@@ -192,6 +246,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_async(:check_forge, result, socket),
     do: {:noreply, Reloading.forge_checked(socket, result)}
+
+  def handle_async(:resolve_pointers, result, socket),
+    do: {:noreply, WalkthroughView.pointers_resolved(socket, result)}
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{topic: "preferences"}, socket) do
@@ -217,14 +274,56 @@ defmodule AkshuallyWeb.SessionLive.Show do
   def handle_info(:check_forge, socket), do: {:noreply, Reloading.check_forge(socket)}
 
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
-    {:noreply, Threads.load(socket, Reviewing.get_session!(socket.assigns.session.id))}
+    session = Reviewing.get_session!(socket.assigns.session.id)
+    socket = Threads.load(socket, session)
+
+    socket =
+      if session.source == :walkthrough,
+        do: WalkthroughView.reload(socket, session),
+        else: ReviewWalkthroughs.reload(socket, session)
+
+    {:noreply, socket}
   end
 
   @impl true
-  def render(assigns) do
+  def render(%{session: %{source: :walkthrough}} = assigns) do
     assigns =
       assign(
         assigns,
+        :wt_threads,
+        WalkthroughThreads.partition(assigns.threads, assigns.walkthrough)
+      )
+
+    ~H"""
+    <Layouts.app flash={@flash} wide>
+      <Sections.session_header session={@session} threads={@threads} />
+
+      <Confirming.confirm
+        :if={@confirming && Reviewing.outcome(@session) == nil}
+        what={@confirming}
+        session={@session}
+        drafts={Reviewing.to_hand_over(@threads)}
+      />
+
+      <Sections.waiting_for_the_agent session={@session} />
+
+      <ReviewWalkthroughs.walkthrough_panel
+        walkthrough={@walkthrough}
+        active_step_id={@active_step_id}
+        resolved_pointers={@resolved_pointers}
+        session={@session}
+        wt_threads={@wt_threads}
+        composer={@composer}
+        editing={@editing}
+      />
+    </Layouts.app>
+    """
+  end
+
+  def render(assigns) do
+    assigns =
+      assigns
+      |> assign(
         :projected,
         Threads.project(%{
           threads: assigns.threads,
@@ -235,6 +334,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
           view: assigns.view
         })
       )
+      |> assign(ReviewWalkthroughs.view_assigns(assigns))
 
     ~H"""
     <Layouts.app flash={@flash} wide>
@@ -264,36 +364,65 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
       <Sections.waiting_for_the_agent session={@session} />
 
-      <SearchBar.search_bar search={@search} />
-
-      <Sections.general
-        threads={@projected.general}
-        remote_threads={@remote_threads}
-        editing={@editing}
-        composer={@composer}
-        changeset={@changeset}
-        session={@session}
-      />
-
-      <Sections.outdated
-        threads={@projected.outdated}
-        editing={@editing}
-        session={@session}
-      />
-
-      <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
-        <Sections.diff_layout_choice diff_layout={@diff_layout} />
-        <Sections.changeset
-          changeset={@changeset}
-          threads_by_file={@projected.by_file}
-          diff_layout={@diff_layout}
-          generation={@generation}
-          view={@view}
-          composer={@composer}
-          editing={@editing}
-          session={@session}
-          viewed={@viewed}
+      <div class={[
+        @walkthroughs != [] && "grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]"
+      ]}>
+        <ReviewWalkthroughs.mode_switcher
+          :if={@walkthroughs != []}
+          walkthroughs={@walkthroughs}
+          review_mode={@review_mode}
         />
+
+        <div class="min-w-0 space-y-4">
+          <ReviewWalkthroughs.walkthrough_panel
+            :if={ReviewWalkthroughs.active?(@review_mode)}
+            walkthrough={@walkthrough}
+            active_step_id={@active_step_id}
+            resolved_pointers={@resolved_pointers}
+            session={@session}
+            wt_threads={@wt_threads}
+            requested_by_thread={@requested_by_thread}
+            composer={@composer}
+            editing={@editing}
+          />
+
+          <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="contents">
+            <SearchBar.search_bar search={@search} />
+
+            <Sections.general
+              threads={@projected.general}
+              remote_threads={@remote_threads}
+              editing={@editing}
+              composer={@composer}
+              changeset={@changeset}
+              session={@session}
+              walkthroughs_by_thread={@walkthroughs_by_thread}
+            />
+
+            <Sections.outdated
+              threads={@projected.outdated}
+              editing={@editing}
+              session={@session}
+              walkthroughs_by_thread={@walkthroughs_by_thread}
+            />
+
+            <div id="diffs" phx-hook=".KeepPlace" class="space-y-4">
+              <Sections.diff_layout_choice diff_layout={@diff_layout} />
+              <Sections.changeset
+                changeset={@changeset}
+                threads_by_file={@projected.by_file}
+                diff_layout={@diff_layout}
+                generation={@generation}
+                view={@view}
+                composer={@composer}
+                editing={@editing}
+                session={@session}
+                viewed={@viewed}
+                walkthroughs_by_thread={@walkthroughs_by_thread}
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
       <script :type={Phoenix.LiveView.ColocatedHook} name=".KeepPlace">

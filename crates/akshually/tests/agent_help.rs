@@ -221,3 +221,25 @@ fn reply_help_and_the_skill_say_a_dash_reads_the_body_from_stdin() {
         assert!(text.contains("`-`") && text.contains("stdin"), "{doc} doesn't say `-` reads stdin: {text}");
     }
 }
+
+#[test]
+fn the_skill_documents_walkthrough_commands_json_schema_session_flags_and_walkthrough_requested() {
+    let required_snippets = [
+        "akshually walkthrough --session <id>",
+        "akshually walkthrough --review",
+        "--thread <T#>",
+        "--id <W#>",
+        "akshually reply [--pr <url> | --session <id>]",
+        "akshually resolve [--pr <url> | --session <id>]",
+        "· Walkthrough requested",
+        "\"walkthrough_requested\": true",
+        "\"steps\"",
+        "\"pointers\"",
+        "\"start_line\"",
+        "\"end_line\"",
+    ];
+
+    for snippet in required_snippets {
+        assert!(SKILL.contains(snippet), "skills/akshually/SKILL.md is missing `{snippet}`");
+    }
+}

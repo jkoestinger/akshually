@@ -150,6 +150,17 @@ defmodule Akshually.Forge.GitHub do
   # A rename with no edit has no patch, and no lines to show: not a binary file.
   defp unchanged?(file), do: file["status"] == "renamed" and file["changes"] in [0, nil]
 
+  @impl Akshually.Forge
+  def file(%Host{} = host, %PullRequest{} = pr, path) do
+    with {:ok, ctx} <- Client.context(host) do
+      url =
+        Client.url(ctx, pr, ["contents"] ++ String.split(path, "/")) <>
+          "?" <> URI.encode_query(ref: pr.head_sha)
+
+      Http.fetch_file(ctx, url, pr, path, [{"accept", "application/vnd.github.raw+json"}])
+    end
+  end
+
   # The text of a file, or `{:error, message}` the reader of a Changeset passes on.
   defp read_file(ctx, pr, path, sha) do
     url =

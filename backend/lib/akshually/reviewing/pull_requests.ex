@@ -93,6 +93,8 @@ defmodule Akshually.Reviewing.PullRequests do
     "#{repo} #{mark}#{number}"
   end
 
+  def name(%Session{source: :walkthrough, title: title}), do: title || "Walkthrough"
+
   def name(%Session{branch: branch}), do: branch
 
   @doc """

@@ -20,7 +20,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.Threads
 
-  @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`."
+  @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`, `Walkthrough W1, Step intro`."
   @spec describe(Reviewing.Anchor.t()) :: String.t()
   def describe(%{kind: :review}), do: "whole Review"
   def describe(%{kind: :file, path: path}), do: "#{path}, whole file"
@@ -31,6 +31,31 @@ defmodule AkshuallyWeb.ThreadComponents do
   def describe(%{kind: :lines, path: path, side: side, start: first, end: last}),
     do: "#{path}, #{side} lines #{first}-#{last}"
 
+  def describe(%{kind: :walkthrough, walkthrough: wt}), do: "Walkthrough #{wt}"
+
+  def describe(%{kind: :step, walkthrough: wt, step: step}),
+    do: "Walkthrough #{wt}, Step #{step}"
+
+  def describe(%{
+        kind: :step_lines,
+        walkthrough: wt,
+        step: step,
+        path: path,
+        start: line,
+        end: line
+      }),
+      do: "Walkthrough #{wt}, Step #{step}, #{path} line #{line}"
+
+  def describe(%{
+        kind: :step_lines,
+        walkthrough: wt,
+        step: step,
+        path: path,
+        start: first,
+        end: last
+      }),
+      do: "Walkthrough #{wt}, Step #{step}, #{path} lines #{first}-#{last}"
+
   attr :thread, :map,
     required: true,
     doc: "from `Reviewing.threads/1`: Comments and `open?` loaded"
@@ -40,6 +65,10 @@ defmodule AkshuallyWeb.ThreadComponents do
   attr :open?, :boolean,
     default: true,
     doc: "whether the Session is still open: a Draft of an ended one is read only"
+
+  attr :linked_walkthroughs, :list,
+    default: [],
+    doc: "Walkthroughs linked to this Thread via `requested_by_thread_id`"
 
   @doc """
   A Thread: its name, Anchor and Comments, with Edit and Discard on the human's own Drafts,
@@ -60,6 +89,13 @@ defmodule AkshuallyWeb.ThreadComponents do
       <header class="mb-1 flex flex-wrap items-center gap-2 text-xs">
         <span class="font-semibold text-base-content/70">{Reviewing.thread_id(@thread)}</span>
         <span class="text-base-content/70">{describe(Reviewing.anchor(@thread))}</span>
+        <span
+          :if={Map.get(@thread, :walkthrough_requested, false)}
+          data-walkthrough-requested
+          class="badge badge-sm badge-info"
+        >
+          Walkthrough requested
+        </span>
         <span :if={@thread.outdated} data-outdated class="badge badge-sm badge-warning">Outdated</span>
         <span :if={@thread.reopened} class="badge badge-sm badge-outline">Reopened</span>
       </header>
@@ -77,6 +113,18 @@ defmodule AkshuallyWeb.ThreadComponents do
           editing={@editing}
           open?={@open?}
         />
+        <div :if={@linked_walkthroughs != []} class="mt-2 flex flex-wrap gap-2">
+          <button
+            :for={wt <- @linked_walkthroughs}
+            type="button"
+            data-open-walkthrough={Reviewing.walkthrough_id(wt)}
+            class="btn btn-ghost btn-xs"
+            phx-click="select_review_view"
+            phx-value-view={Reviewing.walkthrough_id(wt)}
+          >
+            Open walkthrough: {wt.title}
+          </button>
+        </div>
         <.comment_form
           :if={@thread.open? and Reviewing.sent?(@thread)}
           id={"reply-#{Reviewing.thread_id(@thread)}"}
@@ -160,7 +208,7 @@ defmodule AkshuallyWeb.ThreadComponents do
       </.comment_form>
       <div :if={@editing != @comment.id}>
         <p :if={@label} class="text-xs font-semibold text-base-content/70">{@label}</p>
-        <.markdown_body body={@comment.body} />
+        <.markdown_body :if={@comment.body != ""} body={@comment.body} />
         <p :if={@suggestion} class="mt-1 text-xs text-base-content/70">Suggested change:</p>
         <.code_excerpt :if={@suggestion} code={@suggestion} />
         <div
@@ -224,21 +272,41 @@ defmodule AkshuallyWeb.ThreadComponents do
   defp keepable?(thread), do: thread.open?
 
   attr :anchor, :map, required: true
+  attr :walkthrough_request?, :boolean, default: false
 
-  @doc "The form a human writes a new Thread's first Comment in."
+  @doc "The form a human writes a new Thread's first Comment (or Walkthrough request note) in."
   @spec composer(map()) :: Phoenix.LiveView.Rendered.t()
   def composer(assigns) do
     ~H"""
     <.comment_form
       id="composer"
       submit="start_thread"
-      label="Comment"
-      placeholder="Write a Comment (markdown)"
+      label={if @walkthrough_request?, do: "Ask for walkthrough", else: "Comment"}
+      placeholder={
+        if @walkthrough_request?,
+          do: "Optional note (markdown)",
+          else: "Write a Comment (markdown)"
+      }
       focus
       cancel="cancel_composer"
       class="my-1 rounded-box border border-primary bg-base-100 p-3 font-sans text-sm"
     >
-      <p class="text-xs text-base-content/70">New Thread on {describe(@anchor)}</p>
+      <p class="text-xs text-base-content/70">
+        {if @walkthrough_request?, do: "Ask for walkthrough on ", else: "New Thread on "}{describe(
+          @anchor
+        )}
+      </p>
+      <:actions>
+        <button
+          :if={@anchor.kind == :lines and not @walkthrough_request?}
+          type="button"
+          data-ask-walkthrough
+          class="btn btn-ghost btn-sm"
+          phx-click="switch_to_walkthrough_request"
+        >
+          Ask for walkthrough
+        </button>
+      </:actions>
     </.comment_form>
     """
   end

@@ -30,9 +30,10 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   @disk_check_ms 3_000
 
   @doc "The page starts out showing the full Changeset, with nothing on offer, and starts checking."
-  @spec init(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def init(socket) do
-    if connected?(socket), do: schedule()
+  @spec init(Phoenix.LiveView.Socket.t(), Reviewing.Session.t() | nil) ::
+          Phoenix.LiveView.Socket.t()
+  def init(socket, session \\ nil) do
+    if connected?(socket) and (is_nil(session) or session.source != :walkthrough), do: schedule()
 
     assign(socket,
       offered: false,

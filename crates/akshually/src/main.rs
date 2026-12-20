@@ -16,19 +16,22 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use akshually::{
-    Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId,
+    Anchor, LocalOptions, NewComment, Outcome, Paths, Side, ThreadId, WalkthroughValidationError,
     backend_start::current_exe,
     ipc::{self, ClientError, Connection, ErrorCode},
     update::{Releases, Updater},
+    validate_walkthrough_json,
 };
 
 /// The agent skill `agent-help` prints.
 const SKILL: &str = include_str!("../../../skills/akshually/SKILL.md");
 
 /// What a call that fails exits with, its error explained on stderr. 2 is left to usage errors,
-/// which clap reports with it. Every outcome of `review` exits 0: agent shells show any other
-/// code as a failed command, so stdout tells the outcomes apart (ADR 0002).
+/// which clap reports with it (and upfront Walkthrough JSON validation uses it too). Every
+/// outcome of `review` or `walkthrough` exits 0: agent shells show any other code as a failed
+/// command, so stdout tells the outcomes apart (ADR 0002).
 const EXIT_ERROR: u8 = 1;
+const EXIT_USAGE: u8 = 2;
 
 #[derive(Parser)]
 #[command(version, about = "Human-in-the-loop code review for agents")]
@@ -54,23 +57,30 @@ enum Command {
     /// `--pr <url>`, hand your Drafts on that Pull Request to the human: `Published with the
     /// Verdict …` gives the Verdict and the review's link.
     Review(ReviewArgs),
-    /// Reply to a Thread of this branch's Session (or with `--pr`, of that Pull Request's),
-    /// e.g. `akshually reply T3 "Done: …"`. The human sees it at once; returns immediately.
+    /// Reply to a Thread of this branch's Session (or with `--pr` / `--session`, of that
+    /// Session), e.g. `akshually reply T3 "Done: …"`. The human sees it at once; returns
+    /// immediately.
     Reply {
         /// The Pull Request you co-review, instead of this branch.
-        #[arg(long, value_name = "URL")]
+        #[arg(long, value_name = "URL", conflicts_with = "session")]
         pr: Option<String>,
+        /// The standalone Walkthrough Session ID, instead of this branch.
+        #[arg(long, value_name = "ID", conflicts_with = "pr")]
+        session: Option<String>,
         /// The Thread ID from the Round, e.g. `T3`.
         thread: String,
         /// Markdown, `-` to read it from stdin.
         body: String,
     },
-    /// Mark a Thread of this branch's Session (or with `--pr`, of that Pull Request's)
+    /// Mark a Thread of this branch's Session (or with `--pr` / `--session`, of that Session)
     /// Resolved, e.g. `akshually resolve T3`. The human can reopen it. Returns immediately.
     Resolve {
         /// The Pull Request you co-review, instead of this branch.
-        #[arg(long, value_name = "URL")]
+        #[arg(long, value_name = "URL", conflicts_with = "session")]
         pr: Option<String>,
+        /// The standalone Walkthrough Session ID, instead of this branch.
+        #[arg(long, value_name = "ID", conflicts_with = "pr")]
+        session: Option<String>,
         /// The Thread ID from the Round, e.g. `T3`.
         thread: String,
     },
@@ -79,6 +89,9 @@ enum Command {
     /// `akshually draft --pr <url> --lines src/lib.rs:2-3 "…"`. Prints its Thread ID. Then run
     /// `akshually review` (with the same `--pr`) to hand your Drafts to the human.
     Draft(DraftArgs),
+    /// Open a standalone concept Walkthrough from a JSON file (or `-` for stdin) and block until
+    /// the human closes it (`Closed.`), exiting 0. Exits 2 on invalid Walkthrough JSON.
+    Walkthrough(WalkthroughArgs),
     /// Print the guide for agents: the review loop, the commands and the exit codes. It is
     /// also a `SKILL.md` you can install as an agent skill.
     AgentHelp,
@@ -102,9 +115,20 @@ impl Command {
         match self {
             Command::Review(ReviewArgs { pr, .. })
             | Command::Draft(DraftArgs { pr, .. })
+            | Command::Walkthrough(WalkthroughArgs { pr, .. })
             | Command::Reply { pr, .. }
             | Command::Resolve { pr, .. } => pr.as_deref(),
             Command::Start | Command::AgentHelp | Command::Update | Command::App { .. } => None,
+        }
+    }
+
+    /// The standalone Walkthrough Session the command names with `--session`, if any.
+    fn session(&self) -> Option<&str> {
+        match self {
+            Command::Walkthrough(WalkthroughArgs { session, .. })
+            | Command::Reply { session, .. }
+            | Command::Resolve { session, .. } => session.as_deref(),
+            _ => None,
         }
     }
 }
@@ -179,6 +203,31 @@ fn parse_lines(value: &str) -> Result<(String, u32, u32), String> {
     Ok((path.to_owned(), start, end))
 }
 
+#[derive(clap::Args)]
+struct WalkthroughArgs {
+    /// Attach or update a Walkthrough on a Review Session and return immediately with its `W#` ID.
+    #[arg(long, conflicts_with = "session")]
+    review: bool,
+    /// With `--review`: target this Pull Request's Review Session instead of this branch.
+    #[arg(long, value_name = "URL", requires = "review")]
+    pr: Option<String>,
+    /// With `--review`: update an existing Walkthrough by ID (e.g. `W1`) instead of creating one.
+    #[arg(long, value_name = "W#", requires = "review")]
+    id: Option<String>,
+    /// With `--review`: link the new Walkthrough to the triggering Thread (e.g. `T3`).
+    #[arg(long, value_name = "T#", requires = "review", conflicts_with = "id")]
+    thread: Option<String>,
+    /// Reconnect to an existing standalone Walkthrough Session by ID.
+    #[arg(long, value_name = "ID")]
+    session: Option<String>,
+    /// How to print the outcome: markdown, or JSON (`{"outcome":"closed",...}`).
+    #[arg(long, value_enum, default_value_t = Format::Markdown)]
+    format: Format,
+    /// Path to a Walkthrough JSON document, or `-` to read it from stdin.
+    #[arg(value_name = "FILE", required_unless_present = "session")]
+    file: Option<String>,
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum Format {
     Markdown,
@@ -199,7 +248,8 @@ impl ReviewArgs {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let pr = cli.command.as_ref().and_then(Command::pr).map(str::to_owned);
-    let reviewing = matches!(cli.command, Some(Command::Review(_)));
+    let session = cli.command.as_ref().and_then(Command::session).map(str::to_owned);
+    let waiting = matches!(cli.command, Some(Command::Review(_) | Command::Walkthrough(_)));
     let result = match cli.command {
         Some(Command::Start) => start(),
         Some(Command::Review(args)) => {
@@ -210,12 +260,15 @@ fn main() -> ExitCode {
             }
         }
         Some(Command::Draft(args)) => draft(args),
-        Some(Command::Reply { pr, thread, body }) => read_body(body).and_then(|body| {
-            agent_call(|conn, cwd| conn.reply(cwd, pr.as_deref(), &ThreadId::new(thread), &body).map_err(Into::into))
+        Some(Command::Walkthrough(args)) => walkthrough(args),
+        Some(Command::Reply { pr, session, thread, body }) => read_body(body).and_then(|body| {
+            agent_call(|conn, cwd| {
+                conn.reply(cwd, pr.as_deref(), session.as_deref(), &ThreadId::new(thread), &body).map_err(Into::into)
+            })
         }),
-        Some(Command::Resolve { pr, thread }) => {
-            agent_call(|conn, cwd| conn.resolve(cwd, pr.as_deref(), &ThreadId::new(thread)).map_err(Into::into))
-        }
+        Some(Command::Resolve { pr, session, thread }) => agent_call(|conn, cwd| {
+            conn.resolve(cwd, pr.as_deref(), session.as_deref(), &ThreadId::new(thread)).map_err(Into::into)
+        }),
         Some(Command::AgentHelp) => {
             print!("{SKILL}");
             Ok(ExitCode::SUCCESS)
@@ -225,28 +278,32 @@ fn main() -> ExitCode {
         None => backend::run(&Paths::from_env(), false),
     };
     result.unwrap_or_else(|error| {
-        eprintln!("akshually: {error:#}{}", hint(&error, pr.as_deref(), reviewing));
-        ExitCode::from(EXIT_ERROR)
+        let code = if error.chain().any(|e| e.is::<WalkthroughValidationError>()) { EXIT_USAGE } else { EXIT_ERROR };
+        eprintln!("akshually: {error:#}{}", hint(&error, pr.as_deref(), session.as_deref(), waiting));
+        ExitCode::from(code)
     })
 }
 
 /// What the agent can do about `error`, said after the app's own message, which states only the
-/// fact; empty when there's nothing to add. `pr` is the command's `--pr`, and `reviewing` says
-/// the command was `review`. Picked by the reply's `ErrorCode`, never by its wording.
-fn hint(error: &anyhow::Error, pr: Option<&str>, reviewing: bool) -> String {
+/// fact; empty when there's nothing to add. `pr` is the command's `--pr`, `session` is `--session`,
+/// and `waiting` says the command was `review` or `walkthrough`. Picked by the reply's `ErrorCode`,
+/// never by its wording.
+fn hint(error: &anyhow::Error, pr: Option<&str>, session: Option<&str>, waiting: bool) -> String {
     let code = error.chain().find_map(|e| match e.downcast_ref::<ClientError>() {
         Some(ClientError::App(reply)) => Some(reply.code),
         _ => None,
     });
-    let review = match pr {
-        Some(url) => format!("`akshually review --pr {url}`"),
-        None => "`akshually review`".to_owned(),
+    let wait_cmd = match (pr, session) {
+        (Some(url), _) => format!("`akshually review --pr {url}`"),
+        (None, Some(id)) => format!("`akshually walkthrough --session {id}`"),
+        (None, None) => "`akshually review`".to_owned(),
     };
     match code {
-        // `review` itself is refused as `Ended` only when there's nothing left to collect.
-        Some(ErrorCode::Ended) if reviewing => String::new(),
-        Some(ErrorCode::Ended) => format!("; your next {review} collects its outcome"),
-        Some(ErrorCode::NoSession) => format!("; run {review} first"),
+        // `review` / `walkthrough` is refused as `Ended` only when there's nothing left to collect.
+        Some(ErrorCode::Ended) if waiting => String::new(),
+        Some(ErrorCode::Ended) => format!("; your next {wait_cmd} collects its outcome"),
+        Some(ErrorCode::NoSession) if session.is_some() => String::new(),
+        Some(ErrorCode::NoSession) => format!("; run {wait_cmd} first"),
         _ => String::new(),
     }
 }
@@ -281,6 +338,41 @@ fn draft(args: DraftArgs) -> Result<ExitCode> {
     let thread = launch::connect_or_launch(&Paths::from_env())?.draft(&cwd, args.pr.as_deref(), anchor, comment)?;
     println!("{thread}");
     Ok(ExitCode::SUCCESS)
+}
+
+fn walkthrough(args: WalkthroughArgs) -> Result<ExitCode> {
+    let standalone = !args.review;
+    let doc = match args.file {
+        Some(source) => {
+            let raw = read_walkthrough_source(&source)?;
+            Some(validate_walkthrough_json(&raw, standalone)?)
+        }
+        None => None,
+    };
+    let cwd = std::env::current_dir().context("can't read the current directory")?;
+    if args.review {
+        let doc = doc.expect("clap requires FILE when --review is set");
+        let id = launch::connect_or_launch(&Paths::from_env())?.attach_walkthrough(
+            &cwd,
+            args.pr.as_deref(),
+            args.id.as_deref(),
+            args.thread.as_deref(),
+            doc,
+        )?;
+        println!("{id}");
+    } else {
+        let format = args.format;
+        launch::connect_or_launch(&Paths::from_env())?
+            .walkthrough(&cwd, args.session.as_deref(), doc, |o| print_outcome(o, None, format))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn read_walkthrough_source(source: &str) -> Result<String> {
+    match source {
+        "-" => io::read_to_string(io::stdin()).context("can't read the Walkthrough from stdin"),
+        path => std::fs::read_to_string(path).with_context(|| format!("can't read Walkthrough file `{path}`")),
+    }
 }
 
 /// The markdown body of a `reply` or `draft`: `body` as given, or all of stdin when it is `-`.

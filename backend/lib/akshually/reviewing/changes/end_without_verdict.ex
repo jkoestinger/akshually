@@ -10,6 +10,7 @@ defmodule Akshually.Reviewing.Changes.EndWithoutVerdict do
   def change(changeset, _opts, _context) do
     ending =
       case changeset.data do
+        %{source: :walkthrough} -> :closed
         %{source: :local, agent: :co_reviewer} -> :closed
         _other -> :abandoned
       end

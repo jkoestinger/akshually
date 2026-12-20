@@ -70,10 +70,13 @@ defmodule Akshually.Reviewing.ConversationRules do
   end
 
   @doc "`:ok`, or why a Comment with `body` and `suggestion` can't be at `anchor`."
-  @spec check_comment(map(), String.t(), String.t() | nil) :: :ok | {:error, String.t()}
-  def check_comment(anchor, body, suggestion) do
+  @spec check_comment(map(), String.t(), String.t() | nil, keyword()) ::
+          :ok | {:error, String.t()}
+  def check_comment(anchor, body, suggestion, opts \\ []) do
+    allow_empty? = Keyword.get(opts, :allow_empty?, false)
+
     cond do
-      String.trim(body) == "" ->
+      not allow_empty? and String.trim(body) == "" ->
         {:error, "a Comment can't be empty"}
 
       suggestion != nil and not suggestible?(anchor) ->
@@ -91,10 +94,18 @@ defmodule Akshually.Reviewing.ConversationRules do
   `co_review?`). For an Author, every Draft of the human's. In a co-review (a Pull Request, or
   local work the agent co-reviews) the human's Drafts are theirs to keep or Publish, and only
   what they ask the co-Reviewer goes to it: their replies in a Thread the agent's Draft
-  opened, not the Drafts that open their own, nor replies in a Thread the Forge already has.
+  opened, Walkthrough Threads, and Threads marked `walkthrough_requested`, not the Drafts that
+  open their own Pull Request comments, nor replies in a Thread the Forge already has.
   """
   @spec to_carry(Thread.t()) :: [Comment.t()]
   def to_carry(%Thread{co_review?: false, comments: comments}),
+    do: Enum.filter(comments, &draft?/1)
+
+  def to_carry(%Thread{kind: kind, comments: comments})
+      when kind in [:walkthrough, :step, :step_lines],
+      do: Enum.filter(comments, &draft?/1)
+
+  def to_carry(%Thread{walkthrough_requested: true, comments: comments}),
     do: Enum.filter(comments, &draft?/1)
 
   def to_carry(%Thread{forge_id: forge_id}) when is_binary(forge_id), do: []
@@ -107,11 +118,15 @@ defmodule Akshually.Reviewing.ConversationRules do
 
   @doc """
   Whether the next Round tells the agent that the human reopened `thread` (`co_review?`
-  loaded): not in a co-review, where it is the human's own business.
+  loaded): not for normal Drafts in a co-review (which are the human's own business), but
+  Walkthrough Threads and `walkthrough_requested` Threads always reach the agent.
   """
   @spec reopening_to_carry?(Thread.t()) :: boolean()
-  def reopening_to_carry?(%Thread{reopened: reopened, co_review?: co_review?}),
-    do: reopened and not co_review?
+  def reopening_to_carry?(%Thread{reopened: reopened} = thread) do
+    reopened and
+      (not thread.co_review? or thread.kind in [:walkthrough, :step, :step_lines] or
+         thread.walkthrough_requested)
+  end
 
   defp check_open_thread(thread, :agent, _action) do
     if carried?(thread), do: :ok, else: {:error, "no Thread T#{thread.number} in this Session"}

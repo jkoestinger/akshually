@@ -87,6 +87,53 @@ impl Connection {
         self.wait(request, deliver)
     }
 
+    /// Opens or reconnects to a standalone Walkthrough Session and blocks until the human
+    /// answers or closes it, handing the outcome to `deliver` before acknowledging it.
+    pub fn walkthrough(
+        self,
+        cwd: &Path,
+        session: Option<&str>,
+        walkthrough: Option<serde_json::Value>,
+        deliver: impl FnOnce(&Outcome) -> io::Result<()>,
+    ) -> Result<Outcome, ClientError> {
+        let request = Request::Walkthrough {
+            cwd: cwd.to_owned(),
+            session: session.map(Into::into),
+            review: None,
+            pr: None,
+            id: None,
+            thread: None,
+            walkthrough,
+        };
+        self.wait(request, deliver)
+    }
+
+    /// Attaches or updates a Walkthrough on a local or Pull Request Review Session and returns
+    /// its Walkthrough ID (e.g. `W1`) immediately without blocking.
+    pub fn attach_walkthrough(
+        self,
+        cwd: &Path,
+        pr: Option<&str>,
+        id: Option<&str>,
+        thread: Option<&str>,
+        walkthrough: serde_json::Value,
+    ) -> Result<String, ClientError> {
+        #[derive(serde::Deserialize)]
+        struct Attached {
+            walkthrough: String,
+        }
+        let request = Request::Walkthrough {
+            cwd: cwd.to_owned(),
+            session: None,
+            review: Some(true),
+            pr: pr.map(Into::into),
+            id: id.map(Into::into),
+            thread: thread.map(Into::into),
+            walkthrough: Some(walkthrough),
+        };
+        self.call::<Attached>(request).map(|a| a.walkthrough)
+    }
+
     /// Adds a co-Reviewer Draft at `anchor` on the Pull Request at `pr`, or without one on the
     /// local work in `cwd`, and returns its Thread.
     pub fn draft(
@@ -125,18 +172,32 @@ impl Connection {
         self.call::<IgnoredAny>(Request::Start { cwd: cwd.to_owned() }).map(drop)
     }
 
-    /// Replies to `thread` in the Session of the Pull Request `pr`, or without one of `cwd`,
+    /// Replies to `thread` in the Session of `session`, `pr`, or without either of `cwd`,
     /// as the agent.
-    pub fn reply(self, cwd: &Path, pr: Option<&str>, thread: &ThreadId, body: &str) -> Result<(), ClientError> {
-        let (cwd, pr, thread, body) = (cwd.to_owned(), pr.map(Into::into), thread.clone(), body.to_owned());
-        self.call::<IgnoredAny>(Request::Reply { cwd, pr, thread, body }).map(drop)
+    pub fn reply(
+        self,
+        cwd: &Path,
+        pr: Option<&str>,
+        session: Option<&str>,
+        thread: &ThreadId,
+        body: &str,
+    ) -> Result<(), ClientError> {
+        let (cwd, pr, session, thread, body) =
+            (cwd.to_owned(), pr.map(Into::into), session.map(Into::into), thread.clone(), body.to_owned());
+        self.call::<IgnoredAny>(Request::Reply { cwd, pr, session, thread, body }).map(drop)
     }
 
-    /// Resolves `thread` in the Session of the Pull Request `pr`, or without one of `cwd`, as
+    /// Resolves `thread` in the Session of `session`, `pr`, or without either of `cwd`, as
     /// the agent.
-    pub fn resolve(self, cwd: &Path, pr: Option<&str>, thread: &ThreadId) -> Result<(), ClientError> {
-        let (cwd, pr, thread) = (cwd.to_owned(), pr.map(Into::into), thread.clone());
-        self.call::<IgnoredAny>(Request::Resolve { cwd, pr, thread }).map(drop)
+    pub fn resolve(
+        self,
+        cwd: &Path,
+        pr: Option<&str>,
+        session: Option<&str>,
+        thread: &ThreadId,
+    ) -> Result<(), ClientError> {
+        let (cwd, pr, session, thread) = (cwd.to_owned(), pr.map(Into::into), session.map(Into::into), thread.clone());
+        self.call::<IgnoredAny>(Request::Resolve { cwd, pr, session, thread }).map(drop)
     }
 
     /// Brings the running app's window up, activated with `activation_token` if given.

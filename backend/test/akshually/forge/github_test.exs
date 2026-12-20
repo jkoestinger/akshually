@@ -492,4 +492,38 @@ defmodule Akshually.Forge.GitHubTest do
                {:error, {:api, ctx.host, 200, "Resource not accessible"}}
     end
   end
+
+  describe "reading a file at the Pull Request head" do
+    test "fetches a nested path at head_sha with the raw accept header", ctx do
+      pr = %{ctx.pr | head_sha: "headsha"}
+
+      Mock.route(
+        ctx.server,
+        "GET",
+        "/repos/acme/web/contents/lib/nested/my%20file.ex",
+        fn request ->
+          assert request.query == "ref=headsha"
+          assert request.headers["accept"] == "application/vnd.github.raw+json"
+          {200, [], "defmodule Nested do\nend\n"}
+        end
+      )
+
+      assert GitHub.file(ctx.host, pr, "lib/nested/my file.ex") ==
+               {:ok, "defmodule Nested do\nend\n"}
+    end
+
+    test "returns a not_found error tuple on 404", ctx do
+      pr = %{ctx.pr | head_sha: "headsha"}
+
+      Mock.route(
+        ctx.server,
+        "GET",
+        "/repos/acme/web/contents/lib/missing.ex",
+        {404, [], %{"message" => "Not Found"}}
+      )
+
+      assert GitHub.file(ctx.host, pr, "lib/missing.ex") ==
+               {:error, {:not_found, "acme/web: lib/missing.ex"}}
+    end
+  end
 end

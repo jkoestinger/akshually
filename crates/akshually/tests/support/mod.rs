@@ -145,8 +145,8 @@ fn serve(stream: std::os::unix::net::UnixStream, answers: &HashMap<String, Answe
     if writeln!(stream, "{reply}").is_err() {
         return;
     }
-    // A `review`'s outcome is acknowledged once the CLI has printed it.
-    if op == "review" && matches!(answer, Answer::Ok(_)) {
+    // A `review` or `walkthrough`'s outcome is acknowledged once the CLI has printed it.
+    if (op == "review" || op == "walkthrough") && matches!(answer, Answer::Ok(_)) {
         let mut ack = String::new();
         if reader.read_line(&mut ack).unwrap_or(0) > 0 {
             log.lock().expect("the request log").push(serde_json::from_str(&ack).expect("the CLI sends JSON"));

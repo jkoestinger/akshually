@@ -254,6 +254,7 @@
 .viewer .viewer-line[data-kind=added] { background: var(--diff-added); }
 .viewer .viewer-line[data-kind=removed] { background: var(--diff-removed); }
 .viewer .viewer-line[data-kind=hunk] { background: var(--diff-hunk); color: var(--diff-gutter); }
+.viewer .viewer-line[data-target=true] { background: var(--diff-hunk); }
 
 .viewer [class^="l-keyword"], .viewer [class^="l-tag"], .viewer [class^="l-conditional"],
 .viewer [class^="l-repeat"], .viewer [class^="l-include"] { color: var(--syn-keyword); }
