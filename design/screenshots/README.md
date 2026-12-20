@@ -78,7 +78,7 @@ npm install
 node capture.mjs --out <dir>      # or: node capture.mjs thread --theme dark; without --out, into dark/ and light/ here
 ```
 
-A new state is one more `shot(...)` in `capture.mjs`, on a scenario of `fixtures.exs` (`Shots.Scenarios`), with something that happens while the page is open as an act (`Shots.Acts`).
+A new state is one more `shot(...)` in `capture/session_shots.mjs` or `capture/diff_shots.mjs` (loaded by `capture.mjs`), on a scenario in `fixtures/scenarios.exs` (`Shots.Scenarios`), with something that happens while the page is open as an act in `fixtures/acts.exs` (`Shots.Acts`).
 
 ## What they are not
 
