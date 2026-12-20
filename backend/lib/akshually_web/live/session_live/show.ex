@@ -52,7 +52,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
          |> Threads.load(session)
          |> Reloading.start_view()
          |> Reloading.load_changeset()
-         |> assign_async(:remote_threads, fn -> Files.load_remote_threads(session) end)}
+         |> assign_async(:remote_threads, fn -> Threads.load_remote(session) end)}
 
       {:error, _not_found} ->
         {:ok, socket |> put_flash(:error, "there is no such Session") |> push_navigate(to: ~p"/")}
@@ -152,7 +152,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_event("visit_thread", %{"direction" => direction} = params, socket) do
     direction = if direction == "previous", do: :previous, else: :next
-    {:noreply, Files.visit_thread(socket, direction, params["from"])}
+    {:noreply, Threads.visit(socket, direction, params["from"])}
   end
 
   def handle_event("toggle_viewed", %{"path" => path}, socket),
@@ -206,7 +206,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
        socket
        |> Threads.load(Reviewing.get_session!(socket.assigns.session.id))
        |> Reloading.changed(by)
-       |> Files.reload_remote_threads()}
+       |> Threads.reload_remote()}
 
   def handle_info(%Phoenix.Socket.Broadcast{event: "pull_request", payload: status}, socket),
     do: {:noreply, Reloading.forge_watched(socket, status)}
@@ -224,6 +224,20 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   @impl true
   def render(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :projected,
+        Threads.project(%{
+          threads: assigns.threads,
+          remote_threads: assigns.remote_threads,
+          replies: assigns.replies,
+          replying: assigns.replying,
+          session: assigns.session,
+          view: assigns.view
+        })
+      )
+
     ~H"""
     <Layouts.app flash={@flash} wide>
       <Sections.session_header session={@session} threads={@threads} />
@@ -255,7 +269,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       <SearchBar.search_bar search={@search} />
 
       <Sections.general
-        threads={Sections.all_threads(@remote_threads, @replies, @replying, @session, @threads)}
+        threads={@projected.general}
         remote_threads={@remote_threads}
         editing={@editing}
         composer={@composer}
@@ -264,7 +278,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
       />
 
       <Sections.outdated
-        threads={Sections.all_threads(@remote_threads, @replies, @replying, @session, @threads)}
+        threads={@projected.outdated}
         editing={@editing}
         session={@session}
       />
@@ -273,15 +287,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         <Sections.diff_layout_choice diff_layout={@diff_layout} />
         <Sections.changeset
           changeset={@changeset}
-          threads={
-            Sections.all_threads(
-              @remote_threads,
-              @replies,
-              @replying,
-              @session,
-              Reloading.placed(@threads, @view)
-            )
-          }
+          threads_by_file={@projected.by_file}
           diff_layout={@diff_layout}
           generation={@generation}
           view={@view}

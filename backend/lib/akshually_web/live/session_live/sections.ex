@@ -1,8 +1,7 @@
 defmodule AkshuallyWeb.SessionLive.Sections do
   @moduledoc """
   The sections rendered by `AkshuallyWeb.SessionLive.Show`: the Session header, waiting
-  banner, General and Outdated Thread lists, Diff layout switcher, and Changeset file list,
-  plus the pure Thread-grouping helpers they share.
+  banner, General and Outdated Thread lists, Diff layout switcher, and Changeset file list.
   """
 
   use AkshuallyWeb, :html
@@ -10,22 +9,14 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   import AkshuallyWeb.ThreadComponents
 
   alias Akshually.Changeset
-  alias Akshually.Forge.RemoteThread
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
   alias AkshuallyWeb.SessionLive.Ending
   alias AkshuallyWeb.SessionLive.FileDiff
   alias AkshuallyWeb.SessionLive.Messages
+  alias AkshuallyWeb.SessionLive.Threads
   alias AkshuallyWeb.SessionLive.Viewing
   alias Phoenix.LiveView.AsyncResult
-
-  @doc """
-  Combines the Forge's remote Threads (once loaded) with the Session's own `threads`,
-  attaching any local reply Drafts and pending resolution choices to each remote Thread.
-  """
-  @spec all_threads(AsyncResult.t(), [map()], String.t() | nil, Session.t(), [map()]) :: [map()]
-  def all_threads(remote_threads, replies, replying, session, threads),
-    do: remote(remote_threads, replies, replying, session) ++ threads
 
   @doc "Returns whether `path` is listed among the files of `changeset`."
   @spec listed?(Changeset.t(), String.t()) :: boolean()
@@ -118,7 +109,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     """
   end
 
-  attr :threads, :list, required: true, doc: "all of the page's: the General ones are drawn"
+  attr :threads, :list, required: true, doc: "the General Threads to draw"
   attr :remote_threads, AsyncResult, required: true, doc: "says why the Forge's can't be shown"
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :composer, :map, required: true, doc: "the Comment being written, if any"
@@ -132,7 +123,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     <section id="general" class="flex flex-col gap-1">
       <h2 class="text-sm font-semibold text-base-content/70">General</h2>
       <.thread
-        :for={thread <- general_threads(@threads)}
+        :for={thread <- @threads}
         thread={thread}
         editing={@editing}
         open?={reviewable?(@session)}
@@ -157,15 +148,13 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     """
   end
 
-  attr :threads, :list, required: true, doc: "all of the page's: the Outdated ones are drawn"
+  attr :threads, :list, required: true, doc: "the Outdated Threads to draw"
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :session, Session, required: true
 
   @doc "The Outdated section: Threads whose Anchors are no longer in the Changeset."
   @spec outdated(map()) :: Phoenix.LiveView.Rendered.t()
   def outdated(assigns) do
-    assigns = assign(assigns, :threads, outdated_threads(assigns.threads))
-
     ~H"""
     <section :if={@threads != []} id="outdated" class="flex flex-col gap-1">
       <h2 class="text-sm font-semibold text-base-content/70">Outdated</h2>
@@ -198,7 +187,11 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   end
 
   attr :changeset, AsyncResult, required: true
-  attr :threads, :list, required: true, doc: "all the view places in the diff, of every file"
+
+  attr :threads_by_file, :map,
+    required: true,
+    doc: "Threads placed in the view, keyed by file path"
+
   attr :diff_layout, :atom, required: true
   attr :generation, :integer, required: true, doc: "of the Changeset, nil until one is read"
   attr :view, :atom, required: true
@@ -227,9 +220,9 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         layout={@diff_layout}
         generation={@generation}
         view={@view}
-        threads={file_threads(@threads, file.path)}
+        threads={Map.get(@threads_by_file, file.path, [])}
         composer={composer_in(@composer, file.path)}
-        editing={editing_in(@editing, file_threads(@threads, file.path))}
+        editing={Threads.editing_in(@editing, Map.get(@threads_by_file, file.path, []))}
         open?={reviewable?(@session)}
         viewed?={Viewing.viewed?(@viewed, file.path)}
       />
@@ -237,61 +230,12 @@ defmodule AkshuallyWeb.SessionLive.Sections do
     """
   end
 
-  defp general_threads(threads),
-    do: Enum.filter(threads, &(&1.kind == :review and not &1.outdated))
-
-  # A Thread whose code is gone has no place in the diff: it has a section of its own.
-  defp outdated_threads(threads), do: Enum.filter(threads, & &1.outdated)
-
-  defp file_threads(threads, path),
-    do:
-      Enum.filter(
-        threads,
-        &(&1.kind in [:file, :lines] and &1.path == path and not &1.outdated)
-      )
-
-  # The Threads the Forge already has on a Pull Request, once read: none while they are being
-  # read, or when they can't be (the page says so).
-  # Each carries the human's reply Drafts in it, and whether a reply is being written.
-  defp remote(%{ok?: true, result: threads}, replies, replying, session) do
-    for thread <- threads do
-      drafts =
-        for reply <- replies, reply.forge_id == thread.id, comment <- reply.comments, do: comment
-
-      %{
-        thread
-        | drafts: drafts,
-          replying?: thread.id == replying,
-          repliable?: reviewable?(session),
-          resolution: Enum.find_value(replies, &(&1.forge_id == thread.id && &1.forge_resolution))
-      }
-    end
-  end
-
-  defp remote(_loading_or_failed, _replies, _replying, _session), do: []
-
   # Whether the Session passes the Turn to an agent: local work always, a Pull Request once a
   # co-Reviewer is in it (the human's questions go to it).
   defp agent_turns?(session), do: session.source == :local or session.agent == :co_reviewer
 
   # Comments are written while the Session is open.
   defp reviewable?(session), do: Reviewing.outcome(session) == nil
-
-  # The Comment being edited, for the file whose Threads hold it: the other files are not
-  # told, so editing one Comment does not draw every file again.
-  defp editing_in(nil, _threads), do: nil
-
-  defp editing_in(editing, threads) do
-    if Enum.any?(threads, fn thread ->
-         Enum.any?(editable_comments(thread), &(&1.id == editing))
-       end),
-       do: editing
-  end
-
-  # A Thread already on the Forge holds the human's reply Drafts; the Forge's own Comments
-  # can't be edited and have no id.
-  defp editable_comments(%RemoteThread{drafts: drafts}), do: drafts
-  defp editable_comments(thread), do: thread.comments
 
   # The composer, for the file it is on.
   defp composer_in(%{anchor: %{kind: kind, path: path}} = composer, path)

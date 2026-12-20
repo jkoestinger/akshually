@@ -18,6 +18,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   alias Akshually.Forge.RemoteThread
   alias Akshually.Markdown
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Threads
 
   @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`."
   @spec describe(Reviewing.Anchor.t()) :: String.t()
@@ -51,7 +52,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   def thread(assigns) do
     ~H"""
     <article
-      id={"thread-#{@thread.id}"}
+      id={Threads.dom_id(@thread)}
       data-thread={Reviewing.thread_id(@thread)}
       data-anchor-kind={@thread.kind}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
@@ -282,7 +283,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   defp forges_thread(assigns) do
     ~H"""
     <article
-      id={"remote-thread-#{@thread.id}"}
+      id={Threads.dom_id(@thread)}
       data-remote-thread={@thread.id}
       data-anchor-kind={@thread.kind}
       data-state={state(@thread)}
