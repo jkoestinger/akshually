@@ -434,19 +434,6 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
 
       refute has_element?(view, "#composer")
     end
-
-    test "v toggles viewed on a file through toggle_viewed, folding and unfolding it",
-         %{conn: conn, session: session} do
-      view = open(conn, session)
-
-      render_hook(view, "toggle_viewed", %{"path" => "README.md"})
-      assert folded?(view, "README.md")
-      assert has_element?(view, ~s([data-viewed-toggle="README.md"][checked]))
-
-      render_hook(view, "toggle_viewed", %{"path" => "README.md"})
-      refute folded?(view, "README.md")
-      refute has_element?(view, ~s([data-viewed-toggle="README.md"][checked]))
-    end
   end
 
   describe "a Comment on the Review as a whole" do

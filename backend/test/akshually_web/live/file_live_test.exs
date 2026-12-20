@@ -102,7 +102,7 @@ defmodule AkshuallyWeb.FileLiveTest do
       assert has_element?(view, file("doc.md") <> " h2 label.label", "Viewed")
     end
 
-    test "gives the Viewed checkbox a tooltip mentioning its keyboard shortcut", %{
+    test "gives the Viewed label a tooltip mentioning its keyboard shortcut", %{
       conn: conn,
       session: session
     } do
@@ -110,7 +110,7 @@ defmodule AkshuallyWeb.FileLiveTest do
 
       assert has_element?(
                view,
-               file("doc.md") <> ~s{ [data-viewed-toggle="doc.md"][title*="(v)"]}
+               file("doc.md") <> ~s{ h2 label.label[title*="(v)"]}
              )
     end
   end
