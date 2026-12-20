@@ -525,6 +525,77 @@ defmodule AkshuallyWeb.PublishLiveTest do
       assert has_element?(view, ~s(#publish input[name="verdict"][value="feedback"]))
     end
 
+    test "renders markdown in sent Draft cards", %{view: view} do
+      line(view, "new", 3) |> render_click()
+
+      body = """
+      Use **explicit** `retry_count` and see [docs](https://example.com):
+
+      - first item
+      - second item
+
+      ```elixir
+      retry(3)
+      ```
+      """
+
+      view |> element("#composer") |> render_submit(%{body: body})
+
+      open_dialog(view)
+
+      assert has_element?(view, "#publish [data-sent] .markdown.break-words strong", "explicit")
+      assert has_element?(view, "#publish [data-sent] .markdown.break-words code", "retry_count")
+
+      assert has_element?(
+               view,
+               ~s(#publish [data-sent] .markdown.break-words a[href="https://example.com"]),
+               "docs"
+             )
+
+      assert has_element?(view, "#publish [data-sent] .markdown.break-words ul li", "first item")
+      assert has_element?(view, "#publish [data-sent] .markdown.break-words pre code", "retry(3)")
+    end
+
+    test "drops raw HTML from Draft card bodies", %{view: view} do
+      line(view, "new", 3) |> render_click()
+
+      view
+      |> element("#composer")
+      |> render_submit(%{body: "Keep this <u>raw</u> <script>alert(1)</script>."})
+
+      open_dialog(view)
+
+      html = view |> element("#publish") |> render()
+      assert html =~ "Keep this"
+      refute html =~ "<u>"
+      refute html =~ "&lt;u&gt;"
+      refute html =~ "<script>"
+      refute html =~ "&lt;script&gt;"
+    end
+
+    test "spaces multiple Draft Comments in the same Thread inside one Draft card", %{view: view} do
+      view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
+      view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Second **note**."})
+
+      open_dialog(view)
+
+      cards =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#publish [data-sent]")
+
+      assert Enum.count(cards) == 2
+
+      reply_card = Enum.find(cards, &(LazyHTML.text(&1) =~ "Agreed."))
+      assert reply_card
+      assert reply_card |> LazyHTML.query("[data-sent] > div.mt-2 .markdown") |> Enum.count() == 2
+
+      assert reply_card
+             |> LazyHTML.query("[data-sent] > div.mt-2 .markdown strong")
+             |> LazyHTML.text() == "note"
+    end
+
     test "sends the Drafts, the summary and the Verdict as one review and ends the Session as Published",
          %{view: view, session: session} do
       open_dialog(view)

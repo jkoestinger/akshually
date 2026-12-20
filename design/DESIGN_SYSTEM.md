@@ -150,8 +150,8 @@ Write the class named here. Each rule says why in a clause.
 
 ### Components
 
-- **One Card**: `rounded-box border border-base-300 bg-base-100 p-3` for the Thread, the Forge's Thread, the Draft card and the Composer. The Composer differs only by `border-primary`. A File keeps the border and radius, without padding or fill.
-- **One Code excerpt**: `bg-base-200 p-2 text-xs rounded-field`, no margin of its own. It is the code of an Outdated Thread, a suggested change, a Forge Thread's hunk and a Draft card's suggestion.
+- **One Card**: `rounded-box border border-base-300 bg-base-100 p-3` for the Thread, the Forge's Thread and the Composer; the Composer differs only by `border-primary`. The Draft card uses `bg-base-200` instead of `bg-base-100`, so it stands off the `bg-base-100` Modal box in both themes. A File keeps the border and radius, without padding or fill.
+- **One Code excerpt**: `bg-base-200 p-2 text-xs rounded-field`, no margin of its own. It is the code of an Outdated Thread, a suggested change and a Forge Thread's hunk. Inside a `bg-base-200` Draft card, both a suggestion Code excerpt and a fenced markdown code block (`<pre>`) use `bg-base-100` so they contrast with the card.
 - **One look for the Thread and the Forge's Thread.** Both cards are `min-w-0 break-words`. The header centres and wraps. The author label is the label role. The excerpt of an Outdated Thread has a margin below only. The Reply opener and Resolve / Reopen are `btn btn-ghost btn-sm`; the send Reply (Reply, Ask) is `btn btn-primary btn-sm`. A Resolved Thread collapses (`<details>`) and its summary is the `badge-success` Badge "Resolved by …". A Draft's body is markdown.
 - **"Generated file" and "Large file" in a File header are `badge-outline`.**
 
@@ -191,7 +191,7 @@ Seen on [`renders/atoms.png`](renders/atoms.png). The nine Icons are on [`render
 | Menu row | A row of a daisyUI menu (default, hover, active), drawn empty. | class `menu` (daisyUI) |
 | Menu title | The title of a daisyUI menu. | class `menu-title` (daisyUI) |
 | Join | A daisyUI join, which holds buttons side by side, drawn empty. | class `join` (daisyUI) |
-| Card | A bordered box on `base-100` with `p-3`: the Thread, the Forge's Thread, the Draft card and the Composer; a File keeps the border without padding or fill. | class `rounded-box` (Tailwind) |
+| Card | A bordered box with `p-3`: on `base-100` for the Thread, the Forge's Thread and the Composer, and on `base-200` for the Draft card inside the Publish dialog; a File keeps the border without padding or fill. | class `rounded-box` (Tailwind) |
 | Loading bar | The bar at the top of the Window while a page loads. | **pointer**: the topbar library, configured in `backend/assets/js/app.js` |
 | Gutter | The line numbers and the `+` or `-` mark of a diff line, stacked or side by side. | class `viewer-line` (app.css; the gutter is its `::before`) |
 | Line button | The invisible button over a line number that starts a Thread on that line, tinted on hover. | private `AkshuallyWeb.SessionLive.FileDiff.line_button/1` |
@@ -215,14 +215,14 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 |---|---|---|
 | Button group | A Join of `btn-sm` buttons: the Diff layout and Changes shown choices (one pressed), or Previous and Next Thread. | call `AkshuallyWeb.CoreComponents.button_group/1` for the two choices; Previous and Next Thread are written out in `AkshuallyWeb.SessionLive.ReadingAids.reading_aids/1` with the class `join` (daisyUI) |
 | Comment form | A Textarea over two `btn-sm` Buttons: editing a Comment, replying, the Composer, and replying on the Forge. | private `AkshuallyWeb.ThreadComponents.comment_form/1` |
-| Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own): an Outdated Thread's code, a suggested change, a Forge Thread's hunk. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
+| Code excerpt | Code on `base-200` (`p-2`, `text-xs`, the field radius, no margin of its own), or `base-100` inside a Draft card: an Outdated Thread's code, a suggested change, a Forge Thread's hunk, a Draft card's suggestion. | call `AkshuallyWeb.CoreComponents.code_excerpt/1` |
 | Comment | One Comment of a Thread: author label, Badges, body, suggested change, and the Keep, Edit and Discard links of a Draft. | private `AkshuallyWeb.ThreadComponents.comment/1` |
-| Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size. | private `AkshuallyWeb.ThreadComponents.markdown_body/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
+| Markdown body | The markdown of a Comment's body, in the Rendered view's styles at the Comment's text size (used in Threads and Draft cards). | call `AkshuallyWeb.ThreadComponents.markdown_body/1`; its styles are `.markdown` in `backend/assets/css/app.css`, in the rules it shares with `.rendered` |
 | Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed, and the Verdicts in `AkshuallyWeb.SessionLive.PublishDialog`) |
 | Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | private `AkshuallyWeb.SessionLive.Sidebar.sidebar_row/1` |
 | Flash | A message in the Window's corner: an Alert with an icon, the message, an optional title and a close button. | call `AkshuallyWeb.CoreComponents.flash/1` |
 | File header | The header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, Rendered or Diff, Comment on file, Viewed. | private `AkshuallyWeb.SessionLive.FileDiff.file_header/1` |
-| Draft card | A Draft in the Publish dialog: a Card with where the Draft is, its body and its suggestion. | private `AkshuallyWeb.SessionLive.PublishDialog.draft_card/1` |
+| Draft card | A Draft in the Publish dialog: a `base-200` Card with where the Draft is, its Markdown body and its `base-100` suggestion Code excerpt (with `bg-base-100` markdown `<pre>` blocks). | private `AkshuallyWeb.SessionLive.PublishDialog.draft_card/1` |
 | Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | private `AkshuallyWeb.SessionLive.ReadingAids.shortcut_row/1` |
 | Diff line | One line of a file in the stacked layout: Gutter, Line buttons and Code text; context, added, removed, hunk header and note. | private `AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
 | Side by side row | One row of a file in the side by side layout: two cells with a rule between them; an empty cell, a wrapped line, a hunk header. | private `AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1` |

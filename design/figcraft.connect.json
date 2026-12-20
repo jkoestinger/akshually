@@ -95,10 +95,11 @@
         },
         "fill": {
           "base-100": " bg-base-100",
+          "base-200": " bg-base-200",
           "none": ""
         }
       },
-      "notes": "class: rounded-box (Tailwind)\nUtility classes of the Thread, the Forge's Thread, the Draft card and the composer (primary border: p-3 bg-base-100); a file has the border without padding or fill.",
+      "notes": "class: rounded-box (Tailwind)\nUtility classes of the Thread, the Forge's Thread and the composer (p-3 bg-base-100; composer has border-primary), and the Draft card (p-3 bg-base-200, so it stands off the bg-base-100 Modal box); a file has the border without padding or fill.",
       "template": "<div class=\"rounded-box border {border}{padding}{fill}\">\n  <%!-- content --%>\n</div>"
     },
     {
@@ -131,7 +132,7 @@
       "importPath": "",
       "name": "CoreComponents.code_excerpt",
       "source": "backend/lib/akshually_web/components/core_components.ex",
-      "notes": "AkshuallyWeb.CoreComponents.code_excerpt/1\nThe code is an attribute, so no caller can put whitespace into the pre. It has no margin of its own: the place that uses it passes one in `class` (mb-1 on an Outdated Thread's excerpt), or the Draft card's muted colour. A code block in markdown is not drawn by it: its pre is styled by the `.markdown` rules of backend/assets/css/app.css.",
+      "notes": "AkshuallyWeb.CoreComponents.code_excerpt/1\nThe code is an attribute, so no caller can put whitespace into the pre. `surface` defaults to `bg-base-200` and accepts `bg-base-100` for excerpts nested inside a `bg-base-200` card. It has no margin of its own: the place that uses it passes one in `class` (mb-1 on an Outdated Thread's excerpt), or a muted text colour. A code block in markdown is not drawn by it: its pre is styled by the `.markdown` rules of backend/assets/css/app.css (which lifts it to `var(--color-base-100)` inside Draft cards).",
       "template": "<.code_excerpt code=\"{code}\" />"
     },
     {
@@ -508,8 +509,8 @@
       "importPath": "",
       "name": "ThreadComponents.markdown_body",
       "source": "backend/lib/akshually_web/components/thread_components.ex",
-      "notes": "private: AkshuallyWeb.ThreadComponents.markdown_body/1\nThe body is markdown from anyone, drawn by Akshually.Markdown.to_html/1 in a div.markdown; raw HTML in it is dropped. Its styles are the .markdown rules in backend/assets/css/app.css, which it shares with .rendered.",
-      "template": "<.markdown_body body={comment.body} />"
+      "notes": "AkshuallyWeb.ThreadComponents.markdown_body/1\nThe body is markdown from anyone, drawn by Akshually.Markdown.to_html/1 in a div.markdown.break-words; raw HTML in it is dropped. Accepts an optional `class` attribute (e.g. `text-base-content/70` for left-out Draft cards). Used in Threads and Draft cards. Its styles are the .markdown rules in backend/assets/css/app.css, which it shares with .rendered.",
+      "template": "<ThreadComponents.markdown_body body={comment.body} />"
     },
     {
       "component": "Menu row",
