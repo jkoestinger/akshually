@@ -203,13 +203,17 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   defp file_header(assigns) do
     ~H"""
-    <h2 class="flex items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm">
+    <h2
+      data-file-header
+      class="sticky top-[var(--search-bar-height,0px)] z-10 flex items-center gap-2 border-b border-base-300 bg-base-200 px-3 py-2 font-mono text-sm"
+    >
       <button
         type="button"
         class="btn btn-ghost btn-xs btn-square"
         phx-click="toggle_fold"
         phx-target={@target}
         data-fold-toggle={@file.path}
+        data-snap-header
         aria-expanded={to_string(!@folded)}
         aria-label={if @folded, do: "Expand #{@file.path}", else: "Collapse #{@file.path}"}
       >
@@ -230,6 +234,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           type="button"
           phx-click="toggle_rendered"
           phx-value-path={@file.path}
+          data-snap-header
           class="btn btn-xs btn-ghost"
         >
           {if @rendered?, do: "Diff", else: "Rendered"}
@@ -240,6 +245,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           phx-click="comment_on_file"
           phx-value-path={@file.path}
           data-file-comment={@file.path}
+          data-snap-header
         >
           Comment on file
         </button>
@@ -250,6 +256,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           phx-click="toggle_viewed"
           phx-value-path={@file.path}
           data-viewed-toggle={@file.path}
+          data-snap-header
           title="Toggle file viewed (v)"
         >
           Viewed

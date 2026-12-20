@@ -134,6 +134,32 @@ defmodule AkshuallyWeb.FileLiveTest do
                file("doc.md") <> ~s{ h2 label.label[title*="(v)"]}
              )
     end
+
+    test "sticks below the Search bar and above focused diff lines", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+
+      assert has_element?(
+               view,
+               file("doc.md") <>
+                 ~s{ > h2[data-file-header].sticky.z-10.bg-base-200.border-b.border-base-300[class~="top-[var(--search-bar-height,0px)]"]}
+             )
+    end
+
+    test "places its interactive controls inside the sticky header element", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+      header = file("doc.md") <> " > h2[data-file-header]"
+
+      assert has_element?(view, header <> ~s( [data-fold-toggle="doc.md"][data-snap-header]))
+      assert has_element?(view, header <> ~s( [data-viewed-toggle="doc.md"][data-snap-header]))
+      assert has_element?(view, header <> ~s( [data-file-comment="doc.md"][data-snap-header]))
+      assert has_element?(view, header <> ~s( [phx-click="toggle_rendered"][data-snap-header]))
+    end
   end
 
   describe "a file" do

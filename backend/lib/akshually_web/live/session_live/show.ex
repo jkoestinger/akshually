@@ -318,11 +318,20 @@ defmodule AkshuallyWeb.SessionLive.Show do
           },
           topLine() {
             const lines = this.el.querySelectorAll("[data-side][data-line]")
+            const bar = document.getElementById("search-bar")
+            const searchTop = bar ? bar.getBoundingClientRect().height : 0
             let low = 0, high = lines.length
             while (low < high) {
               const middle = (low + high) >> 1
-              if (lines[middle].getBoundingClientRect().bottom > 0) high = middle
+              if (lines[middle].getBoundingClientRect().bottom > searchTop) high = middle
               else low = middle + 1
+            }
+            while (low < lines.length) {
+              const section = lines[low].closest("[data-file]")
+              const header = section && section.querySelector("[data-file-header]")
+              const headerHeight = header ? header.getBoundingClientRect().height : 0
+              if (lines[low].getBoundingClientRect().bottom > searchTop + headerHeight) break
+              low += 1
             }
             let element = lines[low]
             if (!element) return null

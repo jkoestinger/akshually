@@ -202,6 +202,8 @@
 }
 /* Draw focus rings inside flush Thread cards so the file card's `overflow-clip` doesn't clip them (#169). */
 [data-file] article[tabindex="-1"]:focus { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+/* Keep a waiting file scrolled into view by Search beneath the sticky Search bar. */
+[data-file] { scroll-margin-top: var(--search-bar-height, 0px); }
 .viewer .viewer-line-selected { outline: 1px solid var(--diff-gutter); outline-offset: -1px; }
 
 /* Side by side: a row is two cells, so a long line wraps and the row grows for both. */
