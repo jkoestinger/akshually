@@ -382,7 +382,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
         editing={@editing}
       />
 
-      <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="contents">
+      <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="space-y-4">
         <SearchBar.search_bar search={@search} />
 
         <Sections.general

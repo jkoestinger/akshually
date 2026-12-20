@@ -211,7 +211,7 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
     refute has_element?(view, "[data-pointer='0'] #composer")
   end
 
-  test "uses an 18rem sticky scrolling Steps sidebar that wraps long Step titles without truncation",
+  test "renders an 18rem sticky scrolling Steps sidebar that wraps long Step titles without truncation",
        %{conn: conn, repo: repo} do
     long_step_title =
       "Validate authentication tokens, refresh expired sessions, and propagate errors through AkshuallyWeb.SessionLive.WalkthroughView"
@@ -228,13 +228,13 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
     stepper_html = view |> element("#walkthrough-stepper") |> render()
-    assert stepper_html =~ "lg:grid-cols-[18rem_minmax(0,1fr)]"
-
     steps_html = view |> element("#walkthrough-steps") |> render()
+
+    assert stepper_html =~ "lg:grid-cols-[18rem_minmax(0,1fr)]"
     assert steps_html =~ "lg:sticky"
+    assert steps_html =~ "lg:max-h-"
     assert steps_html =~ "lg:overflow-y-auto"
 
-    # Full Step title wraps naturally (no .truncate) and buttons are width-constrained.
     assert has_element?(
              view,
              "#walkthrough-steps button.w-full.min-w-0[data-step-item='long'] .whitespace-normal.break-words",
@@ -242,8 +242,26 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
            )
 
     refute has_element?(view, "#walkthrough-steps [data-step-item] .truncate")
+  end
 
-    # Selecting the long-titled Step works and updates progress.
+  test "selecting a long-titled Step from the sidebar marks it active and updates progress", %{
+    conn: conn,
+    repo: repo
+  } do
+    long_step_title =
+      "Validate authentication tokens, refresh expired sessions, and propagate errors through AkshuallyWeb.SessionLive.WalkthroughView"
+
+    {:ok, {session, _wt}} =
+      Reviewing.open_walkthrough(repo, %{
+        "title" => "Long titles walkthrough",
+        "steps" => [
+          %{"id" => "short", "title" => "Start", "body" => "First step."},
+          %{"id" => "long", "title" => long_step_title, "body" => "Second step."}
+        ]
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
     view |> element("#walkthrough-steps [data-step-item='long']") |> render_click()
 
     assert has_element?(

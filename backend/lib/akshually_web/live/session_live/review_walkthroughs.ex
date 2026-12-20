@@ -1,7 +1,7 @@
 defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   @moduledoc """
   Attached Walkthrough coordination for Review Sessions in `AkshuallyWeb.SessionLive.Show`:
-  the horizontal view switcher between Diff and each attached Walkthrough (`W1`, `W2`, …),
+  the horizontal view switcher between the Changeset and each attached Walkthrough (`W1`, `W2`, …),
   Round 1 overview Walkthrough default landing vs. Round 2+ stay-put, and "View in diff"
   jump navigation.
   """
@@ -113,7 +113,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
     end
   end
 
-  @doc "Switches to the Diff view, reveals `path`, and scrolls to the pointed line."
+  @doc "Switches to the Changeset view, reveals `path`, and scrolls to the pointed line."
   @spec jump_to_diff(socket(), String.t(), String.t(), String.t()) :: socket()
   def jump_to_diff(socket, path, side, line) do
     socket
@@ -122,7 +122,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
     |> push_event("scroll_to_diff", %{path: path, side: side, line: line})
   end
 
-  @doc "Switches to the Diff view, reveals the Thread's file if needed, and scrolls to `thread_id`."
+  @doc "Switches to the Changeset view, reveals the Thread's file if needed, and scrolls to `thread_id`."
   @spec jump_to_thread(socket(), String.t()) :: socket()
   def jump_to_thread(socket, thread_id) do
     threads = socket.assigns[:threads] || []
@@ -164,7 +164,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
 
   def changeset_updated(socket), do: socket
 
-  @doc "Whether a Walkthrough view (rather than the Diff) is currently shown."
+  @doc "Whether a Walkthrough view (rather than the Changeset) is currently shown."
   @spec active?(mode()) :: boolean()
   def active?({:walkthrough, _id}), do: true
   def active?(_mode), do: false
@@ -239,7 +239,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   attr :walkthroughs, :list, required: true
   attr :review_mode, :any, required: true
 
-  @doc "The Review Session horizontal view switcher between Diff and each attached Walkthrough."
+  @doc "The Review Session horizontal view switcher between the Changeset and each attached Walkthrough."
   @spec mode_switcher(map()) :: Phoenix.LiveView.Rendered.t()
   def mode_switcher(assigns) do
     ~H"""
@@ -256,15 +256,12 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
             aria-current={if @review_mode == :diff, do: "page"}
             phx-click="select_review_view"
             phx-value-view="diff"
-            class={[
-              "btn btn-sm",
-              if(@review_mode == :diff, do: "btn-active", else: "btn-ghost")
-            ]}
+            class={mode_button_class(@review_mode == :diff)}
           >
             Diff
           </button>
         </li>
-        <li :for={wt <- @walkthroughs} class="min-w-0 max-w-full">
+        <li :for={wt <- @walkthroughs} class="min-w-0 max-w-xs">
           <% label = Reviewing.walkthrough_id(wt) %>
           <% visited = Enum.count(wt.steps, & &1.visited) %>
           <% total = length(wt.steps) %>
@@ -276,10 +273,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
             title={wt.title}
             phx-click="select_review_view"
             phx-value-view={label}
-            class={[
-              "btn btn-sm max-w-xs justify-start gap-2",
-              if(active?, do: "btn-active", else: "btn-ghost")
-            ]}
+            class={mode_button_class(active?, "max-w-full justify-start gap-2")}
           >
             <span class="shrink-0 font-mono text-xs text-base-content/70">{label}</span>
             <span class="min-w-0 truncate">{wt.title}</span>
@@ -291,6 +285,10 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
       </ul>
     </nav>
     """
+  end
+
+  defp mode_button_class(active?, extra \\ nil) do
+    ["btn btn-sm", extra, if(active?, do: "btn-active", else: "btn-ghost")]
   end
 
   defp overview_walkthrough(walkthroughs) do

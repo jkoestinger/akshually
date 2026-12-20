@@ -208,6 +208,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
       phx-hook=".WalkthroughKeys"
       class="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]"
     >
+      <%!-- lg:max-h-[calc(100vh-2rem)] pairs with lg:top-4: 1rem top offset + 1rem bottom breathing room. --%>
       <aside
         id="walkthrough-steps"
         aria-label="Walkthrough steps"
@@ -219,6 +220,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
             {@visited_count} of {@total_steps}
           </span>
         </div>
+        <%!-- flex-col instead of daisyUI .menu because .menu's grid layout conflicts with wrapping multi-line buttons. --%>
         <ul class="flex flex-col gap-1">
           <li :for={step <- @steps} class="min-w-0">
             <button
@@ -229,7 +231,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
               phx-click="select_step"
               phx-value-step={step.step_id}
               class={[
-                "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-field px-3 py-1.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-field px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary",
                 if(step.step_id == @active.step_id,
                   do: "bg-neutral text-neutral-content",
                   else: "hover:bg-base-content/10"
