@@ -113,6 +113,15 @@ defmodule AkshuallyWeb.FileLiveTest do
              )
     end
 
+    test "scrolls wide lines horizontally in stacked layout", %{conn: conn, session: session} do
+      view = open(conn, session)
+
+      render_hook(view, "near", %{"path" => "new.txt"})
+      render_async(view)
+
+      assert has_element?(view, file("new.txt") <> " .viewer.overflow-x-auto")
+    end
+
     test "is the section the Search scroll hook is on", %{conn: conn, session: session} do
       view = open(conn, session)
 
