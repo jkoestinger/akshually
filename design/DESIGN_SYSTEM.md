@@ -173,7 +173,7 @@ A pointer is for what the Phoenix code does not draw but configures. Window stat
 
 ### Atoms
 
-Seen on [`renders/atoms.png`](renders/atoms.png). The nine Icons are on [`renders/tokens.png`](renders/tokens.png).
+Seen on [`renders/atoms.png`](renders/atoms.png). The ten Icons are on [`renders/tokens.png`](renders/tokens.png).
 
 | Component | What it is | Link |
 |---|---|---|
@@ -194,7 +194,7 @@ Seen on [`renders/atoms.png`](renders/atoms.png). The nine Icons are on [`render
 | Card | A bordered box on `base-100` with `p-3`: the Thread, the Forge's Thread, the Draft card and the Composer; a File keeps the border without padding or fill. | class `rounded-box` (Tailwind) |
 | Loading bar | The bar at the top of the Window while a page loads. | **pointer**: the topbar library, configured in `backend/assets/js/app.js` |
 | Gutter | The line numbers and the `+` or `-` mark of a diff line, stacked or side by side. | class `viewer-line` (app.css; the gutter is its `::before`) |
-| Line button | The invisible button over a line number that starts a Thread on that line, tinted on hover. | private `AkshuallyWeb.SessionLive.FileDiff.line_button/1` |
+| Line button | The invisible button over a line number that starts a Thread on that line; shows a primary `+` badge on hover and keyboard focus. | private `AkshuallyWeb.SessionLive.FileDiff.line_button/1` |
 | Wrapped-line arrow | The arrow repeated in the gutter for each further visual line of a wrapped line. | class `viewer-sbs` (app.css; the arrow is the `::after` of a `viewer-code` inside it) |
 | Search match | The outline laid over a line that holds a Search match; the current match is filled. | class (an attribute selector of `app.css`): `data-search="match"` or `data-search="current"` |
 | Code text | Code in the mono font, one text layer per syntax colour. | class `viewer-code` (app.css) |
@@ -206,6 +206,7 @@ Seen on [`renders/atoms.png`](renders/atoms.png). The nine Icons are on [`render
 | Icon/exclamation-circle | The heroicons outline icon `hero-exclamation-circle`. | call `AkshuallyWeb.CoreComponents.icon/1` |
 | Icon/x-mark | The heroicons outline icon `hero-x-mark`. | call `AkshuallyWeb.CoreComponents.icon/1` |
 | Icon/arrow-path | The heroicons outline icon `hero-arrow-path`. | call `AkshuallyWeb.CoreComponents.icon/1` |
+| Icon/plus | The heroicons outline icon `hero-plus`, 16 px: the Line button draws it on hover and focus. | call `AkshuallyWeb.CoreComponents.icon/1` (no template calls it) |
 | Icon/arrow-turn-down-right | The heroicons icon `hero-arrow-turn-down-right`, solid, 16 px: the Wrapped-line arrow draws it. | call `AkshuallyWeb.CoreComponents.icon/1` (no template calls it) |
 ### Molecules
 
