@@ -90,6 +90,11 @@ jobs:
         if: runner.os == 'Linux'
         run: shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/check_file_tokens.sh .githooks/commit-msg .githooks/hooks_test.sh
 
+      # File sizes are OS-independent, so enforcing the 5,000-token limit once on Linux covers both platforms.
+      - name: Check file token limit
+        if: runner.os == 'Linux'
+        run: .githooks/check_file_tokens.sh --all
+
       # Installs fake releases into a throwaway HOME, through a `file://` copy of the Releases tree.
       - name: Test
         run: packaging/install_test.sh

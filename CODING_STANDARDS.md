@@ -121,6 +121,7 @@ For the Rust code:
 For the scripts:
 
 - `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/check_file_tokens.sh .githooks/commit-msg .githooks/hooks_test.sh`.
+- `.githooks/check_file_tokens.sh --all` on Linux in CI, enforcing the 5,000-token (20,000-byte) limit across all tracked non-binary, non-excluded files.
 - `packaging/install_test.sh` on Linux and macOS, plus its `installs_a_real_build` against the built binary.
 - `.githooks/hooks_test.sh` on Linux and macOS.
 
