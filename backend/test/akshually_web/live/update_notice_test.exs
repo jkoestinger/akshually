@@ -133,7 +133,11 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
 
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, "#{@notice} kbd.kbd.kbd-sm", "akshually agent-help")
+    assert has_element?(
+             view,
+             "#{@notice} kbd.kbd.kbd-sm.text-base-content",
+             "akshually agent-help"
+           )
   end
 
   test "without a shell, an installed Update still hints at refreshing the agent skill", %{
@@ -143,24 +147,39 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
 
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, "#{@notice} kbd.kbd.kbd-sm", "akshually agent-help")
+    assert has_element?(
+             view,
+             "#{@notice} kbd.kbd.kbd-sm.text-base-content",
+             "akshually agent-help"
+           )
   end
 
-  test "available, installing and failed Update notices do not show the agent-help hint", %{
-    conn: conn
-  } do
-    :ok = Shell.attach(self())
+  test "an available Update notice does not show the agent-help hint", %{conn: conn} do
     :ok = Updates.available("0.2.0")
+
     {:ok, view, _html} = live(conn, ~p"/")
 
     refute has_element?(view, @notice, "akshually agent-help")
+  end
 
-    view |> element("#{@notice} button", "Update") |> render_click()
-    assert has_element?(view, @notice, "Installing")
+  test "an installing Update notice does not show the agent-help hint", %{conn: conn} do
+    :ok = Shell.attach(self())
+    :ok = Updates.available("0.2.0")
+    :ok = Updates.install()
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
     refute has_element?(view, @notice, "akshually agent-help")
+  end
 
+  test "a failed Update notice does not show the agent-help hint", %{conn: conn} do
+    :ok = Shell.attach(self())
+    :ok = Updates.available("0.2.0")
+    :ok = Updates.install()
     :ok = Updates.failed("can't write to /opt/akshually")
-    eventually(view, "the failure", &(&1 =~ "/opt/akshually"))
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
     refute has_element?(view, @notice, "akshually agent-help")
   end
 

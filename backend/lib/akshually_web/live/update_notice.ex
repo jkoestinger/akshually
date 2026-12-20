@@ -85,7 +85,7 @@ defmodule AkshuallyWeb.UpdateNotice do
           Restarting ends the waiting `review` calls of {Enum.join(@notice.waiting, ", ")}; those agents run it again.
         </span>
         <span :if={@notice.stage == :installed} class="text-sm">
-          Refresh your agent skill with <kbd class="kbd kbd-sm">akshually agent-help</kbd>.
+          Refresh your agent skill with <kbd class="kbd kbd-sm text-base-content">akshually agent-help</kbd>.
         </span>
       </div>
       <div class="flex gap-2">
