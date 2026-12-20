@@ -148,49 +148,37 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughPointerView do
           </button>
         </div>
 
-        <div class="viewer font-mono text-xs overflow-x-auto py-1">
-          <div :for={line <- @resolved.lines}>
-            <div
-              class="viewer-line relative"
-              data-line={line.number}
-              data-side={to_string(Map.get(line, :side, :new))}
-              data-kind={Map.get(line, :kind, :context)}
-              data-target={to_string(line.target?)}
-              data-gutter={format_gutter(line.number)}
-            >
-              <button
-                :if={@open? and Map.get(line, :commentable?, true)}
-                type="button"
-                data-step-line={line.number}
-                aria-label={"Comment on line #{line.number}"}
-                class="line-hit left-2"
-                phx-click="select_step_line"
-                phx-value-walkthrough={@wt_id}
-                phx-value-step={@step_id}
-                phx-value-path={@pointer["path"]}
-                phx-value-side={to_string(Map.get(line, :side, :new))}
-                phx-value-pointer={@index}
-                phx-value-line={line.number}
-              />
-              <span class="viewer-code">{raw(line.html)}</span>
-            </div>
+        <div class="viewer viewer-pointer font-mono text-xs overflow-x-auto py-1">
+          <%= for line <- @resolved.lines do %>
+            <% side = Map.get(line, :side, :new) %>
+            <% commentable? = Map.get(line, :commentable?, true) %>
+            <.pointer_line
+              line={line}
+              side={to_string(side)}
+              commentable?={commentable?}
+              wt_id={@wt_id}
+              step_id={@step_id}
+              path={@pointer["path"]}
+              index={@index}
+              open?={@open?}
+            />
             <WalkthroughThreads.line_threads
-              :if={Map.get(line, :commentable?, true)}
-              threads={Map.get(@by_line, {Map.get(line, :side, :new), line.number}, [])}
+              :if={commentable?}
+              threads={Map.get(@by_line, {side, line.number}, [])}
               composer={
                 line_composer(
                   @composer,
                   @wt_id,
                   @step_id,
                   @pointer["path"],
-                  Map.get(line, :side, :new),
+                  side,
                   line.number
                 )
               }
               editing={@editing}
               open?={@open?}
             />
-          </div>
+          <% end %>
         </div>
 
         <div
@@ -210,6 +198,63 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughPointerView do
         </div>
       <% end %>
     </section>
+    """
+  end
+
+  attr :line, :map, required: true
+  attr :side, :string, required: true
+  attr :commentable?, :boolean, required: true
+  attr :wt_id, :string, required: true
+  attr :step_id, :string, required: true
+  attr :path, :string, required: true
+  attr :index, :integer, required: true
+  attr :open?, :boolean, required: true
+
+  # Keep button and code span flush inside white-space: pre so template whitespace doesn't misalign lines.
+  defp pointer_line(assigns) do
+    ~H"""
+    <span
+      class="viewer-line"
+      data-line={@line.number}
+      data-side={@side}
+      data-kind={Map.get(@line, :kind, :context)}
+      data-target={to_string(@line.target?)}
+      data-gutter={format_gutter(@line.number)}
+    ><.pointer_line_button
+      :if={@open? and @commentable?}
+      wt_id={@wt_id}
+      step_id={@step_id}
+      path={@path}
+      side={@side}
+      index={@index}
+      number={@line.number}
+    /><span class="viewer-code">{raw(@line.html)}</span></span>
+    """
+  end
+
+  attr :wt_id, :string, required: true
+  attr :step_id, :string, required: true
+  attr :path, :string, required: true
+  attr :side, :string, required: true
+  attr :index, :integer, required: true
+  attr :number, :integer, required: true
+
+  # Holds no text, so a copy leaves it behind.
+  defp pointer_line_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      data-step-line={@number}
+      aria-label={"Comment on line #{@number}"}
+      class="line-hit"
+      phx-click="select_step_line"
+      phx-value-walkthrough={@wt_id}
+      phx-value-step={@step_id}
+      phx-value-path={@path}
+      phx-value-side={@side}
+      phx-value-pointer={@index}
+      phx-value-line={@number}
+    ></button>
     """
   end
 

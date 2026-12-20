@@ -271,4 +271,45 @@ defmodule AkshuallyWeb.WalkthroughLiveTest do
 
     assert has_element?(view, "[data-step-progress]", "2 of 2")
   end
+
+  test "renders code pointer lines flush without template whitespace or per-line wrappers",
+       %{conn: conn, session: session} do
+    {:ok, thread} =
+      Reviewing.start_thread(
+        session,
+        %{
+          kind: :step_lines,
+          walkthrough: "W1",
+          step: "entry",
+          path: "lib/flow.ex",
+          start: 10,
+          end: 10
+        },
+        "Check line 10"
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    view |> element("[data-step-nav='next']") |> render_click()
+    _ = render_async(view)
+
+    view |> element("[data-pointer='0'] [data-step-line='11']") |> render_click()
+
+    doc = view |> element("[data-pointer='0']") |> render() |> LazyHTML.from_fragment()
+
+    lines = LazyHTML.query(doc, ".viewer.viewer-pointer > .viewer-line")
+    refute Enum.empty?(lines)
+    assert Enum.empty?(LazyHTML.query(doc, ".viewer > div .viewer-line"))
+
+    for {_tag, _attrs, children} <- LazyHTML.to_tree(lines) do
+      refute Enum.any?(children, &is_binary/1),
+             "expected no template whitespace text nodes directly inside .viewer-line, got: #{inspect(children)}"
+    end
+
+    assert has_element?(
+             view,
+             "[data-pointer='0'] .viewer.viewer-pointer > div #thread-#{thread.id}"
+           )
+
+    assert has_element?(view, "[data-pointer='0'] .viewer.viewer-pointer > div #composer")
+  end
 end
