@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Fails if any staged text file exceeds the estimated token limit, using staged index blobs so
-# partial staging is measured accurately without external tools beyond `git`.
+# Fails if any staged text file (or any tracked text file with `--all`) exceeds the estimated token
+# limit, using index blobs so measurements stay fast and portable without tools beyond `git`.
 set -euo pipefail
+
+mode="staged"
+if [[ $# -eq 1 && $1 == "--all" ]]; then
+    mode="all"
+elif [[ $# -gt 0 ]]; then
+    echo "usage: $0 [--all]" >&2
+    exit 2
+fi
 
 # Keep source, test, and documentation files small enough for humans and coding agents to read and
 # edit without losing context.
@@ -22,6 +30,14 @@ is_excluded() {
             ;;
     esac
 }
+
+diff_args=(diff --cached --numstat -z --no-renames --diff-filter=ACMR)
+if [[ $mode == "all" ]]; then
+    # Comparing the empty tree to the index lets git apply its own binary detection across every
+    # tracked file without depending on OS-specific `stat` flags.
+    empty_tree=$(git -C "$repo_root" hash-object -t tree /dev/null)
+    diff_args+=("$empty_tree")
+fi
 
 offending=()
 
@@ -46,11 +62,16 @@ while IFS= read -r -d '' entry; do
         estimated_tokens=$(((bytes + BYTES_PER_TOKEN - 1) / BYTES_PER_TOKEN))
         offending+=("  - $path (~$estimated_tokens tokens, $bytes bytes)")
     fi
-done < <(git -C "$repo_root" diff --cached --numstat -z --no-renames --diff-filter=ACMR)
+done < <(git -C "$repo_root" "${diff_args[@]}")
 
 if [[ ${#offending[@]} -gt 0 ]]; then
+    if [[ $mode == "all" ]]; then
+        header="check_file_tokens: tracked file(s) exceed the $MAX_TOKENS-token limit ($MAX_BYTES bytes at $BYTES_PER_TOKEN bytes/token):"
+    else
+        header="pre-commit: staged file(s) exceed the $MAX_TOKENS-token limit ($MAX_BYTES bytes at $BYTES_PER_TOKEN bytes/token):"
+    fi
     {
-        echo "pre-commit: staged file(s) exceed the $MAX_TOKENS-token limit ($MAX_BYTES bytes at $BYTES_PER_TOKEN bytes/token):"
+        echo "$header"
         printf '%s\n' "${offending[@]}"
         echo
         echo "How to split large files:"

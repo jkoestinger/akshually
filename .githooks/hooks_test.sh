@@ -92,7 +92,7 @@ run_pre_commit() {
 }
 
 run_check_file_tokens() {
-    capture in_repo "$fakebin:$PATH" "$root/.githooks/check_file_tokens.sh"
+    capture in_repo "$fakebin:$PATH" "$root/.githooks/check_file_tokens.sh" "$@"
 }
 
 write_text_bytes() {
@@ -463,6 +463,70 @@ test_check_file_tokens_handles_non_ascii_paths_with_quotepath() {
 
     [[ $status -ne 0 ]] || fail "expected failure for oversized non-ASCII path"
     [[ $output == *"docs/café.md"* ]] || fail "expected docs/café.md in output, got: $output"
+}
+
+test_check_file_tokens_rejects_unknown_flag() {
+    setup_repo
+
+    run_check_file_tokens --bogus
+
+    [[ $status -ne 0 ]] || fail "expected non-zero exit for unknown flag"
+    [[ $output == *"usage:"* && $output == *"--all"* ]] || fail "expected usage message mentioning --all, got: $output"
+}
+
+test_check_file_tokens_all_fails_on_oversized_tracked_file() {
+    setup_repo
+    write_text_bytes "$repo/big.txt" 20001
+    git -C "$repo" add big.txt
+    git -C "$repo" commit -q -m "✨ Add oversized file"
+
+    run_check_file_tokens --all
+
+    [[ $status -ne 0 ]] || fail "expected non-zero exit for committed 20,001-byte file in --all mode"
+    [[ $output == *"big.txt"* ]] || fail "expected big.txt in output, got: $output"
+    [[ $output == *"5001"* ]] || fail "expected estimated token count 5001 in output, got: $output"
+    [[ $output == *"20001"* ]] || fail "expected byte size 20001 in output, got: $output"
+    [[ $output == *"5000"* ]] || fail "expected 5000 token limit in output, got: $output"
+    [[ $output == *"responsibility"* || $output == *"concern"* ]] || fail "expected splitting guidance in output, got: $output"
+}
+
+test_check_file_tokens_all_passes_when_tracked_files_within_limit() {
+    setup_repo
+    write_text_bytes "$repo/exact.txt" 20000
+    git -C "$repo" add exact.txt
+    git -C "$repo" commit -q -m "✨ Add exact-limit file"
+    # Untracked oversized files are not part of the repository and must not fail `--all`.
+    write_text_bytes "$repo/untracked_big.txt" 25000
+
+    run_check_file_tokens --all
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 when all tracked files are within limit, got $status: $output"
+}
+
+test_check_file_tokens_all_skips_excluded_files() {
+    setup_repo
+    mkdir -p "$repo/backend" "$repo/design"
+    write_text_bytes "$repo/Cargo.lock" 25000
+    write_text_bytes "$repo/backend/mix.lock" 25000
+    write_text_bytes "$repo/design/design.figcraft" 25000
+    write_text_bytes "$repo/design/figcraft.connect.json" 25000
+    git -C "$repo" add Cargo.lock backend/mix.lock design/design.figcraft design/figcraft.connect.json
+    git -C "$repo" commit -q -m "✨ Add excluded oversized files"
+
+    run_check_file_tokens --all
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for committed excluded files over limit, got $status: $output"
+}
+
+test_check_file_tokens_all_skips_binary_files() {
+    setup_repo
+    dd if=/dev/zero bs=25000 count=1 2>/dev/null >"$repo/image.bin"
+    git -C "$repo" add image.bin
+    git -C "$repo" commit -q -m "✨ Add oversized binary file"
+
+    run_check_file_tokens --all
+
+    [[ $status -eq 0 ]] || fail "expected exit 0 for committed oversized binary file, got $status: $output"
 }
 
 # Plain arrays and `read` only: macOS ships bash 3.2, which has no `mapfile`.

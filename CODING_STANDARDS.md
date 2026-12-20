@@ -55,54 +55,19 @@ Akshually is a Phoenix LiveView and Ash app in a Tauri shell ([ADR 0005](docs/ad
 
 ### Tests
 
-ExUnit, through three seams. Everything a test pins is behaviour someone can observe.
-
-- **The domain's code interface.** Call `Akshually.Reviewing` as LiveView and the socket do, against a real throwaway database. This is where the review rules are pinned.
-- **LiveView tests.** Mount the Window's LiveViews with `Phoenix.LiveViewTest` and assert on what it shows and what a click or a keystroke does. They stay thin: a rule is pinned at the domain, not here.
-- **End-to-end tests.** The real `akshually` binary against a headless backend (`akshually app --headless`): blocking, stdout, exit codes and attaching to the running instance. Cover only what the first two can't. They build the binary and the backend's release themselves, or use `AKSHUALLY_BIN` and `AKSHUALLY_RELEASE` when CI has built them (`Akshually.E2E`). `backend/test/release_smoke.sh` is the same idea one level down: the built release, with no mix, as a process.
-- **Test control.** With `AKSHUALLY_TEST_CONTROL` set in the backend's environment, the socket answers two more ops, `test.state` and `test.human`, which stand in for the human: `test.state` reads the Sessions, the files they show and the backend's pid, and `test.human` approves or abandons a Session as the Window's buttons do. It works in a release, on purpose: the end-to-end tests and the packaging smoke test (`packaging/smoke_test.sh`) run the real binary and the built release, where no Window is open, and have no other way to act as the human. That is acceptable because whoever can set it already controls the app's environment, and whoever can send the ops already has the user's private runtime socket, so it gives them nothing they don't have. Don't make it do more than the human's own actions, and don't let it be switched on any other way.
-
-Plus, for the pieces under them, the plain public function that owns the behaviour (`Akshually.StateDir.resolve/2`, `Akshually.InstallSecret.fetch!/1`). Don't test private functions.
-
-- **Name a test after the behaviour it pins**, as a sentence: `"a second start with nothing to migrate succeeds"`.
-- **One behaviour per test, laid out as arrange, act, assert**, with each part separated by a blank line.
-- **Use real things where they're cheap.** Real throwaway git repositories, real temp directories (`@tag :tmp_dir`), the real database. There is no SQL sandbox: the database is the real one on its single connection, and `Akshually.DataCase` empties it before each test, so tests using it are not async. A socket path must stay short (macOS allows about 104 bytes), so use `Akshually.TestRepo.dir!/0`, not `@tag :tmp_dir`, for a directory that holds one. Fake only the boundaries: the Forge behaviour, the notifier, HTTP. A test never touches the network, real credentials, or the user's own config or state directories (the test env's state directory is a temp directory, see `config/test.exs`).
-- **Don't sleep to synchronise.** Wait on a message or a condition with a timeout (`assert_receive`, a polling helper). A short sleep is fine only to prove that something does _not_ happen.
-- **A bug fix starts with a failing test** at the seam where the bug shows.
+ExUnit tests exercise observable behaviour through three seams (the `Akshually.Reviewing` code interface, thin `Phoenix.LiveViewTest` tests, and end-to-end tests of the real binary), using real throwaway git repos and databases without sleeping to synchronise. See [`docs/testing.md`](docs/testing.md) for the full rules, including test control and test conventions.
 
 ## The UI (`backend/lib/akshually_web`)
 
 The UI follows [`design/DESIGN_SYSTEM.md`](design/DESIGN_SYSTEM.md), which describes the design in `design/design.figcraft`.
 
-- **Read `design/DESIGN_SYSTEM.md` before you write a template or CSS.** It holds the tokens, the rules for colour, text, spacing and components, and the table of every component with the function component or class that draws it.
-- **Use the theme's tokens and the components the document lists**, not new one-off markup or a literal colour or size. A new component is placed by the document's three tests, and a new domain term goes into `GLOSSARY.md` first.
-- **A change to the UI's looks changes `design/design.figcraft` in the same Pull Request**, with the render of each page that changed and, where it applies, the Components table and the component's link. The document says what counts as a change to looks. The reviewer checks it.
+- **Read `design/DESIGN_SYSTEM.md` and [`design/COMPONENTS.md`](design/COMPONENTS.md) before you write a template or CSS.** `DESIGN_SYSTEM.md` holds the tokens and the rules for colour, text, spacing and components; `COMPONENTS.md` holds the table of every component with the function component or class that draws it.
+- **Use the theme's tokens and the components `design/COMPONENTS.md` lists**, not new one-off markup or a literal colour or size. A new component is placed by `DESIGN_SYSTEM.md`'s three tests, and a new domain term goes into `GLOSSARY.md` first.
+- **A change to the UI's looks changes `design/design.figcraft` in the same Pull Request**, with the render of each page that changed and, where it applies, the tables and component links in `design/COMPONENTS.md`. `DESIGN_SYSTEM.md` says what counts as a change to looks. The reviewer checks it.
 
 ### Function components
 
-A function component is named after its design component in snake_case, so the name in `design/DESIGN_SYSTEM.md`, lower-cased, is the function: the File header is `file_header/1`. It is private in the module that draws it when only that module uses it, and public where it is shared: in `CoreComponents` when it knows nothing of the domain, in `ThreadComponents` when it is part of the conversation.
-
-#### Declarations
-
-- **Every attr and slot is declared with a type, and `required: true` or a `default`.** `Layouts.window/1`, a layout fed by the socket, is the one exception.
-- **A component takes domain values whole** (`session`, `thread`, `file`) and derives what it shows itself. There is no attr per field.
-- **A domain struct is typed with the struct** (`attr :session, Akshually.Reviewing.Session`), not `:map`.
-- **`attr :rest, :global` only on a shared component** whose callers pass differing HTML attributes.
-- **`doc:` on an attr only where name and type don't say it.**
-- **Declarations sit directly above the component**, before its `@doc`.
-
-#### What a component may read besides its attrs
-
-- **It may call pure functions**: its module's private helpers, and read-only functions of the domain on what it was given (`Reviewing.name/1`, `Viewing.viewed?/2`).
-- **It may not receive its caller's whole `assigns`, or pass its own on.** It does not read the database, the Forge, the process or the socket, and it does not compute a value its caller also needs.
-- **Events**: an organism or a molecule with one user writes its own event names and data attributes. A shared molecule gets them from its caller, as attrs or through `rest`. A `phx-target` is an attr, `target`.
-- **Structure**: a component adds no wrapper element. Hooks and `app.css` read the markup by its structure (a Thread is a direct child of `div.viewer`), so its root is the element the design component is.
-
-#### Documentation
-
-- **Public**: a `@doc` whose first sentence names the design component as `design/DESIGN_SYSTEM.md` writes it and says what it draws, and `@spec name(map()) :: Phoenix.LiveView.Rendered.t()`.
-- **Private**: no `@doc` and no `@spec`. A one-line comment only where there is a why to give.
-- **The level (atom, molecule, organism) is written nowhere in the code**, only in `design/DESIGN_SYSTEM.md`. A `@moduledoc` lists nothing per component.
+Function components are named after their design component in snake_case, declare typed `attr`s and `slot`s with explicit defaults or `required: true`, take domain structs whole, and never mention atomic-design levels in code or docs. See [`docs/ui-standards.md`](docs/ui-standards.md) for the full declaration, purity, event, structure and documentation rules.
 
 ## Rust (the shell)
 
@@ -156,6 +121,7 @@ For the Rust code:
 For the scripts:
 
 - `shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/check_file_tokens.sh .githooks/commit-msg .githooks/hooks_test.sh`.
+- `.githooks/check_file_tokens.sh --all` on Linux in CI, enforcing the 5,000-token (20,000-byte) limit across all tracked non-binary, non-excluded files.
 - `packaging/install_test.sh` on Linux and macOS, plus its `installs_a_real_build` against the built binary.
 - `.githooks/hooks_test.sh` on Linux and macOS.
 
