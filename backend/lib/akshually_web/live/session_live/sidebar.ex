@@ -89,7 +89,7 @@ defmodule AkshuallyWeb.SessionLive.Sidebar do
 
   defp path(row), do: "/sessions/#{row.session.id}"
 
-  # The Session that waits on the human first, else the oldest.
+  # The top Session marked as needing the human, else the top (newest) one.
   defp first(rows), do: Enum.find(rows, & &1.attention) || hd(rows)
 
   defp refresh(socket) do

@@ -54,13 +54,63 @@ defmodule Akshually.HighlightTest do
       "a.lua" => ~s|local a = "x"|,
       "a.cs" => ~s|class A { string a = "x"; }|,
       "a.scss" => "a { b { color: red; } }",
-      "Makefile" => "all:\n\techo x"
+      "Makefile" => "all:\n\techo x",
+      "a.vue" => ~s|<template><div class="x">{{ msg }}</div></template>|,
+      "a.svelte" => ~s|<script>let x = "a";</script><p>{x}</p>|,
+      "a.astro" => ~s|---\nconst title = "x";\n---\n<h1>{title}</h1>|,
+      "a.xml" => ~s|<root attr="x">y</root>|,
+      "a.graphql" => ~s|type User { id: ID! }|,
+      "a.prisma" => ~s|model User { id Int @id }|,
+      "a.mdx" => "# Title\n\n<Alert>hello</Alert>",
+      "a.nix" => ~s|{ pkgs }: pkgs.mkShell { name = "x"; }|,
+      "a.hcl" => ~s|variable "x" { default = "y" }|,
+      "a.tf" => ~s|resource "aws_s3_bucket" "b" { bucket = "x" }|,
+      "CMakeLists.txt" => ~s|cmake_minimum_required(VERSION 3.20)|,
+      "a.ini" => "[section]\nkey = value",
+      "a.proto" => ~s|message User { string name = 1; }|,
+      "nginx.conf" => "server { listen 80; }",
+      "a.diff" => "+added line\n-removed line",
+      "a.fish" => ~s|set x "hello"|,
+      "a.ps1" => ~s|$x = "hello"|,
+      "Justfile" => ~s|build:\n    echo "x"|,
+      ".gitignore" => "*.log\n/dist/",
+      ".editorconfig" => "[*.ex]\nindent_size = 2"
     }
 
     for {path, snippet} <- snippets do
-      assert [first | _] = Highlight.lines(path, snippet <> "\n")
-      assert first =~ ~s(<span class="l-), "#{path} is not coloured"
+      lines = Highlight.lines(path, snippet <> "\n")
+      assert lines != []
+
+      for {line, index} <- Enum.with_index(lines), String.trim(line) != "" do
+        assert line =~ ~s(<span class="l-), "#{path} line #{index + 1} is not coloured: #{line}"
+      end
     end
+  end
+
+  test "colours template, TypeScript script, and style sections in a Vue file" do
+    vue = """
+    <template>
+      <div class="greeting">{{ message }}</div>
+    </template>
+
+    <script setup lang="ts">
+    const message: string = "hello";
+    </script>
+
+    <style>
+    .greeting {
+      color: red;
+    }
+    </style>
+    """
+
+    lines = Highlight.lines("App.vue", vue)
+
+    assert Enum.at(lines, 1) =~ ~s(<span class="l-)
+    assert Enum.at(lines, 5) =~ ~s(<span class="l-keyword)
+    assert Enum.at(lines, 5) =~ ~s(<span class="l-type)
+    assert Enum.at(lines, 5) =~ ~s(<span class="l-string)
+    assert Enum.at(lines, 10) =~ ~s(<span class="l-property)
   end
 
   test "shows a text too large to colour plain" do

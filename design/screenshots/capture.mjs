@@ -240,7 +240,7 @@ shot("12-confirm-approve", "local_first", (page) => click(page, button("Approve"
 shot("12-confirm-abandon", "local_first", (page) => click(page, button("Close")))
 shot("12-confirm-close-co-review", "local_co_review", (page) => click(page, button("Close")))
 shot("12-confirm-close-pull-request", "pr_drafts", (page) => click(page, button("Close")))
-shot("12-confirm-crop", "local_first", (page) => click(page, button("Approve")), { el: "[data-confirm]" })
+shot("12-confirm-crop", "local_first", (page) => click(page, button("Approve")), { el: "[data-confirm-end]" })
 
 shot("13-shortcuts-dialog", "local_first", (page) => click(page, "[data-shortcuts-open]"))
 shot("13-reading-aids-crop", "local_first", async () => {}, { el: "#reading-aids" })
@@ -551,13 +551,6 @@ for (const theme of themes) {
     })
     const page = await context.newPage()
     page.setDefaultTimeout(8000)
-    // The Confirm's wrapper is `data-confirm={@what}`, which phoenix_html takes for a native
-    // confirm("approve") or confirm("close") on every click inside it, Cancel included, before
-    // the click reaches LiveView. This is an app bug (https://github.com/jkoestinger/akshually/issues/185),
-    // not how the Window should behave. A page that is not told to accept the dialog dismisses it:
-    // the click goes nowhere and the Session stays open, so the ended shots show an open Session.
-    // This handler goes once #185 is fixed.
-    page.on("dialog", (dialog) => dialog.accept())
     // A file is drawn when it is near the viewport: without the observer it stays a placeholder.
     if (options.neverNear)
       await page.addInitScript(() => {

@@ -279,6 +279,19 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       assert has_element?(view, "#composer")
     end
 
+    test "keeps a Comment being written on a file in General when that file leaves the Changeset",
+         %{repo: repo, session: session, view: view} do
+      view |> element(~s(button[data-file-comment="other.rs"])) |> render_click()
+      assert has_element?(view, ~s([data-file="other.rs"] form#composer))
+
+      File.rm!(Path.join(repo, "other.rs"))
+      agent_asks_again(session)
+      show(view)
+
+      assert has_element?(view, "section#general > form#composer")
+      refute has_element?(view, "#diffs #composer")
+    end
+
     test "keeps a Comment being written on the Review", %{session: session, view: view} do
       view |> element("button", "Comment on the Review") |> render_click()
 
@@ -467,6 +480,22 @@ defmodule AkshuallyWeb.ChangingChangesetTest do
       view |> element("button", "Since last Round") |> render_click()
       show(view)
       refute has_element?(view, ~s([data-file="lib.rs"]))
+    end
+
+    test "omits a file Thread whose file was untouched since the last Round, and shows it in Everything",
+         %{session: session, view: view} do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :file, path: "lib.rs"}, "Split lib.")
+
+      agent_asks_again(session)
+      show(view)
+
+      refute has_element?(view, ~s([data-thread="T2"]))
+
+      view |> element("button", "Everything") |> render_click()
+      show(view)
+
+      assert has_element?(view, ~s([data-file="lib.rs"] [data-thread="T2"]), "Split lib.")
+      refute has_element?(view, ~s(#general [data-thread="T2"]))
     end
   end
 

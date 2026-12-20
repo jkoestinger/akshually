@@ -738,7 +738,7 @@ defmodule Shots.Scenarios do
 
   # --- the sidebar ---
 
-  @doc "Sessions in every state a sidebar row has; the page shows the first."
+  @doc "Sessions in every state a sidebar row has; the page shows the local one waiting on the human."
   def sidebar do
     shown = session!(project!())
 

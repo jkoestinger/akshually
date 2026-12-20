@@ -247,8 +247,9 @@ defmodule AkshuallyWeb.SessionLive.Show do
     if socket.assigns.rendered[path], do: socket, else: colour_file(socket, path)
   end
 
-  # The human asked for the next or previous unresolved Thread: its file is unfolded and
-  # coloured, and the browser scrolls to the Thread and focuses it.
+  # The human asked for the next or previous unresolved Thread: a line Thread unfolds and
+  # colours its file, a whole-file Thread leaves a folded file folded, and the browser scrolls
+  # to the Thread and focuses it.
   defp visit_thread(socket, direction, from) do
     %{changeset: changeset, threads: threads, view: view, visiting: visiting} = socket.assigns
 
@@ -260,12 +261,15 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
       socket
       |> assign(:visiting, id)
-      |> reveal(thread.path)
+      |> reveal_thread(thread)
       |> push_event("visit_thread", %{id: id})
     else
       _nothing_to_visit -> socket
     end
   end
+
+  defp reveal_thread(socket, %{kind: :lines, path: path}), do: reveal(socket, path)
+  defp reveal_thread(socket, _file_thread), do: socket
 
   # The Threads of the diff: the ones already on the Forge too, on a Pull Request.
   defp visitable_threads(socket, threads, view) do
@@ -350,13 +354,17 @@ defmodule AkshuallyWeb.SessionLive.Show do
   # --- what the page shows ---
 
   defp general_threads(threads),
-    do: Enum.filter(threads, &(&1.kind in [:file, :review] and not &1.outdated))
+    do: Enum.filter(threads, &(&1.kind == :review and not &1.outdated))
 
   # A Thread whose code is gone has no place in the diff: it has a section of its own.
   defp outdated_threads(threads), do: Enum.filter(threads, & &1.outdated)
 
   defp file_threads(threads, path),
-    do: Enum.filter(threads, &(&1.kind == :lines and &1.path == path and not &1.outdated))
+    do:
+      Enum.filter(
+        threads,
+        &(&1.kind in [:file, :lines] and &1.path == path and not &1.outdated)
+      )
 
   # Every Thread the page shows: the ones the Forge already has, then the Session's. It is
   # not kept in an assign: one set in `render/1` would be new on every render, and every file
@@ -408,11 +416,18 @@ defmodule AkshuallyWeb.SessionLive.Show do
   defp editable_comments(thread), do: thread.comments
 
   # The composer, for the file it is on.
-  defp composer_in(%{anchor: %{kind: :lines, path: path}} = composer, path), do: composer
+  defp composer_in(%{anchor: %{kind: kind, path: path}} = composer, path)
+       when kind in [:file, :lines],
+       do: composer
+
   defp composer_in(_composer, _path), do: nil
 
-  # A Comment being written on lines that the Changeset now shown has no line for (a reload
-  # or the agent's `review` moved them away) is kept in General, so what was typed isn't lost.
+  # A Comment being written on a file or lines that the Changeset now shown no longer has (a
+  # reload, the agent's `review`, or another view) is kept in General, so what was typed isn't lost.
+  defp unplaced?(%{anchor: %{kind: :file, path: path}}, %{ok?: true} = changeset) do
+    not listed?(changeset.result, path)
+  end
+
   defp unplaced?(
          %{anchor: %{kind: :lines, path: path, side: side, end: last}},
          %{ok?: true} = changeset
@@ -677,17 +692,14 @@ defmodule AkshuallyWeb.SessionLive.Show do
         open?={reviewable?(@session)}
       />
       <.async_result :let={_threads} assign={@remote_threads}>
-        <:failed :let={{:error, message}}>
+        <:failed :let={reason}>
           <div role="alert" class="alert alert-warning">
-            can't show the Threads already on the Pull Request: {message}
+            can't show the Threads already on the Pull Request: {Messages.async_error(reason)}
           </div>
         </:failed>
       </.async_result>
       <.composer
-        :if={
-          @composer &&
-            (@composer.anchor.kind in [:file, :review] or unplaced?(@composer, @changeset))
-        }
+        :if={@composer && (@composer.anchor.kind == :review or unplaced?(@composer, @changeset))}
         anchor={@composer.anchor}
       />
       <div :if={reviewable?(@session)}>
@@ -749,8 +761,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
     ~H"""
     <.async_result :let={changeset} assign={@changeset}>
       <:loading><span class="loading loading-spinner"></span> Reading the changes</:loading>
-      <:failed :let={{:error, message}}>
-        <div role="alert" class="alert alert-error">{message}</div>
+      <:failed :let={reason}>
+        <div role="alert" class="alert alert-error">{Messages.async_error(reason)}</div>
       </:failed>
       <p :if={changeset.files == []} class="text-base-content/70">
         There are no changes to review.

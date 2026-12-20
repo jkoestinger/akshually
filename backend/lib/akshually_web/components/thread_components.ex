@@ -53,6 +53,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <article
       id={"thread-#{@thread.id}"}
       data-thread={Reviewing.thread_id(@thread)}
+      data-anchor-kind={@thread.kind}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
       <header class="mb-1 flex flex-wrap items-center gap-2 text-xs">
@@ -117,10 +118,15 @@ defmodule AkshuallyWeb.ThreadComponents do
   defp editable?(comment), do: Reviewing.draft?(comment) or Reviewing.agent_draft?(comment)
 
   attr :body, :string, required: true, doc: "markdown, from anyone: raw HTML in it is dropped"
+  attr :class, :any, default: nil, doc: "extra classes such as muted text colour"
 
-  defp markdown_body(assigns) do
+  @doc "The Markdown body: a Comment's markdown body rendered safely, with raw HTML dropped."
+  @spec markdown_body(map()) :: Phoenix.LiveView.Rendered.t()
+  def markdown_body(assigns) do
     ~H"""
-    <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(@body))}</div>
+    <div class={["markdown break-words" | List.wrap(@class)]}>
+      {Phoenix.HTML.raw(Markdown.to_html(@body))}
+    </div>
     """
   end
 
@@ -278,6 +284,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <article
       id={"remote-thread-#{@thread.id}"}
       data-remote-thread={@thread.id}
+      data-anchor-kind={@thread.kind}
       data-state={state(@thread)}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >

@@ -13,6 +13,7 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
   use AkshuallyWeb, :live_component
 
   alias Akshually.Reviewing
+  alias AkshuallyWeb.SessionLive.Messages
   alias AkshuallyWeb.ThreadComponents
 
   @doc "How a Verdict is named to the human."
@@ -122,8 +123,8 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
           <:loading>
             <span class="text-sm"><span class="loading loading-spinner"></span> Asking the Forge…</span>
           </:loading>
-          <:failed :let={{:error, message}}>
-            <div role="alert" class="alert alert-error my-2">{message}</div>
+          <:failed :let={reason}>
+            <div role="alert" class="alert alert-error my-2">{Messages.async_error(reason)}</div>
             <button class="btn" phx-click="cancel" phx-target={@myself}>Close</button>
           </:failed>
           <p class="text-sm text-base-content/70">
@@ -230,16 +231,20 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
     <div
       data-sent={@sent && ""}
       data-left-out={!@sent && ""}
-      class="rounded-box border border-base-300 bg-base-100 p-3 text-sm"
+      class="rounded-box border border-base-300 bg-base-200 p-3 text-sm"
     >
       <p class="text-xs font-semibold text-base-content/70">
         {label(@thread)}{if !@sent, do: " (not sent)"}
       </p>
-      <div :for={comment <- @comments} class="flex flex-col gap-1">
-        <p class={["whitespace-pre-wrap", !@sent && "text-base-content/70"]}>{comment.body}</p>
+      <div :for={comment <- @comments} class="mt-2 flex flex-col gap-1">
+        <ThreadComponents.markdown_body
+          body={comment.body}
+          class={!@sent && "text-base-content/70"}
+        />
         <.code_excerpt
           :if={comment.suggestion}
           code={comment.suggestion}
+          surface="bg-base-100"
           class={!@sent && "text-base-content/70"}
         />
       </div>

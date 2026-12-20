@@ -159,11 +159,20 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       refute has_element?(view, ~s([data-remote-thread="PRT_1"] details))
     end
 
-    test "shows a Thread on a whole file among the General ones", %{conn: conn, session: session} do
+    test "shows a Thread on a whole file under its file header, not in General", %{
+      conn: conn,
+      session: session
+    } do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       render_async(view)
 
-      assert has_element?(view, ~s(#general [data-remote-thread="PRT_4"]), "Split this file")
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] > h2 + article[data-remote-thread="PRT_4"][data-anchor-kind="file"]),
+               "Split this file"
+             )
+
+      refute has_element?(view, ~s(#general [data-remote-thread="PRT_4"]))
     end
 
     test "shows an Outdated Thread in Outdated, not in General or the diff", %{
@@ -207,6 +216,30 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
                view,
                "section#general > div[role=alert].alert.alert-warning",
                "can't show the Threads already on the Pull Request: couldn't reach github.com"
+             )
+
+      refute has_element?(view, "#general [data-remote-thread]")
+    end
+
+    @tag :capture_log
+    test "stays up and falls back in General when loading the Forge's Threads crashes", %{
+      conn: conn,
+      session: session
+    } do
+      Fake.fail(
+        %Akshually.Forge.PullRequest{host: "github.com", repo: "acme/web", number: 482},
+        {:unrecognised, "boom"}
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      assert Process.alive?(view.pid)
+
+      assert has_element?(
+               view,
+               "section#general > div[role=alert].alert.alert-warning",
+               "can't show the Threads already on the Pull Request: something went wrong"
              )
 
       refute has_element?(view, "#general [data-remote-thread]")
@@ -279,7 +312,7 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       view |> element("button", "Close") |> render_click()
-      view |> element("[data-confirm] button", "Close Session") |> render_click()
+      view |> element("[data-confirm-end] button", "Close Session") |> render_click()
 
       assert render(view) =~ "Abandoned"
     end

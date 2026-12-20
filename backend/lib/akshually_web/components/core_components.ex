@@ -101,6 +101,7 @@ defmodule AkshuallyWeb.CoreComponents do
 
   attr :type, :string, values: ~w(checkbox radio), required: true
   attr :class, :string, default: nil, doc: "the label's gap and text size"
+  attr :title, :string, default: nil
 
   attr :rest, :global,
     include: ~w(name value checked),
@@ -121,7 +122,7 @@ defmodule AkshuallyWeb.CoreComponents do
   @spec labelled_control(map()) :: Phoenix.LiveView.Rendered.t()
   def labelled_control(assigns) do
     ~H"""
-    <label class={["label cursor-pointer", @class]}>
+    <label class={["label cursor-pointer", @class]} title={@title}>
       <input type={@type} class={control_class(@type)} {@rest} />
       {render_slot(@inner_block)}
     </label>
@@ -132,7 +133,13 @@ defmodule AkshuallyWeb.CoreComponents do
   defp control_class("radio"), do: "radio radio-sm"
 
   attr :code, :string, required: true, doc: "set tight in the element: no whitespace around it"
-  attr :class, :any, default: nil, doc: "its margin or colour"
+
+  attr :surface, :string,
+    values: ~w(bg-base-200 bg-base-100),
+    default: "bg-base-200",
+    doc: "the fill class; `bg-base-100` inside a `bg-base-200` card"
+
+  attr :class, :any, default: nil, doc: "its margin or text colour"
 
   @doc """
   The Code excerpt: a few lines of code, shown as they are and scrolled sideways when they run
@@ -145,7 +152,7 @@ defmodule AkshuallyWeb.CoreComponents do
   @spec code_excerpt(map()) :: Phoenix.LiveView.Rendered.t()
   def code_excerpt(assigns) do
     ~H"""
-    <pre class={["overflow-x-auto rounded-field bg-base-200 p-2 text-xs" | List.wrap(@class)]}>{@code}</pre>
+    <pre class={["overflow-x-auto rounded-field", @surface, "p-2 text-xs" | List.wrap(@class)]}>{@code}</pre>
     """
   end
 

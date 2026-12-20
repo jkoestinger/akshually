@@ -200,6 +200,8 @@
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+/* Draw focus rings inside flush Thread cards so the file card's `overflow-clip` doesn't clip them (#169). */
+[data-file] article[tabindex="-1"]:focus { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .viewer .viewer-line-selected { outline: 1px solid var(--diff-gutter); outline-offset: -1px; }
 
 /* Side by side: a row is two cells, so a long line wraps and the row grows for both. */
@@ -300,3 +302,5 @@
 .markdown > * + * { margin-top: --spacing(2); }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
+/* Draft cards sit on base-200, so nested markdown code blocks lift back to base-100. */
+:is([data-sent], [data-left-out]) .markdown pre { background: var(--color-base-100); }

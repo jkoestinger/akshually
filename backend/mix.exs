@@ -91,6 +91,7 @@ defmodule Akshually.MixProject do
       {:mdex, "~> 0.12"},
       {:lumis, "~> 0.10"},
       # One dependency per language the Window colours; a language without one is shown plain.
+      # `lumis_wasm_zsh` was skipped at 6.12 MiB under the ~5 MB per-parser guardrail (#168).
       {:lumis_wasm_rust, "~> 0.26"},
       {:lumis_wasm_elixir, "~> 0.26"},
       {:lumis_wasm_heex, "~> 0.26"},
@@ -119,7 +120,26 @@ defmodule Akshually.MixProject do
       {:lumis_wasm_swift, "~> 0.26"},
       {:lumis_wasm_lua, "~> 0.26"},
       {:lumis_wasm_csharp, "~> 0.26"},
-      {:lumis_wasm_make, "~> 0.26"}
+      {:lumis_wasm_make, "~> 0.26"},
+      {:lumis_wasm_vue, "~> 0.26"},
+      {:lumis_wasm_svelte, "~> 0.26"},
+      {:lumis_wasm_astro, "~> 0.26"},
+      {:lumis_wasm_xml, "~> 0.26"},
+      {:lumis_wasm_graphql, "~> 0.26"},
+      {:lumis_wasm_prisma, "~> 0.26"},
+      {:lumis_wasm_nix, "~> 0.26"},
+      {:lumis_wasm_hcl, "~> 0.26"},
+      {:lumis_wasm_terraform, "~> 0.26"},
+      {:lumis_wasm_cmake, "~> 0.26"},
+      {:lumis_wasm_ini, "~> 0.26"},
+      {:lumis_wasm_protobuf, "~> 0.26"},
+      {:lumis_wasm_nginx, "~> 0.26"},
+      {:lumis_wasm_diff, "~> 0.26"},
+      {:lumis_wasm_fish, "~> 0.26"},
+      {:lumis_wasm_powershell, "~> 0.26"},
+      {:lumis_wasm_just, "~> 0.26"},
+      {:lumis_wasm_gitignore, "~> 0.26"},
+      {:lumis_wasm_editorconfig, "~> 0.26"}
     ]
   end
 

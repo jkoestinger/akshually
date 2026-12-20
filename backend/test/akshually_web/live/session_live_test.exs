@@ -149,15 +149,15 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
       assert has_element?(
                view,
-               "[data-confirm]",
+               "[data-confirm-end]",
                "Abandon this Session? The agent is told to stop."
              )
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
 
-      view |> element("[data-confirm] button", "Cancel") |> render_click()
+      view |> element("[data-confirm-end] button", "Cancel") |> render_click()
 
-      refute has_element?(view, "[data-confirm]")
+      refute has_element?(view, "[data-confirm-end]")
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
     end
 
@@ -170,12 +170,33 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
       view |> element("button", "Approve") |> render_click()
 
-      assert has_element?(view, "[data-confirm]", "1 Draft")
+      assert has_element?(view, "[data-confirm-end]", "1 Draft")
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
 
-      view |> element("[data-confirm] button", "Approve") |> render_click()
+      view |> element("[data-confirm-end] button", "Approve") |> render_click()
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :approved
+    end
+
+    test "the Approve Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
+         %{conn: conn, session: session} do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Approve") |> render_click()
+
+      assert has_element?(view, ~s([data-confirm-end="approve"]))
+      refute has_element?(view, "[data-confirm]")
+    end
+
+    test "the Close Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
+         %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Close") |> render_click()
+
+      assert has_element?(view, ~s([data-confirm-end="close"]))
+      refute has_element?(view, "[data-confirm]")
     end
 
     test "an ended Session's Drafts can no longer be edited or discarded", %{
@@ -206,7 +227,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       view |> element("button", "Close") |> render_click()
-      view |> element("[data-confirm] button", "Abandon") |> render_click()
+      view |> element("[data-confirm-end] button", "Abandon") |> render_click()
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :abandoned
       assert render(view) =~ "Abandoned"
@@ -295,19 +316,101 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert has_element?(view, ~s([data-thread="T1"]), "README.md, old line 1")
     end
 
-    test "on a file or on the Review shows together above the diff", %{view: view} do
+    test "on the Review opens its composer in General", %{view: view} do
       view |> element("button", "Comment on the Review") |> render_click()
+
+      assert has_element?(view, "#general #composer")
+      refute has_element?(view, "#diffs #composer")
+    end
+
+    test "on the Review shows its submitted Thread in General", %{view: view} do
+      view |> element("button", "Comment on the Review") |> render_click()
+
       comment(view, "Add a changelog entry.")
+
+      assert has_element?(view, ~s(#general [data-thread="T1"]), "Add a changelog entry.")
+      refute has_element?(view, ~s(#diffs [data-thread="T1"]))
+    end
+
+    test "on a file opens its composer directly under that file's header, not in General", %{
+      view: view
+    } do
       view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+
+      assert has_element?(view, ~s([data-file="lib.rs"] > h2 + form#composer))
+      refute has_element?(view, "#general #composer")
+    end
+
+    test "on a file shows its submitted Thread directly under that file's header, not in General",
+         %{view: view} do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+
       comment(view, "Split this file.")
 
-      html = render(view)
-      [general, diff] = String.split(html, ~s(id="diffs"), parts: 2)
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] > h2 + article[data-thread="T1"]),
+               "Split this file."
+             )
 
-      assert general =~ "Add a changelog entry."
-      assert general =~ "Split this file."
-      refute diff =~ "Add a changelog entry."
-      refute diff =~ "Split this file."
+      refute has_element?(view, ~s(#general [data-thread="T1"]))
+    end
+
+    test "puts existing file Threads above an open file composer and above the diff body", %{
+      view: view
+    } do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+      comment(view, "First file note.")
+
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] > h2 + article[data-thread="T1"] + form#composer)
+             )
+
+      section_html = view |> element(~s([data-file="lib.rs"])) |> render()
+      {thread_at, _} = :binary.match(section_html, "First file note.")
+      {composer_at, _} = :binary.match(section_html, ~s(id="composer"))
+      {viewer_at, _} = :binary.match(section_html, ~s(class="viewer))
+      assert thread_at < composer_at and composer_at < viewer_at
+    end
+
+    test "edits a Draft inside a file Thread under its file header", %{view: view} do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+      comment(view, "Original note.")
+
+      view
+      |> element(~s([data-file="lib.rs"] [data-thread="T1"] button), "Edit")
+      |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] [data-thread="T1"] form[id^="edit-"])
+             )
+
+      view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "Updated note."})
+
+      assert has_element?(view, ~s([data-file="lib.rs"] [data-thread="T1"]), "Updated note.")
+    end
+
+    test "renders a file Thread and composer above the Binary file notice", %{
+      conn: conn,
+      repo: repo
+    } do
+      File.write!(Path.join(repo, "logo.bin"), <<0, 1, 2, 255, 0, 0>>)
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :file, path: "logo.bin"}, "Too large.")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      view |> element(~s(button[data-file-comment="logo.bin"])) |> render_click()
+
+      section_html = view |> element(~s([data-file="logo.bin"])) |> render()
+      {thread_at, _} = :binary.match(section_html, "Too large.")
+      {composer_at, _} = :binary.match(section_html, ~s(id="composer"))
+      {binary_at, _} = :binary.match(section_html, "Binary file")
+      assert thread_at < composer_at and composer_at < binary_at
     end
 
     test "an empty Comment is refused and the composer stays", %{view: view} do
