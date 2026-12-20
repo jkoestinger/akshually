@@ -58,8 +58,10 @@ defmodule AkshuallyWeb.SessionLive.Confirming do
   @doc "The question before an end that can't be undone, with Cancel keeping everything."
   @spec confirm(map()) :: Phoenix.LiveView.Rendered.t()
   def confirm(assigns) do
+    # `data-confirm-end`, not `data-confirm`: phoenix_html intercepts `data-confirm` on any
+    # ancestor click and raises a native window.confirm dialog (#185).
     ~H"""
-    <div data-confirm={@what} role="alert" class="alert alert-warning flex justify-between">
+    <div data-confirm-end={@what} role="alert" class="alert alert-warning flex justify-between">
       <span>{question(@what, @session, @drafts)}</span>
       <span class="flex gap-2">
         <button class="btn btn-sm btn-ghost" phx-click="cancel_confirm">Cancel</button>
