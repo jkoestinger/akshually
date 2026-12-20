@@ -230,16 +230,20 @@ defmodule AkshuallyWeb.SessionLive.PublishDialog do
     <div
       data-sent={@sent && ""}
       data-left-out={!@sent && ""}
-      class="rounded-box border border-base-300 bg-base-100 p-3 text-sm"
+      class="rounded-box border border-base-300 bg-base-200 p-3 text-sm"
     >
       <p class="text-xs font-semibold text-base-content/70">
         {label(@thread)}{if !@sent, do: " (not sent)"}
       </p>
-      <div :for={comment <- @comments} class="flex flex-col gap-1">
-        <p class={["whitespace-pre-wrap", !@sent && "text-base-content/70"]}>{comment.body}</p>
+      <div :for={comment <- @comments} class="mt-2 flex flex-col gap-1">
+        <ThreadComponents.markdown_body
+          body={comment.body}
+          class={!@sent && "text-base-content/70"}
+        />
         <.code_excerpt
           :if={comment.suggestion}
           code={comment.suggestion}
+          surface="bg-base-100"
           class={!@sent && "text-base-content/70"}
         />
       </div>

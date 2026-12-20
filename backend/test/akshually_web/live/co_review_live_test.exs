@@ -144,11 +144,45 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     render_async(view)
 
     left_out = "#publish [data-left-out]"
-    assert has_element?(view, ~s(#{left_out} p[class~="text-base-content/70"]), "Name it.")
+
+    assert has_element?(
+             view,
+             ~s(#{left_out} .markdown[class~="text-base-content/70"]),
+             "Name it."
+           )
+
     assert has_element?(view, ~s(#{left_out} pre[class~="text-base-content/70"]), "fn named() {}")
     refute has_element?(view, ~s(#{left_out}[class*="opacity-"]))
     refute has_element?(view, ~s(#{left_out}[class~="text-base-content/70"]))
     refute has_element?(view, ~s([class*="opacity-"] [data-left-out]))
+  end
+
+  test "the Publish dialog renders markdown in a Draft left out", %{view: view} do
+    {:ok, _} =
+      Reviewing.agent_draft(
+        @url,
+        %{kind: :review},
+        "Consider **renaming** `foo` <u>ignored</u>."
+      )
+
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    assert has_element?(
+             view,
+             ~s(#publish [data-left-out] .markdown[class~="text-base-content/70"] strong),
+             "renaming"
+           )
+
+    assert has_element?(
+             view,
+             ~s(#publish [data-left-out] .markdown[class~="text-base-content/70"] code),
+             "foo"
+           )
+
+    html = view |> element("#publish [data-left-out-section]") |> render()
+    refute html =~ "<u>"
+    refute html =~ "&lt;u&gt;"
   end
 
   test "the Publish dialog shows the text of a Draft sent at its full colour", %{view: view} do
@@ -157,7 +191,12 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     render_async(view)
 
     sent = "#publish [data-sent]"
-    assert has_element?(view, ~s|#{sent} p:not([class~="text-base-content/70"])|, "Name it.")
+
+    assert has_element?(
+             view,
+             ~s|#{sent} .markdown:not([class~="text-base-content/70"])|,
+             "Name it."
+           )
 
     assert has_element?(
              view,
@@ -170,6 +209,7 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
 
   # The whole class list, so a margin of its own would show.
   @code_excerpt "overflow-x-auto rounded-field bg-base-200 p-2 text-xs"
+  @draft_code_excerpt "overflow-x-auto rounded-field bg-base-100 p-2 text-xs"
 
   test "a suggestion is a Code excerpt with no margin of its own", %{view: view} do
     excerpt = ~s([data-thread=T1] pre[class="#{@code_excerpt}"])
@@ -177,23 +217,40 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     assert has_element?(view, excerpt, "fn named() {}")
   end
 
-  test "a Draft card's suggestion is a Code excerpt with no margin of its own", %{view: view} do
+  test "a Draft card's suggestion is a bg-base-100 Code excerpt with no margin of its own", %{
+    view: view
+  } do
     view |> element("button", "Publish…") |> render_click()
     render_async(view)
 
-    excerpt = ~s(#publish [data-left-out] pre[class="#{@code_excerpt} text-base-content/70"])
+    left_out_excerpt =
+      ~s(#publish [data-left-out] pre[class="#{@draft_code_excerpt} text-base-content/70"])
 
-    assert has_element?(view, excerpt, "fn named() {}")
+    assert has_element?(view, left_out_excerpt, "fn named() {}")
+
+    view |> element("#publish button", "Cancel") |> render_click()
+    view |> element("[data-thread=T1] button", "Keep") |> render_click()
+    view |> element("button", "Publish…") |> render_click()
+    render_async(view)
+
+    sent_excerpt = ~s(#publish [data-sent] pre[class="#{@draft_code_excerpt}"])
+
+    assert has_element?(view, sent_excerpt, "fn named() {}")
   end
 
-  test "a Thread and a Draft card are the one Card", %{view: view} do
+  test "Draft cards use bg-base-200 while Thread cards keep bg-base-100", %{view: view} do
+    view |> element("[data-thread=T1] button", "Keep") |> render_click()
     view |> element("button", "Publish…") |> render_click()
     render_async(view)
 
-    card = ".rounded-box.border.border-base-300.bg-base-100.p-3"
+    thread_card = ".rounded-box.border.border-base-300.bg-base-100.p-3"
+    draft_card = ".rounded-box.border.border-base-300.bg-base-200.p-3"
 
-    assert has_element?(view, "[data-thread=T1]#{card}")
-    assert has_element?(view, "#publish [data-left-out]#{card}")
+    assert has_element?(view, "[data-thread=T1]#{thread_card}")
+    assert has_element?(view, "#publish [data-sent]#{draft_card}")
+    assert has_element?(view, "#publish [data-left-out]#{draft_card}")
+    refute has_element?(view, "#publish [data-sent].bg-base-100")
+    refute has_element?(view, "#publish [data-left-out].bg-base-100")
   end
 
   test "the Publish dialog anchors a Draft with a label, sent or left out", %{view: view} do

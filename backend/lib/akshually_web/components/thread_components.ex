@@ -117,10 +117,15 @@ defmodule AkshuallyWeb.ThreadComponents do
   defp editable?(comment), do: Reviewing.draft?(comment) or Reviewing.agent_draft?(comment)
 
   attr :body, :string, required: true, doc: "markdown, from anyone: raw HTML in it is dropped"
+  attr :class, :any, default: nil, doc: "extra classes such as muted text colour"
 
-  defp markdown_body(assigns) do
+  @doc "The Markdown body: a Comment's markdown body rendered safely, with raw HTML dropped."
+  @spec markdown_body(map()) :: Phoenix.LiveView.Rendered.t()
+  def markdown_body(assigns) do
     ~H"""
-    <div class="markdown break-words">{Phoenix.HTML.raw(Markdown.to_html(@body))}</div>
+    <div class={["markdown break-words" | List.wrap(@class)]}>
+      {Phoenix.HTML.raw(Markdown.to_html(@body))}
+    </div>
     """
   end
 
