@@ -51,6 +51,24 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.Layout do
   def markdown?(%{path: path}),
     do: path |> String.downcase() |> String.ends_with?([".md", ".markdown"])
 
+  @doc """
+  The number of `:added` and `:removed` lines in `file`, or `nil` when `file` is binary or
+  has no added or removed lines.
+  """
+  @spec line_counts(FileDiff.t()) :: %{added: non_neg_integer(), removed: non_neg_integer()} | nil
+  def line_counts(%{binary?: true}), do: nil
+
+  def line_counts(%{lines: lines}) do
+    case Enum.reduce(lines, {0, 0}, fn
+           %{kind: :added}, {added, removed} -> {added + 1, removed}
+           %{kind: :removed}, {added, removed} -> {added, removed + 1}
+           _other, acc -> acc
+         end) do
+      {0, 0} -> nil
+      {added, removed} -> %{added: added, removed: removed}
+    end
+  end
+
   # --- Search marks ---
 
   @doc """
