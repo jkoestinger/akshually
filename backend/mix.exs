@@ -154,7 +154,11 @@ defmodule Akshually.MixProject do
   defp aliases do
     [
       setup: ["deps.get", "assets.setup", "assets.build", &configure_git_hooks/1],
-      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.setup": [
+        "tailwind.install --if-missing",
+        "esbuild.install --if-missing",
+        "mermaid.install --if-missing"
+      ],
       "assets.build": ["compile", "tailwind akshually", "esbuild akshually"],
       "assets.deploy": [
         "tailwind akshually --minify",

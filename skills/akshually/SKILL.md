@@ -118,7 +118,7 @@ Pass a JSON object from a file path or `-` on stdin (invalid JSON or schema exit
 ```
 
 - `title`: required non-empty string. `summary`: optional string.
-- `steps`: required non-empty array of Steps. Each Step has `title` (required non-empty string), `body` (markdown string), optional stable `id` (unique non-empty string; keep the same `id` when revising Steps so existing Step Threads stay attached, and deleted Steps mark their Threads `Outdated`), and optional `pointers` array (0, 1, or many).
+- `steps`: required non-empty array of Steps. Each Step has `title` (required non-empty string), `body` (markdown string; fenced ```` ```mermaid ```` blocks render visually as diagrams), optional stable `id` (unique non-empty string; keep the same `id` when revising Steps so existing Step Threads stay attached, and deleted Steps mark their Threads `Outdated`), and optional `pointers` array (0, 1, or many).
 - Each pointer has `kind` (`"file"` for repository files, `"diff"` for Changeset diff hunks — standalone Walkthroughs allow `"file"` only), `path` (repo-relative), `start_line` and `end_line` (1-based inclusive integers, `start_line <= end_line`), optional `side` (`"old"` or `"new"`, default `"new"`, for `"diff"`), and optional `caption`.
 
 ## What `review` prints
