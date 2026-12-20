@@ -149,15 +149,15 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
       assert has_element?(
                view,
-               "[data-confirm]",
+               "[data-confirm-end]",
                "Abandon this Session? The agent is told to stop."
              )
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
 
-      view |> element("[data-confirm] button", "Cancel") |> render_click()
+      view |> element("[data-confirm-end] button", "Cancel") |> render_click()
 
-      refute has_element?(view, "[data-confirm]")
+      refute has_element?(view, "[data-confirm-end]")
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
     end
 
@@ -170,12 +170,33 @@ defmodule AkshuallyWeb.SessionLiveTest do
 
       view |> element("button", "Approve") |> render_click()
 
-      assert has_element?(view, "[data-confirm]", "1 Draft")
+      assert has_element?(view, "[data-confirm-end]", "1 Draft")
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == nil
 
-      view |> element("[data-confirm] button", "Approve") |> render_click()
+      view |> element("[data-confirm-end] button", "Approve") |> render_click()
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :approved
+    end
+
+    test "the Approve Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
+         %{conn: conn, session: session} do
+      {:ok, _} = Reviewing.start_thread(session, %{kind: :review}, "Why?")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Approve") |> render_click()
+
+      assert has_element?(view, ~s([data-confirm-end="approve"]))
+      refute has_element?(view, "[data-confirm]")
+    end
+
+    test "the Close Confirm banner does not set data-confirm, so phoenix_html raises no browser dialog",
+         %{conn: conn, session: session} do
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+
+      view |> element("button", "Close") |> render_click()
+
+      assert has_element?(view, ~s([data-confirm-end="close"]))
+      refute has_element?(view, "[data-confirm]")
     end
 
     test "an ended Session's Drafts can no longer be edited or discarded", %{
@@ -206,7 +227,7 @@ defmodule AkshuallyWeb.SessionLiveTest do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
 
       view |> element("button", "Close") |> render_click()
-      view |> element("[data-confirm] button", "Abandon") |> render_click()
+      view |> element("[data-confirm-end] button", "Abandon") |> render_click()
 
       assert Reviewing.outcome(Reviewing.get_session!(session.id)) == :abandoned
       assert render(view) =~ "Abandoned"

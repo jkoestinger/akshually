@@ -86,5 +86,4 @@ A new state is one more `shot(...)` in `capture.mjs`, on a scenario of `fixtures
 - Fonts are this machine's: the app bundles none (`font-sans` and `font-mono` are system stacks). Here the text is in Liberation Sans and the code in the system's monospace, Berkeley Mono, whose ligatures draw `->` as an arrow.
 - The images on `reference/window-states` were taken before the animations were turned off and the spinners masked: the shots with a spinner or a fading Flash differ from a run of today.
 - Three states are made by hand, since nothing in the test env produces them: the two reconnect flashes are shown by removing their `hidden` attribute, the loading bar by sending `phx:page-loading-start`, and "asking the Forge" by a Forge that takes five seconds.
-- The Endings are taken with the native confirm accepted, a workaround for an app bug ([#185](https://github.com/jkoestinger/akshually/issues/185)); see the comment in `capture.mjs`.
 - Not taken: the 404 and 500 error pages, which have no design.
