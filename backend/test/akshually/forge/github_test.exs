@@ -3,6 +3,8 @@ defmodule Akshually.Forge.GitHubTest do
   # Rust adapter's tests (`forge/github.rs`) are the reference.
   use ExUnit.Case, async: false
 
+  import Akshually.CredentialSourcesHelper
+
   alias Akshually.Forge.GitHub
   alias Akshually.Forge.Host
   alias Akshually.Forge.PullRequest
@@ -135,7 +137,16 @@ defmodule Akshually.Forge.GitHubTest do
       assert {:error, {:http, ^host, _message}} = GitHub.pull_request(host, ctx.pr)
     end
 
-    test "asks for credentials when there are none, without calling the Forge", ctx do
+    test "reports :cli_not_found when `gh` is missing and there are no other credentials", ctx do
+      host = %{ctx.host | token: nil}
+
+      assert {:error, {:cli_not_found, ^host, _config}} = GitHub.pull_request(host, ctx.pr)
+      assert Mock.requests(ctx.server) == []
+    end
+
+    @tag :tmp_dir
+    test "asks for credentials when `gh` has none, without calling the Forge", ctx do
+      put_unauthenticated_cli!(ctx.tmp_dir, :gh)
       host = %{ctx.host | token: nil}
 
       assert {:error, {:no_credentials, ^host, _config}} = GitHub.pull_request(host, ctx.pr)
