@@ -88,7 +88,7 @@ jobs:
       # shellcheck comes with the Ubuntu runner image; one run covers both platforms.
       - name: Shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/commit-msg .githooks/hooks_test.sh
+        run: shellcheck install.sh packaging/install_test.sh packaging/package.sh packaging/payload.sh packaging/smoke_test.sh backend/test/release_smoke.sh .githooks/pre-commit .githooks/check_file_tokens.sh .githooks/commit-msg .githooks/hooks_test.sh
 
       # Installs fake releases into a throwaway HOME, through a `file://` copy of the Releases tree.
       - name: Test
