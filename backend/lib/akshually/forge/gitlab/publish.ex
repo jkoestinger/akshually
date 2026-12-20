@@ -37,7 +37,7 @@ defmodule Akshually.Forge.GitLab.Publish do
           {:ok, String.t()} | {:error, Forge.reason()}
   def publish(%Host{} = host, %PullRequest{} = pr, %Review{} = review) do
     with {:ok, ctx} <- Client.context(host),
-         {:ok, mr} <- Client.get_json(ctx, Client.pull_request_url(ctx, pr, []), pr),
+         {:ok, mr} <- Http.get_json(ctx, Client.pull_request_url(ctx, pr, []), pr),
          {:ok, refs} <- diff_refs(ctx, pr, mr),
          :ok <- not_moved(pr, refs),
          {:ok, version} <- Client.version(ctx, pr),
@@ -79,7 +79,7 @@ defmodule Akshually.Forge.GitLab.Publish do
 
   defp none_left_in_browser(ctx, pr) do
     with {:ok, left} <-
-           Client.get_json(ctx, Client.pull_request_url(ctx, pr, ["draft_notes"]), pr) do
+           Http.get_json(ctx, Client.pull_request_url(ctx, pr, ["draft_notes"]), pr) do
       if left == [],
         do: :ok,
         else: {:error, {:drafts_in_browser, Http.pr_name(pr, "!"), length(left)}}
@@ -117,7 +117,7 @@ defmodule Akshually.Forge.GitLab.Publish do
     Enum.reduce_while(resolutions, {:ok, done}, fn {thread, resolved?}, {:ok, done} ->
       url = Client.pull_request_url(ctx, pr, ["discussions", thread])
 
-      case Client.write(ctx, :put, url, %{"resolved" => resolved?}, pr) do
+      case Http.write(ctx, :put, url, %{"resolved" => resolved?}, pr) do
         {:ok, _response} ->
           {:cont, {:ok, %{done | resolved: done.resolved ++ [{thread, resolved?}]}}}
 
@@ -330,7 +330,7 @@ defmodule Akshually.Forge.GitLab.Publish do
 
   defp approve?(ctx, pr, _review) do
     with {:ok, approvals} <-
-           Client.get_json(ctx, Client.pull_request_url(ctx, pr, ["approvals"]), pr),
+           Http.get_json(ctx, Client.pull_request_url(ctx, pr, ["approvals"]), pr),
          do: {:ok, approvals["user_has_approved"] != true}
   end
 
@@ -363,7 +363,7 @@ defmodule Akshually.Forge.GitLab.Publish do
     url = Client.pull_request_url(ctx, pr, ["draft_notes"])
 
     Enum.reduce_while(notes, {:ok, done}, fn note, {:ok, done} ->
-      case Client.post_json(ctx, url, note, pr) do
+      case Http.post_json(ctx, url, note, pr) do
         {:ok, %{"id" => id}} -> {:cont, {:ok, %{done | notes: done.notes ++ [id]}}}
         {:ok, _other} -> {:halt, {:error, no_id(ctx), done}}
         {:error, reason} -> {:halt, {:error, reason, done}}
@@ -379,7 +379,7 @@ defmodule Akshually.Forge.GitLab.Publish do
   defp approve(ctx, pr, head, done) do
     url = Client.pull_request_url(ctx, pr, ["approve"])
 
-    case Client.write(ctx, :post, url, %{"sha" => head}, pr) do
+    case Http.write(ctx, :post, url, %{"sha" => head}, pr) do
       {:ok, _response} -> {:ok, %{done | approved: true}}
       {:error, reason} -> {:error, reason, done}
     end
@@ -391,7 +391,7 @@ defmodule Akshually.Forge.GitLab.Publish do
     body = if state, do: %{"reviewer_state" => state}, else: %{}
     url = Client.pull_request_url(ctx, pr, ["draft_notes", "bulk_publish"])
 
-    case Client.write(ctx, :post, url, body, pr) do
+    case Http.write(ctx, :post, url, body, pr) do
       {:ok, _response} ->
         :ok
 
@@ -410,7 +410,7 @@ defmodule Akshually.Forge.GitLab.Publish do
     do:
       match?(
         {:ok, []},
-        Client.get_json(ctx, Client.pull_request_url(ctx, pr, ["draft_notes"]), pr)
+        Http.get_json(ctx, Client.pull_request_url(ctx, pr, ["draft_notes"]), pr)
       )
 
   # Best effort: the error that stopped Publish is the one to report.
@@ -419,7 +419,7 @@ defmodule Akshually.Forge.GitLab.Publish do
       url = Client.pull_request_url(ctx, pr, ["draft_notes", to_string(id)])
 
       ctx
-      |> Client.write(:delete, url, nil, pr)
+      |> Http.write(:delete, url, nil, pr)
       |> warn_unless_done("delete the draft note #{id}")
     end
 
@@ -427,13 +427,13 @@ defmodule Akshually.Forge.GitLab.Publish do
       url = Client.pull_request_url(ctx, pr, ["discussions", thread])
 
       ctx
-      |> Client.write(:put, url, %{"resolved" => not resolved?}, pr)
+      |> Http.write(:put, url, %{"resolved" => not resolved?}, pr)
       |> warn_unless_done("take back the Resolved change of #{thread}")
     end
 
     if done.approved do
       ctx
-      |> Client.write(:post, Client.pull_request_url(ctx, pr, ["unapprove"]), %{}, pr)
+      |> Http.write(:post, Client.pull_request_url(ctx, pr, ["unapprove"]), %{}, pr)
       |> warn_unless_done("take back the approval")
     end
 

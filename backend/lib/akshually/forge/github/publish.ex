@@ -169,7 +169,7 @@ defmodule Akshually.Forge.GitHub.Publish do
       if head == pr.head_sha, do: {:ok, id}, else: {:error, {:moved, Http.pr_name(pr, "#")}}
     else
       {:error, _reason} = error -> error
-      _missing -> {:error, {:not_found, Http.pr_name(pr, "#")}}
+      _missing -> {:error, Http.not_found(ctx, pr)}
     end
   end
 
