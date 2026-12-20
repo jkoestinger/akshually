@@ -30,6 +30,7 @@ defmodule AkshuallyWeb.SessionLive.Show do
   alias AkshuallyWeb.SessionLive.Searching
   alias AkshuallyWeb.SessionLive.Sections
   alias AkshuallyWeb.SessionLive.Threads
+  alias AkshuallyWeb.SessionLive.WalkthroughThreads
   alias AkshuallyWeb.SessionLive.WalkthroughView
   alias Phoenix.LiveView.AsyncResult
 
@@ -97,6 +98,38 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def handle_event("comment_on_file", %{"path" => path}, socket),
     do: {:noreply, Drafting.comment_on(socket, %{kind: :file, path: path})}
+
+  def handle_event("comment_on_walkthrough", _params, socket) do
+    case socket.assigns[:walkthrough] do
+      nil ->
+        {:noreply, socket}
+
+      wt ->
+        {:noreply,
+         Drafting.comment_on(socket, %{
+           kind: :walkthrough,
+           walkthrough: Reviewing.walkthrough_id(wt)
+         })}
+    end
+  end
+
+  def handle_event("comment_on_step", %{"step" => step_id}, socket) do
+    case socket.assigns[:walkthrough] do
+      nil ->
+        {:noreply, socket}
+
+      wt ->
+        {:noreply,
+         Drafting.comment_on(socket, %{
+           kind: :step,
+           walkthrough: Reviewing.walkthrough_id(wt),
+           step: step_id
+         })}
+    end
+  end
+
+  def handle_event("select_step_line", params, socket),
+    do: {:noreply, Drafting.select_step_line(socket, params)}
 
   def handle_event("cancel_composer", _params, socket),
     do: {:noreply, Drafting.cancel_composer(socket)}
@@ -279,6 +312,13 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   @impl true
   def render(%{session: %{source: :walkthrough}} = assigns) do
+    assigns =
+      assign(
+        assigns,
+        :wt_threads,
+        WalkthroughThreads.partition(assigns.threads, assigns.walkthrough)
+      )
+
     ~H"""
     <Layouts.app flash={@flash} wide>
       <Sections.session_header session={@session} threads={@threads} />
@@ -290,10 +330,30 @@ defmodule AkshuallyWeb.SessionLive.Show do
         drafts={Reviewing.to_hand_over(@threads)}
       />
 
+      <Sections.waiting_for_the_agent session={@session} />
+
+      <Sections.outdated
+        threads={@wt_threads.outdated}
+        editing={@editing}
+        session={@session}
+      />
+
+      <WalkthroughThreads.walkthrough_threads
+        threads={@wt_threads.walkthrough}
+        walkthrough={@walkthrough}
+        composer={@composer}
+        editing={@editing}
+        session={@session}
+      />
+
       <WalkthroughView.stepper
         walkthrough={@walkthrough}
         active_step_id={@active_step_id}
         resolved_pointers={@resolved_pointers}
+        session={@session}
+        partitioned={@wt_threads}
+        composer={@composer}
+        editing={@editing}
       />
     </Layouts.app>
     """
@@ -301,8 +361,8 @@ defmodule AkshuallyWeb.SessionLive.Show do
 
   def render(assigns) do
     assigns =
-      assign(
-        assigns,
+      assigns
+      |> assign(
         :projected,
         Threads.project(%{
           threads: assigns.threads,
@@ -312,6 +372,10 @@ defmodule AkshuallyWeb.SessionLive.Show do
           session: assigns.session,
           view: assigns.view
         })
+      )
+      |> assign(
+        :wt_threads,
+        WalkthroughThreads.partition(assigns.threads, assigns.walkthrough)
       )
 
     ~H"""
@@ -348,12 +412,25 @@ defmodule AkshuallyWeb.SessionLive.Show do
         review_mode={@review_mode}
       />
 
-      <WalkthroughView.stepper
-        :if={ReviewWalkthroughs.active?(@review_mode)}
-        walkthrough={@walkthrough}
-        active_step_id={@active_step_id}
-        resolved_pointers={@resolved_pointers}
-      />
+      <div :if={ReviewWalkthroughs.active?(@review_mode)} class="space-y-4">
+        <WalkthroughThreads.walkthrough_threads
+          threads={@wt_threads.walkthrough}
+          walkthrough={@walkthrough}
+          composer={@composer}
+          editing={@editing}
+          session={@session}
+        />
+
+        <WalkthroughView.stepper
+          walkthrough={@walkthrough}
+          active_step_id={@active_step_id}
+          resolved_pointers={@resolved_pointers}
+          session={@session}
+          partitioned={@wt_threads}
+          composer={@composer}
+          editing={@editing}
+        />
+      </div>
 
       <div :if={not ReviewWalkthroughs.active?(@review_mode)} class="contents">
         <SearchBar.search_bar search={@search} />

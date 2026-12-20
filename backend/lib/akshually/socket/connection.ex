@@ -91,6 +91,14 @@ defmodule Akshually.Socket.Connection do
 
   defp answer(%{"op" => "start"}), do: {:error, :bad_request, "`start` needs a `cwd`"}
 
+  defp answer(%{"op" => "reply", "session" => session_id, "thread" => thread, "body" => body})
+       when is_binary(session_id) and is_binary(thread) and is_binary(body),
+       do: answer_thread(Reviewing.agent_reply_in_session(session_id, thread, body))
+
+  defp answer(%{"op" => "resolve", "session" => session_id, "thread" => thread})
+       when is_binary(session_id) and is_binary(thread),
+       do: answer_thread(Reviewing.agent_resolve_in_session(session_id, thread))
+
   defp answer(%{"op" => "reply", "pr" => pr, "thread" => thread, "body" => body})
        when is_binary(pr) and is_binary(thread) and is_binary(body),
        do: answer_thread(Reviewing.agent_reply_in_pull_request(pr, thread, body))
@@ -288,10 +296,12 @@ defmodule Akshually.Socket.Connection do
     send_reply(socket, attach_review_walkthrough(request))
   end
 
-  defp walkthrough(%{"session" => session_id}, socket) when is_binary(session_id) do
+  defp walkthrough(%{"session" => session_id} = request, socket) when is_binary(session_id) do
     with {:ok, %Session{source: :walkthrough} = session} <- Reviewing.get_session(session_id),
-         :ok <- wait_on(session.id) do
+         :ok <- wait_on(session.id),
+         :ok <- maybe_update_walkthrough(session, request["walkthrough"]) do
       PubSub.subscribe("session:" <> session.id)
+      Reviewing.agent_asks_for_review(session)
       await_outcome(session.id, socket)
     else
       {:ok, _other_session} ->
@@ -305,6 +315,9 @@ defmodule Akshually.Socket.Connection do
           socket,
           {:error, :busy, "another agent's `walkthrough` call is already waiting on this Session"}
         )
+
+      {:error, :ended} ->
+        send_reply(socket, {:error, :ended, "this Session has ended"})
 
       {:error, error} ->
         send_reply(socket, {:error, :failed, message(error)})
@@ -364,6 +377,15 @@ defmodule Akshually.Socket.Connection do
       _other -> {:error, :bad_request, "`id` must be a string"}
     end
   end
+
+  defp maybe_update_walkthrough(_session, nil), do: :ok
+
+  defp maybe_update_walkthrough(session, doc) when is_map(doc) do
+    with {:ok, _walkthrough} <- Reviewing.update_walkthrough(session, doc), do: :ok
+  end
+
+  defp maybe_update_walkthrough(_session, _other),
+    do: {:error, "Walkthrough document must be a JSON object"}
 
   # The options the CLI sends when the agent gave them, as `Reviewing.request_review/2` takes them.
   defp review_options(request) do

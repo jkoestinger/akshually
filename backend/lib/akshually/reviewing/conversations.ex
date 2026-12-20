@@ -307,6 +307,20 @@ defmodule Akshually.Reviewing.Conversations do
     with {:ok, thread} <- agent_pull_request_thread(url, name), do: resolve(thread, :agent)
   end
 
+  @doc "The agent replies to Thread `name` in the Session with `session_id` (for standalone Walkthroughs)."
+  @spec agent_reply_in_session(String.t(), String.t(), String.t()) ::
+          {:ok, Comment.t()} | {:error, Reviewing.agent_error() | String.t() | Exception.t()}
+  def agent_reply_in_session(session_id, name, body) do
+    with {:ok, thread} <- agent_session_thread(session_id, name), do: reply(thread, :agent, body)
+  end
+
+  @doc "The agent marks Thread `name` Resolved in the Session with `session_id` (for standalone Walkthroughs)."
+  @spec agent_resolve_in_session(String.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, Reviewing.agent_error() | String.t() | Exception.t()}
+  def agent_resolve_in_session(session_id, name) do
+    with {:ok, thread} <- agent_session_thread(session_id, name), do: resolve(thread, :agent)
+  end
+
   @doc "The agent asks for review again: the Turn becomes the human's."
   @spec give_turn_to_human(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
   def give_turn_to_human(%Session{id: id}) do
@@ -427,6 +441,14 @@ defmodule Akshually.Reviewing.Conversations do
     with {:ok, {host, place}} <- Forge.locate(url),
          {:ok, session} <- open_pull_request_session(host, place, url) do
       find_carried_thread(session, name)
+    end
+  end
+
+  defp agent_session_thread(session_id, name) do
+    case Reviewing.get_session(session_id) do
+      {:ok, %Session{ending: nil} = session} -> find_carried_thread(session, name)
+      {:ok, %Session{}} -> {:error, :ended}
+      {:error, _not_found} -> {:error, {:no_session, session_id}}
     end
   end
 

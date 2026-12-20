@@ -91,6 +91,24 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
     end
   end
 
+  @doc """
+  Reads 1-based inclusive lines `first..last` from `path` in `session`'s repository (or pinned
+  Pull Request head) to capture an excerpt for a `:step_lines` Anchor.
+  """
+  @spec read_line_slice(Session.t(), String.t(), pos_integer(), pos_integer()) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def read_line_slice(%Session{} = session, path, first, last)
+      when is_binary(path) and is_integer(first) and is_integer(last) do
+    with {:ok, content} <- read_file(session, path),
+         lines = String.split(content, ~r/(?<=\n)/, trim: true),
+         true <- last <= length(lines) do
+      {:ok, lines |> Enum.slice(first - 1, last - first + 1) |> Enum.join()}
+    else
+      :error -> {:error, "can't read #{path}"}
+      false -> {:error, "#{path} has no lines #{first}-#{last}"}
+    end
+  end
+
   defp resolve_changeset(session, opts) do
     case Keyword.get(opts, :changeset) do
       %Changeset{} = changeset -> {:ok, changeset}

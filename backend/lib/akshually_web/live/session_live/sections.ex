@@ -99,9 +99,13 @@ defmodule AkshuallyWeb.SessionLive.Sections do
       data-waiting
       class="alert alert-info alert-soft"
     >
-      Waiting for the agent. You can go on writing Comments: {if @session.source == :local,
-        do: "they go with the next Round.",
-        else: "your questions go with the next Round, the rest waits for Publish."}
+      Waiting for the agent. You can go on writing Comments: {if @session.source in [
+                                                                   :local,
+                                                                   :walkthrough
+                                                                 ],
+                                                                 do: "they go with the next Round.",
+                                                                 else:
+                                                                   "your questions go with the next Round, the rest waits for Publish."}
     </p>
     """
   end

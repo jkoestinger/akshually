@@ -29,7 +29,7 @@ defmodule Akshually.Reviewing.Walkthrough do
     end
 
     update :revise do
-      description "Revises a Walkthrough's title and summary."
+      description "Updates a Walkthrough's title and summary during a Step revision."
       accept [:title, :summary]
     end
   end

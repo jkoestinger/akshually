@@ -186,6 +186,13 @@ defmodule Akshually.Reviewing.Session do
       change set_attribute(:turn, :human)
     end
 
+    update :retitle do
+      description "Updates a standalone Walkthrough Session's title when its Walkthrough is revised."
+      accept [:title]
+      require_atomic? false
+      validate attribute_equals(:ending, nil), message: "this Session has ended"
+    end
+
     update :take_turn_back do
       description "The human takes the Turn back from an agent that works on, to go on drafting. Rounds the agent never got go back to being Drafts."
       require_atomic? false

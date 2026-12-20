@@ -44,14 +44,24 @@ fn stack_published_markdown(pull_requests: &[MemberOutcome]) -> String {
 /// anchored code and then each Comment's markdown body.
 fn round_markdown(round: &Round, pr: Option<&str>) -> String {
     let count = round.threads.len();
-    let pr = pr.map(|url| format!(" --pr {url}")).unwrap_or_default();
-    let mut out = format!(
-        "# Round {}\n\nThe human handed over {count} Thread{}. Address each one, answer it with \
-         `akshually reply{pr} <thread> \"…\"` or `akshually resolve{pr} <thread>`, then run \
-         `akshually review{pr}` again.\n",
-        round.number,
-        if count == 1 { "" } else { "s" },
-    );
+    let plural = if count == 1 { "" } else { "s" };
+    let mut out = if let Some(session_id) = round.session.as_deref() {
+        format!(
+            "# Round {}\n\nSession: {session_id}\n\nThe human handed over {count} Thread{plural}. Address each one, \
+             answer it with `akshually reply --session {session_id} <thread> \"…\"` or \
+             `akshually resolve --session {session_id} <thread>`, then run \
+             `akshually walkthrough --session {session_id} [<file>]` again.\n",
+            round.number,
+        )
+    } else {
+        let pr = pr.map(|url| format!(" --pr {url}")).unwrap_or_default();
+        format!(
+            "# Round {}\n\nThe human handed over {count} Thread{plural}. Address each one, answer it with \
+             `akshually reply{pr} <thread> \"…\"` or `akshually resolve{pr} <thread>`, then run \
+             `akshually review{pr}` again.\n",
+            round.number,
+        )
+    };
     for thread in &round.threads {
         thread_markdown(&mut out, thread);
     }
@@ -67,11 +77,25 @@ fn thread_markdown(out: &mut String, thread: &Thread) {
         out.push_str("\nThe human reopened this Thread: it isn't dealt with yet.\n");
     }
     if thread.outdated {
-        out.push_str("\nThis code is no longer in the Changeset; the Thread was written against it:\n");
+        match thread.anchor {
+            Anchor::Step { .. } | Anchor::StepLines { .. } => {
+                out.push_str("\nThis Step was removed from the Walkthrough; the Thread was written against it:\n");
+            }
+            _ => {
+                out.push_str("\nThis code is no longer in the Changeset; the Thread was written against it:\n");
+            }
+        }
     }
-    if let Anchor::Lines { .. } = thread.anchor {
-        out.push('\n');
-        code_block(out, &thread.excerpt);
+    match thread.anchor {
+        Anchor::Lines { .. } | Anchor::StepLines { .. } => {
+            out.push('\n');
+            code_block(out, &thread.excerpt);
+        }
+        Anchor::Step { .. } if thread.outdated && !thread.excerpt.is_empty() => {
+            out.push('\n');
+            code_block(out, &thread.excerpt);
+        }
+        _ => {}
     }
     for comment in &thread.comments {
         let _ = writeln!(out, "\n{}", comment.body.trim_end());

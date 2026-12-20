@@ -365,6 +365,16 @@ defmodule Akshually.Reviewing do
           {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_resolve_in_pull_request(url, name), to: Conversations
 
+  @doc "The agent replies to Thread `name` in the Session with `session_id`."
+  @spec agent_reply_in_session(String.t(), String.t(), String.t()) ::
+          {:ok, Comment.t()} | {:error, agent_error() | String.t() | Exception.t()}
+  defdelegate agent_reply_in_session(session_id, name, body), to: Conversations
+
+  @doc "The agent marks Thread `name` Resolved in the Session with `session_id`."
+  @spec agent_resolve_in_session(String.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
+  defdelegate agent_resolve_in_session(session_id, name), to: Conversations
+
   @doc "The agent asks for review again: the Turn becomes the human's."
   @spec give_turn_to_human(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
   defdelegate give_turn_to_human(session), to: Conversations
@@ -387,6 +397,10 @@ defmodule Akshually.Reviewing do
 
   # --- Walkthroughs ---
 
+  @doc "How the agent and the Window name `walkthrough`: `W1`, `W2`, …"
+  @spec walkthrough_id(Walkthrough.t()) :: String.t()
+  defdelegate walkthrough_id(walkthrough), to: Walkthroughs
+
   @doc "Opens a standalone Walkthrough Session in `cwd`. See `Akshually.Reviewing.Walkthroughs.open_walkthrough/2`."
   @spec open_walkthrough(Path.t(), map()) ::
           {:ok, {Session.t(), Walkthrough.t()}} | {:error, String.t() | Exception.t()}
@@ -397,9 +411,10 @@ defmodule Akshually.Reviewing do
           {:ok, {Session.t(), Walkthrough.t()}} | {:error, :ended | String.t() | Exception.t()}
   defdelegate attach_walkthrough(target, doc, opts \\ []), to: Walkthroughs
 
-  @doc "How the agent and the Window name `walkthrough`: `W1`, `W2`, …"
-  @spec walkthrough_id(Walkthrough.t()) :: String.t()
-  defdelegate walkthrough_id(walkthrough), to: Walkthroughs
+  @doc "Atomically revises the Walkthrough of `session`. See `Akshually.Reviewing.Walkthroughs.update_walkthrough/2`."
+  @spec update_walkthrough(Session.t(), map()) ::
+          {:ok, Walkthrough.t()} | {:error, :ended | String.t() | Exception.t()}
+  defdelegate update_walkthrough(session, doc), to: Walkthroughs
 
   @doc "Whether at least one Round has been handed over on `session`."
   @spec has_rounds?(Session.t()) :: boolean()

@@ -78,20 +78,24 @@ pub(crate) enum Request {
     Ack,
     /// Records the Session base; replies `{}` at once.
     Start { cwd: PathBuf },
-    /// The agent replies to a Thread in the Session of the Pull Request `pr`, or without one
-    /// of the local work in `cwd`. Replies `{}` at once.
+    /// The agent replies to a Thread in the Session of `session`, `pr`, or without either of
+    /// the local work in `cwd`. Replies `{}` at once.
     Reply {
         cwd: PathBuf,
         #[serde(skip_serializing_if = "Option::is_none")]
         pr: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
         thread: ThreadId,
         body: String,
     },
-    /// The agent resolves a Thread in the Session of `pr`, or of `cwd`. Replies `{}` at once.
+    /// The agent resolves a Thread in the Session of `session`, `pr`, or `cwd`. Replies `{}` at once.
     Resolve {
         cwd: PathBuf,
         #[serde(skip_serializing_if = "Option::is_none")]
         pr: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
         thread: ThreadId,
     },
     /// Launching the app again while it runs: bring its window up, activated with the launch's

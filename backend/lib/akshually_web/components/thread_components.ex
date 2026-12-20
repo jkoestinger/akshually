@@ -20,7 +20,7 @@ defmodule AkshuallyWeb.ThreadComponents do
   alias Akshually.Reviewing
   alias AkshuallyWeb.SessionLive.Threads
 
-  @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`."
+  @doc "Where a Thread is, in words: `lib.rs, new lines 2-3`, `lib.rs, whole file`, `whole Review`, `Walkthrough W1, Step intro`."
   @spec describe(Reviewing.Anchor.t()) :: String.t()
   def describe(%{kind: :review}), do: "whole Review"
   def describe(%{kind: :file, path: path}), do: "#{path}, whole file"
@@ -30,6 +30,31 @@ defmodule AkshuallyWeb.ThreadComponents do
 
   def describe(%{kind: :lines, path: path, side: side, start: first, end: last}),
     do: "#{path}, #{side} lines #{first}-#{last}"
+
+  def describe(%{kind: :walkthrough, walkthrough: wt}), do: "Walkthrough #{wt}"
+
+  def describe(%{kind: :step, walkthrough: wt, step: step}),
+    do: "Walkthrough #{wt}, Step #{step}"
+
+  def describe(%{
+        kind: :step_lines,
+        walkthrough: wt,
+        step: step,
+        path: path,
+        start: line,
+        end: line
+      }),
+      do: "Walkthrough #{wt}, Step #{step}, #{path} line #{line}"
+
+  def describe(%{
+        kind: :step_lines,
+        walkthrough: wt,
+        step: step,
+        path: path,
+        start: first,
+        end: last
+      }),
+      do: "Walkthrough #{wt}, Step #{step}, #{path} lines #{first}-#{last}"
 
   attr :thread, :map,
     required: true,

@@ -12,6 +12,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Walkthrough
+  alias AkshuallyWeb.SessionLive.WalkthroughThreads
   alias Phoenix.LiveView.AsyncResult
 
   @type socket :: Phoenix.LiveView.Socket.t()
@@ -128,6 +129,10 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
   attr :walkthrough, Walkthrough, default: nil
   attr :active_step_id, :string, default: nil
   attr :resolved_pointers, :list, required: true
+  attr :session, Session, required: true
+  attr :partitioned, :map, required: true
+  attr :composer, :map, default: nil
+  attr :editing, :string, default: nil
 
   @doc "The Walkthrough Stepper: Step sidebar with visited progress and the active Step pane."
   @spec stepper(map()) :: Phoenix.LiveView.Rendered.t()
@@ -136,6 +141,9 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
     active = Enum.find(steps, &(&1.step_id == assigns.active_step_id)) || List.first(steps)
     active_index = active && Enum.find_index(steps, &(&1.step_id == active.step_id))
     visited_count = Enum.count(steps, & &1.visited)
+    open? = Reviewing.outcome(assigns.session) == nil
+    wt_id = assigns.walkthrough && Reviewing.walkthrough_id(assigns.walkthrough)
+    step_threads = (active && Map.get(assigns.partitioned.by_step, active.step_id, [])) || []
 
     assigns =
       assign(assigns,
@@ -143,7 +151,10 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
         active: active,
         active_index: active_index,
         total_steps: length(steps),
-        visited_count: visited_count
+        visited_count: visited_count,
+        open?: open?,
+        wt_id: wt_id,
+        step_threads: step_threads
       )
 
     ~H"""
@@ -212,6 +223,23 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
           :for={{resolved, index} <- Enum.with_index(@resolved_pointers)}
           resolved={resolved}
           index={index}
+          wt_id={@wt_id}
+          step_id={@active.step_id}
+          line_threads={
+            Map.get(@partitioned.by_step_lines, {@active.step_id, resolved.pointer["path"]}, [])
+          }
+          composer={@composer}
+          editing={@editing}
+          open?={@open?}
+        />
+
+        <WalkthroughThreads.step_threads
+          threads={@step_threads}
+          walkthrough={@walkthrough}
+          step_id={@active.step_id}
+          composer={@composer}
+          editing={@editing}
+          open?={@open?}
         />
 
         <nav
@@ -273,11 +301,29 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
 
   attr :resolved, :map, required: true
   attr :index, :integer, required: true
+  attr :wt_id, :string, required: true
+  attr :step_id, :string, required: true
+  attr :line_threads, :list, required: true
+  attr :composer, :map, default: nil
+  attr :editing, :string, default: nil
+  attr :open?, :boolean, required: true
 
   defp code_pointer(assigns) do
     pointer = assigns.resolved.pointer
     range = format_range(pointer["start_line"], pointer["end_line"])
-    assigns = assign(assigns, pointer: pointer, range: range)
+    visible_numbers = MapSet.new(assigns.resolved.lines, & &1.number)
+    by_line = Enum.group_by(assigns.line_threads, & &1.end_line)
+
+    unplaced_threads =
+      Enum.reject(assigns.line_threads, &MapSet.member?(visible_numbers, &1.end_line))
+
+    assigns =
+      assign(assigns,
+        pointer: pointer,
+        range: range,
+        by_line: by_line,
+        unplaced_threads: unplaced_threads
+      )
 
     ~H"""
     <section
@@ -334,15 +380,34 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
         </div>
 
         <div class="viewer font-mono text-xs overflow-x-auto py-1">
-          <div
-            :for={line <- @resolved.lines}
-            class="viewer-line"
-            data-line={line.number}
-            data-kind={Map.get(line, :kind, :context)}
-            data-target={to_string(line.target?)}
-            data-gutter={format_gutter(line.number)}
-          >
-            <span class="viewer-code">{raw(line.html)}</span>
+          <div :for={line <- @resolved.lines}>
+            <div
+              class="viewer-line relative"
+              data-line={line.number}
+              data-kind={Map.get(line, :kind, :context)}
+              data-target={to_string(line.target?)}
+              data-gutter={format_gutter(line.number)}
+            >
+              <button
+                :if={@open?}
+                type="button"
+                data-step-line={line.number}
+                aria-label={"Comment on line #{line.number}"}
+                class="viewer-line-button"
+                phx-click="select_step_line"
+                phx-value-walkthrough={@wt_id}
+                phx-value-step={@step_id}
+                phx-value-path={@pointer["path"]}
+                phx-value-line={line.number}
+              />
+              <span class="viewer-code">{raw(line.html)}</span>
+            </div>
+            <WalkthroughThreads.line_threads
+              threads={Map.get(@by_line, line.number, [])}
+              composer={line_composer(@composer, @wt_id, @step_id, @pointer["path"], line.number)}
+              editing={@editing}
+              open?={@open?}
+            />
           </div>
         </div>
 
@@ -362,9 +427,35 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
           </button>
         </div>
       <% end %>
+
+      <WalkthroughThreads.line_threads
+        :if={@unplaced_threads != []}
+        threads={@unplaced_threads}
+        editing={@editing}
+        open?={@open?}
+      />
     </section>
     """
   end
+
+  defp line_composer(
+         %{
+           anchor: %{
+             kind: :step_lines,
+             walkthrough: wt_id,
+             step: step_id,
+             path: path,
+             end: line
+           }
+         } = composer,
+         wt_id,
+         step_id,
+         path,
+         line
+       ),
+       do: composer
+
+  defp line_composer(_composer, _wt_id, _step_id, _path, _line), do: nil
 
   defp format_range(line, line), do: "#{line}"
   defp format_range(start_line, end_line), do: "#{start_line}-#{end_line}"

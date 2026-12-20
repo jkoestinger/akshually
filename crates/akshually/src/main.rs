@@ -57,23 +57,30 @@ enum Command {
     /// `--pr <url>`, hand your Drafts on that Pull Request to the human: `Published with the
     /// Verdict …` gives the Verdict and the review's link.
     Review(ReviewArgs),
-    /// Reply to a Thread of this branch's Session (or with `--pr`, of that Pull Request's),
-    /// e.g. `akshually reply T3 "Done: …"`. The human sees it at once; returns immediately.
+    /// Reply to a Thread of this branch's Session (or with `--pr` / `--session`, of that
+    /// Session), e.g. `akshually reply T3 "Done: …"`. The human sees it at once; returns
+    /// immediately.
     Reply {
         /// The Pull Request you co-review, instead of this branch.
-        #[arg(long, value_name = "URL")]
+        #[arg(long, value_name = "URL", conflicts_with = "session")]
         pr: Option<String>,
+        /// The standalone Walkthrough Session ID, instead of this branch.
+        #[arg(long, value_name = "ID", conflicts_with = "pr")]
+        session: Option<String>,
         /// The Thread ID from the Round, e.g. `T3`.
         thread: String,
         /// Markdown, `-` to read it from stdin.
         body: String,
     },
-    /// Mark a Thread of this branch's Session (or with `--pr`, of that Pull Request's)
+    /// Mark a Thread of this branch's Session (or with `--pr` / `--session`, of that Session)
     /// Resolved, e.g. `akshually resolve T3`. The human can reopen it. Returns immediately.
     Resolve {
         /// The Pull Request you co-review, instead of this branch.
-        #[arg(long, value_name = "URL")]
+        #[arg(long, value_name = "URL", conflicts_with = "session")]
         pr: Option<String>,
+        /// The standalone Walkthrough Session ID, instead of this branch.
+        #[arg(long, value_name = "ID", conflicts_with = "pr")]
+        session: Option<String>,
         /// The Thread ID from the Round, e.g. `T3`.
         thread: String,
     },
@@ -112,6 +119,16 @@ impl Command {
             | Command::Reply { pr, .. }
             | Command::Resolve { pr, .. } => pr.as_deref(),
             Command::Start | Command::AgentHelp | Command::Update | Command::App { .. } => None,
+        }
+    }
+
+    /// The standalone Walkthrough Session the command names with `--session`, if any.
+    fn session(&self) -> Option<&str> {
+        match self {
+            Command::Walkthrough(WalkthroughArgs { session, .. })
+            | Command::Reply { session, .. }
+            | Command::Resolve { session, .. } => session.as_deref(),
+            _ => None,
         }
     }
 }
@@ -228,7 +245,8 @@ impl ReviewArgs {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let pr = cli.command.as_ref().and_then(Command::pr).map(str::to_owned);
-    let reviewing = matches!(cli.command, Some(Command::Review(_)));
+    let session = cli.command.as_ref().and_then(Command::session).map(str::to_owned);
+    let waiting = matches!(cli.command, Some(Command::Review(_) | Command::Walkthrough(_)));
     let result = match cli.command {
         Some(Command::Start) => start(),
         Some(Command::Review(args)) => {
@@ -240,12 +258,14 @@ fn main() -> ExitCode {
         }
         Some(Command::Draft(args)) => draft(args),
         Some(Command::Walkthrough(args)) => walkthrough(args),
-        Some(Command::Reply { pr, thread, body }) => read_body(body).and_then(|body| {
-            agent_call(|conn, cwd| conn.reply(cwd, pr.as_deref(), &ThreadId::new(thread), &body).map_err(Into::into))
+        Some(Command::Reply { pr, session, thread, body }) => read_body(body).and_then(|body| {
+            agent_call(|conn, cwd| {
+                conn.reply(cwd, pr.as_deref(), session.as_deref(), &ThreadId::new(thread), &body).map_err(Into::into)
+            })
         }),
-        Some(Command::Resolve { pr, thread }) => {
-            agent_call(|conn, cwd| conn.resolve(cwd, pr.as_deref(), &ThreadId::new(thread)).map_err(Into::into))
-        }
+        Some(Command::Resolve { pr, session, thread }) => agent_call(|conn, cwd| {
+            conn.resolve(cwd, pr.as_deref(), session.as_deref(), &ThreadId::new(thread)).map_err(Into::into)
+        }),
         Some(Command::AgentHelp) => {
             print!("{SKILL}");
             Ok(ExitCode::SUCCESS)
@@ -256,28 +276,30 @@ fn main() -> ExitCode {
     };
     result.unwrap_or_else(|error| {
         let code = if error.chain().any(|e| e.is::<WalkthroughValidationError>()) { EXIT_USAGE } else { EXIT_ERROR };
-        eprintln!("akshually: {error:#}{}", hint(&error, pr.as_deref(), reviewing));
+        eprintln!("akshually: {error:#}{}", hint(&error, pr.as_deref(), session.as_deref(), waiting));
         ExitCode::from(code)
     })
 }
 
 /// What the agent can do about `error`, said after the app's own message, which states only the
-/// fact; empty when there's nothing to add. `pr` is the command's `--pr`, and `reviewing` says
-/// the command was `review`. Picked by the reply's `ErrorCode`, never by its wording.
-fn hint(error: &anyhow::Error, pr: Option<&str>, reviewing: bool) -> String {
+/// fact; empty when there's nothing to add. `pr` is the command's `--pr`, `session` is `--session`,
+/// and `waiting` says the command was `review` or `walkthrough`. Picked by the reply's `ErrorCode`,
+/// never by its wording.
+fn hint(error: &anyhow::Error, pr: Option<&str>, session: Option<&str>, waiting: bool) -> String {
     let code = error.chain().find_map(|e| match e.downcast_ref::<ClientError>() {
         Some(ClientError::App(reply)) => Some(reply.code),
         _ => None,
     });
-    let review = match pr {
-        Some(url) => format!("`akshually review --pr {url}`"),
-        None => "`akshually review`".to_owned(),
+    let wait_cmd = match (pr, session) {
+        (Some(url), _) => format!("`akshually review --pr {url}`"),
+        (None, Some(id)) => format!("`akshually walkthrough --session {id}`"),
+        (None, None) => "`akshually review`".to_owned(),
     };
     match code {
-        // `review` itself is refused as `Ended` only when there's nothing left to collect.
-        Some(ErrorCode::Ended) if reviewing => String::new(),
-        Some(ErrorCode::Ended) => format!("; your next {review} collects its outcome"),
-        Some(ErrorCode::NoSession) => format!("; run {review} first"),
+        // `review` / `walkthrough` is refused as `Ended` only when there's nothing left to collect.
+        Some(ErrorCode::Ended) if waiting => String::new(),
+        Some(ErrorCode::Ended) => format!("; your next {wait_cmd} collects its outcome"),
+        Some(ErrorCode::NoSession) => format!("; run {wait_cmd} first"),
         _ => String::new(),
     }
 }
