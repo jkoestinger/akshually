@@ -16,8 +16,9 @@ defmodule AkshuallyWeb.SessionLive.Messages do
   @doc """
   The failure reason carried by a `Phoenix.LiveView.AsyncResult` as text for an alert.
 
-  A message returned by `{:error, message}` is shown as written; an exited task or any other
-  reason falls back to a plain message so raw exit terms are never shown.
+  A binary message in `{:error, message}` is returned as written (including one a caller
+  already formatted from an exit); a raw `{:exit, reason}` or any other non-binary failure
+  falls back to `"something went wrong"`.
   """
   @spec async_error(term()) :: String.t()
   def async_error({:error, message}) when is_binary(message), do: message
