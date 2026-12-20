@@ -44,6 +44,28 @@ defmodule Akshually.MarkdownTest do
       assert html =~ "<em>em</em>"
       assert html =~ ~s(href="https://example.com")
     end
+
+    test "renders fenced mermaid blocks as escaped language-mermaid code and drops surrounding HTML" do
+      markdown = """
+      <script>alert('before')</script>
+
+      ```mermaid
+      graph TD
+        A["<script>alert('inside')</script>"] --> B["<img src=x onerror=alert(1)>"]
+      ```
+
+      <img src="http://evil/after.png" onerror="alert('after')">
+      """
+
+      html = Markdown.to_html(markdown)
+
+      assert html =~ ~s(<pre><code class="language-mermaid">)
+      assert html =~ "--&gt;"
+      assert html =~ "&lt;script&gt;alert"
+      refute html =~ "<script"
+      refute html =~ "<img"
+      refute html =~ "evil/"
+    end
   end
 
   describe "blocks/1" do

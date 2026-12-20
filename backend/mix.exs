@@ -154,10 +154,22 @@ defmodule Akshually.MixProject do
   defp aliases do
     [
       setup: ["deps.get", "assets.setup", "assets.build", &configure_git_hooks/1],
-      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
-      "assets.build": ["compile", "tailwind akshually", "esbuild akshually"],
+      "assets.setup": [
+        "tailwind.install --if-missing",
+        "esbuild.install --if-missing",
+        "mermaid.install --if-missing"
+      ],
+      "assets.build": [
+        "compile",
+        "tailwind akshually",
+        "mermaid.install --if-missing",
+        &copy_mermaid_bundle/1,
+        "esbuild akshually"
+      ],
       "assets.deploy": [
         "tailwind akshually --minify",
+        "mermaid.install --if-missing",
+        &copy_mermaid_bundle/1,
         "esbuild akshually --minify",
         "phx.digest"
       ],
@@ -175,6 +187,13 @@ defmodule Akshually.MixProject do
         "test --warnings-as-errors"
       ]
     ]
+  end
+
+  defp copy_mermaid_bundle(_args) do
+    src = Path.join(Path.dirname(Mix.Project.build_path()), "mermaid.min.js")
+    dest = Path.expand("priv/static/assets/js/mermaid.min.js")
+    File.mkdir_p!(Path.dirname(dest))
+    File.cp!(src, dest)
   end
 
   # Configures git to use the repository's tracked hooks in `.githooks/`.

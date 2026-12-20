@@ -263,7 +263,15 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
             </p>
             <h2 class="text-base font-semibold">{@active.title}</h2>
           </div>
-          <.markdown_body :if={@active.body != ""} body={@active.body} class="text-sm" />
+          <.markdown_body
+            :if={@active.body != ""}
+            id={"walkthrough-step-body-#{body_key(@walkthrough, @active)}"}
+            phx-hook="MermaidDiagrams"
+            phx-update="ignore"
+            data-mermaid-body
+            body={@active.body}
+            class="text-sm"
+          />
         </div>
 
         <WalkthroughPointerView.code_pointer
@@ -355,6 +363,12 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
 
   defp step_line_threads(by_step_lines, %{step_id: active_id}) do
     for {{^active_id, _path}, list} <- by_step_lines, thread <- list, do: thread
+  end
+
+  # Changes whenever the active Step or its markdown body changes so morphdom replaces the
+  # `phx-update="ignore"` container cleanly instead of patching over client-rendered Mermaid SVGs.
+  defp body_key(walkthrough, step) do
+    :erlang.phash2({walkthrough.id, step.step_id, step.body})
   end
 
   defp maybe_mark_visited(nil, _step), do: nil
