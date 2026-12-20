@@ -22,7 +22,7 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
   alias Akshually.Changeset
   alias Akshually.PullRequestWatch
   alias Akshually.Reviewing
-  alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.FileViewer
   alias AkshuallyWeb.SessionLive.Searching
   alias Phoenix.LiveView.AsyncResult
 
@@ -326,11 +326,8 @@ defmodule AkshuallyWeb.SessionLive.Reloading do
 
   # Nothing drawn so far belongs to the Changeset about to arrive.
   defp redraw(socket) do
-    for {path, _rendered} <- socket.assigns.rendered,
-        do: send_update(FileDiff, id: "file-" <> path, rendered: nil)
-
     socket
-    |> assign(requested: MapSet.new(), rendered: %{})
+    |> FileViewer.reset()
     |> load_changeset()
   end
 

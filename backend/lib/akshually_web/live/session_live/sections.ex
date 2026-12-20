@@ -8,19 +8,14 @@ defmodule AkshuallyWeb.SessionLive.Sections do
 
   import AkshuallyWeb.ThreadComponents
 
-  alias Akshually.Changeset
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
   alias AkshuallyWeb.SessionLive.Ending
   alias AkshuallyWeb.SessionLive.FileDiff
+  alias AkshuallyWeb.SessionLive.FileViewer
   alias AkshuallyWeb.SessionLive.Messages
   alias AkshuallyWeb.SessionLive.Threads
-  alias AkshuallyWeb.SessionLive.Viewing
   alias Phoenix.LiveView.AsyncResult
-
-  @doc "Returns whether `path` is listed among the files of `changeset`."
-  @spec listed?(Changeset.t(), String.t()) :: boolean()
-  def listed?(changeset, path), do: Enum.any?(changeset.files, &(&1.path == path))
 
   attr :session, Session, required: true
   attr :threads, :list, required: true, doc: "the Session's own: what a Round would carry"
@@ -215,7 +210,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
       <.live_component
         :for={file <- changeset.files}
         module={FileDiff}
-        id={"file-" <> file.path}
+        id={FileViewer.component_id(file.path)}
         file={file}
         layout={@diff_layout}
         generation={@generation}
@@ -224,7 +219,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         composer={composer_in(@composer, file.path)}
         editing={Threads.editing_in(@editing, Map.get(@threads_by_file, file.path, []))}
         open?={reviewable?(@session)}
-        viewed?={Viewing.viewed?(@viewed, file.path)}
+        viewed?={FileViewer.viewed?(@viewed, file.path)}
       />
     </.async_result>
     """
@@ -247,7 +242,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   # A Comment being written on a file or lines that the Changeset now shown no longer has (a
   # reload, the agent's `review`, or another view) is kept in General, so what was typed isn't lost.
   defp unplaced?(%{anchor: %{kind: :file, path: path}}, %{ok?: true} = changeset) do
-    not listed?(changeset.result, path)
+    not FileViewer.listed?(changeset.result, path)
   end
 
   defp unplaced?(
