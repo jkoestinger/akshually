@@ -79,6 +79,16 @@ defmodule Akshually.E2E do
     dir
   end
 
+  @doc "Environment pointing the CLI at `dir` without launching a separate app process."
+  @spec no_launch_env(Path.t()) :: [{String.t(), String.t()}]
+  def no_launch_env(dir) do
+    [
+      {"AKSHUALLY_STATE_DIR", dir},
+      {"AKSHUALLY_RUNTIME_DIR", dir},
+      {"AKSHUALLY_NO_LAUNCH", "1"}
+    ]
+  end
+
   @doc """
   Runs `akshually args` in `cwd`, as an agent would, and returns `{stdout_and_stderr, exit_status}`.
 
