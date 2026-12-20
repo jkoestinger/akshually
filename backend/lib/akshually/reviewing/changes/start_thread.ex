@@ -23,8 +23,12 @@ defmodule Akshually.Reviewing.Changes.StartThread do
   defp anchor(changeset) do
     %{session_id: session_id, anchor: anchor, body: body} = changeset.arguments
     suggestion = changeset.arguments[:suggestion]
+    walkthrough_requested = changeset.arguments[:walkthrough_requested] || false
 
-    with :ok <- ConversationRules.check_comment(anchor, body, suggestion),
+    with :ok <-
+           ConversationRules.check_comment(anchor, body, suggestion,
+             allow_empty?: walkthrough_requested
+           ),
          {:ok, session} <- Ash.get(Session, session_id),
          {:ok, resolved} <- resolve_anchor(session, anchor) do
       changeset
@@ -37,6 +41,7 @@ defmodule Akshually.Reviewing.Changes.StartThread do
       |> Ash.Changeset.force_change_attribute(:walkthrough_id, resolved[:walkthrough_id])
       |> Ash.Changeset.force_change_attribute(:walkthrough_number, resolved[:walkthrough_number])
       |> Ash.Changeset.force_change_attribute(:step_id, resolved[:step_id])
+      |> Ash.Changeset.force_change_attribute(:walkthrough_requested, walkthrough_requested)
       |> Ash.Changeset.force_change_attribute(:excerpt, resolved.excerpt)
     else
       {:error, error} -> Ash.Changeset.add_error(changeset, error)

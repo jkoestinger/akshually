@@ -25,6 +25,33 @@ defmodule Akshually.Reviewing.Walkthroughs do
   def walkthrough_id(%Walkthrough{number: number}), do: "W#{number}"
 
   @doc """
+  The human asks the agent for a Walkthrough anchored at `anchor` (`:lines`, `:file`, or
+  `:review`), with an optional markdown `note`. Creates a Thread flagged
+  `walkthrough_requested: true` that flows through the Review's next Round and is never
+  Published to a Forge.
+  """
+  @spec request_walkthrough(Session.t(), Reviewing.Anchor.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, String.t() | Exception.t()}
+  def request_walkthrough(session, anchor, note \\ "")
+
+  def request_walkthrough(%Session{id: id}, %{kind: kind} = anchor, note)
+      when kind in [:lines, :file, :review] and is_binary(note) do
+    Thread
+    |> Ash.Changeset.for_create(:start, %{
+      session_id: id,
+      anchor: anchor,
+      body: note,
+      suggestion: nil,
+      by: :human,
+      walkthrough_requested: true
+    })
+    |> Ash.create()
+  end
+
+  def request_walkthrough(_session, _anchor, _note),
+    do: {:error, "Walkthrough requests must be anchored to lines, a file, or the Review"}
+
+  @doc """
   Opens a standalone Walkthrough Session in the repository containing `cwd`, validating
   `doc` and capturing live file excerpts for every pointer. Blocks on `git` and disk reads.
   """
@@ -65,8 +92,10 @@ defmodule Akshually.Reviewing.Walkthroughs do
   def attach_walkthrough(target, doc, opts) when is_map(doc) do
     with {:ok, validated} <- WalkthroughDocument.validate(doc, :review),
          {:ok, session} <- open_review_session(target),
+         {:ok, requested_by_thread_id} <- resolve_requested_thread(session, opts[:thread]),
          changeset = maybe_load_changeset(session, validated.steps),
-         {:ok, walkthrough} <- upsert_walkthrough(session, validated, changeset, opts[:id]) do
+         {:ok, walkthrough} <-
+           upsert_walkthrough(session, validated, changeset, opts[:id], requested_by_thread_id) do
       PubSub.broadcast("session:" <> session.id, "walkthrough", %{id: walkthrough.id})
       {:ok, {session, walkthrough}}
     end
@@ -251,7 +280,31 @@ defmodule Akshually.Reviewing.Walkthroughs do
     end
   end
 
-  defp upsert_walkthrough(session, validated, changeset, nil) do
+  defp resolve_requested_thread(_session, nil), do: {:ok, nil}
+
+  defp resolve_requested_thread(session, thread_ref) when is_binary(thread_ref) do
+    with {:ok, number} <- parse_thread_id(thread_ref),
+         %Thread{id: id} <- Enum.find(Reviewing.threads(session), &(&1.number == number)) do
+      {:ok, id}
+    else
+      :error -> {:error, "Thread ID `#{thread_ref}` must look like `T1`"}
+      nil -> {:error, "no Thread #{thread_ref} in this Session"}
+    end
+  end
+
+  defp resolve_requested_thread(_session, other),
+    do: {:error, "Thread ID `#{inspect(other)}` must look like `T1`"}
+
+  defp parse_thread_id("T" <> digits) do
+    case Integer.parse(digits) do
+      {number, ""} when number >= 1 -> {:ok, number}
+      _ -> :error
+    end
+  end
+
+  defp parse_thread_id(_other), do: :error
+
+  defp upsert_walkthrough(session, validated, changeset, nil, requested_by_thread_id) do
     next_number =
       session
       |> walkthroughs()
@@ -259,10 +312,11 @@ defmodule Akshually.Reviewing.Walkthroughs do
       |> Enum.max(fn -> 0 end)
       |> Kernel.+(1)
 
-    create_walkthrough(session, next_number, validated, changeset)
+    create_walkthrough(session, next_number, validated, changeset, requested_by_thread_id)
   end
 
-  defp upsert_walkthrough(session, validated, changeset, id) when is_binary(id) do
+  defp upsert_walkthrough(session, validated, changeset, id, _requested_by_thread_id)
+       when is_binary(id) do
     with {:ok, number} <- parse_walkthrough_id(id),
          %Walkthrough{} = existing <- Enum.find(walkthroughs(session), &(&1.number == number)) do
       prepared = prepare_steps(validated.steps, session, changeset)
@@ -421,7 +475,13 @@ defmodule Akshually.Reviewing.Walkthroughs do
 
   # --- Creation & Anchor helpers ---
 
-  defp create_walkthrough(session, number, validated, changeset) do
+  defp create_walkthrough(
+         session,
+         number,
+         validated,
+         changeset,
+         requested_by_thread_id \\ nil
+       ) do
     prepared = prepare_steps(validated.steps, session, changeset)
 
     with {:ok, walkthrough} <-
@@ -430,7 +490,8 @@ defmodule Akshually.Reviewing.Walkthroughs do
              session_id: session.id,
              number: number,
              title: validated.title,
-             summary: validated.summary
+             summary: validated.summary,
+             requested_by_thread_id: requested_by_thread_id
            })
            |> Ash.create(),
          {:ok, steps} <- upsert_steps(walkthrough, %{}, prepared) do

@@ -116,8 +116,9 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :composer, :map, required: true, doc: "the Comment being written, if any"
   attr :changeset, AsyncResult, required: true
   attr :session, Session, required: true
+  attr :walkthroughs_by_thread, :map, default: %{}
 
-  @doc "The General section: Review-wide Threads, remote Thread errors, the Composer, and the Comment on the Review button."
+  @doc "The General section: Review-wide Threads, remote Thread errors, the Composer, and Review actions."
   @spec general(map()) :: Phoenix.LiveView.Rendered.t()
   def general(assigns) do
     ~H"""
@@ -128,6 +129,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         thread={thread}
         editing={@editing}
         open?={reviewable?(@session)}
+        linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
       />
       <.async_result :let={_threads} assign={@remote_threads}>
         <:failed :let={reason}>
@@ -139,10 +141,19 @@ defmodule AkshuallyWeb.SessionLive.Sections do
       <.composer
         :if={@composer && (@composer.anchor.kind == :review or unplaced?(@composer, @changeset))}
         anchor={@composer.anchor}
+        walkthrough_request?={Map.get(@composer, :walkthrough_request?, false)}
       />
-      <div :if={reviewable?(@session)}>
+      <div :if={reviewable?(@session)} class="flex flex-wrap items-center gap-2">
         <button class="btn btn-ghost btn-sm" phx-click="comment_on_review">
           Comment on the Review
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          phx-click="ask_walkthrough_on_review"
+          data-ask-walkthrough-review
+        >
+          Ask for walkthrough
         </button>
       </div>
     </section>
@@ -152,6 +163,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :threads, :list, required: true, doc: "the Outdated Threads to draw"
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :session, Session, required: true
+  attr :walkthroughs_by_thread, :map, default: %{}
 
   @doc "The Outdated section: Threads whose Anchors are no longer in the Changeset."
   @spec outdated(map()) :: Phoenix.LiveView.Rendered.t()
@@ -164,6 +176,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         thread={thread}
         editing={@editing}
         open?={reviewable?(@session)}
+        linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
       />
     </section>
     """
@@ -200,6 +213,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
   attr :editing, :string, required: true, doc: "the id of the Comment being edited, if any"
   attr :session, Session, required: true
   attr :viewed, AsyncResult, required: true, doc: "the paths ticked as viewed"
+  attr :walkthroughs_by_thread, :map, default: %{}
 
   @doc "The Changeset: loading state, error, empty note, or the Files under review."
   @spec changeset(map()) :: Phoenix.LiveView.Rendered.t()
@@ -226,6 +240,7 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         editing={Threads.editing_in(@editing, file_threads)}
         open?={reviewable?(@session)}
         viewed?={FileViewer.viewed?(@viewed, file.path)}
+        walkthroughs_by_thread={@walkthroughs_by_thread}
       />
     </.async_result>
     """

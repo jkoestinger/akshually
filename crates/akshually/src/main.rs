@@ -214,6 +214,9 @@ struct WalkthroughArgs {
     /// With `--review`: update an existing Walkthrough by ID (e.g. `W1`) instead of creating one.
     #[arg(long, value_name = "W#", requires = "review")]
     id: Option<String>,
+    /// With `--review`: link the new Walkthrough to the triggering Thread (e.g. `T3`).
+    #[arg(long, value_name = "T#", requires = "review", conflicts_with = "id")]
+    thread: Option<String>,
     /// Reconnect to an existing standalone Walkthrough Session by ID.
     #[arg(long, value_name = "ID")]
     session: Option<String>,
@@ -352,6 +355,7 @@ fn walkthrough(args: WalkthroughArgs) -> Result<ExitCode> {
             &cwd,
             args.pr.as_deref(),
             args.id.as_deref(),
+            args.thread.as_deref(),
             doc,
         )?;
         println!("{id}");

@@ -99,13 +99,36 @@ defmodule Akshually.Reviewing.WalkthroughPointers do
           {:ok, String.t()} | {:error, String.t()}
   def read_line_slice(%Session{} = session, path, first, last)
       when is_binary(path) and is_integer(first) and is_integer(last) do
-    with {:ok, content} <- read_file(session, path),
+    with {:ok, content} <- read_file_or_changeset(session, path),
          lines = String.split(content, ~r/(?<=\n)/, trim: true),
          true <- last <= length(lines) do
       {:ok, lines |> Enum.slice(first - 1, last - first + 1) |> Enum.join()}
     else
       :error -> {:error, "can't read #{path}"}
       false -> {:error, "#{path} has no lines #{first}-#{last}"}
+    end
+  end
+
+  defp read_file_or_changeset(session, path) do
+    case read_file(session, path) do
+      {:ok, content} ->
+        {:ok, content}
+
+      :error ->
+        with {:ok, changeset} <- Reviewing.changeset(session),
+             %Changeset.FileDiff{} = file <- Enum.find(changeset.files, &(&1.path == path)),
+             {:ok, text} <- read_diff_side_text(changeset, file) do
+          {:ok, String.replace(text, "\r\n", "\n")}
+        else
+          _ -> :error
+        end
+    end
+  end
+
+  defp read_diff_side_text(changeset, file) do
+    case Changeset.side_text(changeset, file, :new) do
+      {:ok, text} when is_binary(text) -> {:ok, text}
+      _ -> Changeset.side_text(changeset, file, :old)
     end
   end
 

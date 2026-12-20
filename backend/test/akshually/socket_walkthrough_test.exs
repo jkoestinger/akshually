@@ -359,4 +359,134 @@ defmodule Akshually.SocketWalkthroughTest do
 
     assert %{"err" => %{"code" => "no_session"}} = read(sock)
   end
+
+  test "walkthrough --review with thread links requested_by_thread_id and rejects unknown threads",
+       %{runtime_dir: dir, repo: repo} do
+    TestRepo.commit!(repo, "Initial")
+    TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+    TestRepo.write!(repo, "lib/auth.ex", "defmodule Auth do\n  def ok, do: :changed\nend\n")
+
+    {:ok, session} = Reviewing.request_review(repo)
+    :ok = Reviewing.agent_asks_for_review(session)
+
+    {:ok, t1} =
+      Reviewing.request_walkthrough(
+        session,
+        %{kind: :file, path: "lib/auth.ex"},
+        "Walk me through Auth"
+      )
+
+    # Start waiting on `review` and hand over the Round; verify walkthrough_requested arrives on wire.
+    review_sock = connect(dir)
+    :ok = send_line(review_sock, %{v: @version, op: "review", cwd: repo})
+
+    {:ok, _round} = Reviewing.hand_over_round(session)
+
+    assert %{
+             "ok" => %{
+               "outcome" => "round",
+               "number" => 1,
+               "threads" => [
+                 %{
+                   "id" => "T1",
+                   "walkthrough_requested" => true,
+                   "comments" => [%{"body" => "Walk me through Auth"}]
+                 }
+               ]
+             }
+           } = read(review_sock)
+
+    :ok = send_line(review_sock, %{v: @version, op: "ack"})
+    assert %{"ok" => %{}} = read(review_sock)
+    :gen_tcp.close(review_sock)
+
+    # Attach a Walkthrough linked to T1 via socket.
+    sock = connect(dir)
+
+    :ok =
+      send_line(sock, %{
+        v: @version,
+        op: "walkthrough",
+        cwd: repo,
+        review: true,
+        thread: "T1",
+        walkthrough: sample_doc()
+      })
+
+    assert %{"ok" => %{"walkthrough" => "W1"}} = read(sock)
+    assert [%{requested_by_thread_id: thread_id}] = Reviewing.walkthroughs(session)
+    assert thread_id == t1.id
+
+    # Unknown thread returns an error.
+    bad_sock = connect(dir)
+
+    :ok =
+      send_line(bad_sock, %{
+        v: @version,
+        op: "walkthrough",
+        cwd: repo,
+        review: true,
+        thread: "T99",
+        walkthrough: sample_doc()
+      })
+
+    assert %{"err" => %{"code" => "failed", "message" => msg}} = read(bad_sock)
+    assert msg =~ "no Thread T99"
+  end
+
+  test "Pull Request Review delivers Walkthrough Threads and walkthrough_requested via socket",
+       %{runtime_dir: dir, repo: repo} do
+    Fake.put(
+      repo: "acme/web",
+      number: 99,
+      title: "PR with walkthrough",
+      author: "maria",
+      head_branch: "wt-pr",
+      head_sha: "sha-99",
+      base_sha: "base-0",
+      changeset: Fake.lib_changeset()
+    )
+
+    pr_url = "https://github.com/acme/web/pull/99"
+    {:ok, session} = Reviewing.open_co_review(pr_url)
+    :ok = Reviewing.agent_asks_for_review(session)
+
+    {:ok, t1} =
+      Reviewing.request_walkthrough(session, %{kind: :review}, "Explain overall structure")
+
+    review_sock = connect(dir)
+    :ok = send_line(review_sock, %{v: @version, op: "review", pr: pr_url})
+    {:ok, _round} = Reviewing.hand_over_round(session)
+
+    assert %{
+             "ok" => %{
+               "outcome" => "round",
+               "threads" => [%{"id" => "T1", "walkthrough_requested" => true}]
+             }
+           } = read(review_sock)
+
+    :ok = send_line(review_sock, %{v: @version, op: "ack"})
+    assert %{"ok" => %{}} = read(review_sock)
+    :gen_tcp.close(review_sock)
+
+    attach_sock = connect(dir)
+
+    :ok =
+      send_line(attach_sock, %{
+        v: @version,
+        op: "walkthrough",
+        cwd: repo,
+        review: true,
+        pr: pr_url,
+        thread: "T1",
+        walkthrough: %{
+          "title" => "PR tour",
+          "steps" => [%{"id" => "s1", "title" => "Intro", "body" => "Hi"}]
+        }
+      })
+
+    assert %{"ok" => %{"walkthrough" => "W1"}} = read(attach_sock)
+    assert [%{requested_by_thread_id: thread_id}] = Reviewing.walkthroughs(session)
+    assert thread_id == t1.id
+  end
 end

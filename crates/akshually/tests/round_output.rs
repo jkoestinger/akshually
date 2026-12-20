@@ -350,3 +350,38 @@ fn a_co_review_round_tells_the_agent_to_answer_with_the_pull_request() {
         )
     );
 }
+
+#[test]
+fn a_walkthrough_requested_thread_is_marked_in_markdown_and_json() {
+    let mut with_note = thread(
+        "T1",
+        json!({ "kind": "lines", "path": "lib.rs", "side": "new", "start": 2, "end": 3 }),
+        "fn b() {}\nfn c() {}\n",
+        json!([human("Explain how these interact.")]),
+    );
+    with_note["walkthrough_requested"] = json!(true);
+
+    let mut no_note = thread("T2", json!({ "kind": "file", "path": "lib.rs" }), "", json!([human("")]));
+    no_note["walkthrough_requested"] = json!(true);
+
+    let printed = markdown(round(json!([with_note.clone(), no_note.clone()])));
+    assert!(
+        printed.ends_with(
+            "## T1 · lib.rs, new lines 2-3 · Walkthrough requested\n\
+             \n\
+             ```\n\
+             fn b() {}\n\
+             fn c() {}\n\
+             ```\n\
+             \n\
+             Explain how these interact.\n\
+             \n\
+             ## T2 · lib.rs, whole file · Walkthrough requested\n"
+        ),
+        "{printed}"
+    );
+
+    let js = json_of(round(json!([with_note, no_note])));
+    assert_eq!(js["threads"][0]["walkthrough_requested"], true);
+    assert_eq!(js["threads"][1]["walkthrough_requested"], true);
+}

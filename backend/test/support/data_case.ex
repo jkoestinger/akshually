@@ -17,6 +17,9 @@ defmodule Akshually.DataCase do
   @doc "Deletes every Session and what hangs on it."
   @spec empty_tables() :: :ok
   def empty_tables do
+    # Break the walkthroughs <-> threads FK link before deleting both tables.
+    Akshually.Repo.query!("update walkthroughs set requested_by_thread_id = null")
+
     # Straight to the tables: the domain has no way to delete, and tests must start clean.
     Enum.each(
       [

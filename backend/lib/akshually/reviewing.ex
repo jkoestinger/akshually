@@ -117,10 +117,7 @@ defmodule Akshually.Reviewing do
 
   # --- Sessions and Changesets ---
 
-  @doc """
-  The Session for the agent's `review` call in `cwd`: the current one for the repository's
-  branch, or a new one when there is none. Blocks on `git`. See `Akshually.Reviewing.Sessions.request_review/2`.
-  """
+  @doc "The Session for the agent's `review` call in `cwd`. Blocks on `git`. See `Akshually.Reviewing.Sessions.request_review/2`."
   @spec request_review(Path.t(), keyword()) :: {:ok, Session.t()} | {:error, term()}
   defdelegate request_review(cwd, opts \\ []), to: Sessions
 
@@ -173,15 +170,15 @@ defmodule Akshually.Reviewing do
 
   # --- Pull Requests and Publish ---
 
-  @doc "Opens or returns the Session for the Pull Request at `url`. See `Akshually.Reviewing.PullRequests.open_pull_request/2`."
+  @doc "Opens or returns the Pull Request Session at `url`. See `Akshually.Reviewing.PullRequests.open_pull_request/2`."
   @spec open_pull_request(String.t(), keyword()) :: {:ok, Session.t()} | {:error, String.t()}
   defdelegate open_pull_request(url, opts \\ []), to: PullRequests
 
-  @doc "The co-Reviewer Session for the Pull Request at `url`. See `Akshually.Reviewing.PullRequests.open_co_review/1`."
+  @doc "The co-Reviewer Session for `url`. See `Akshually.Reviewing.PullRequests.open_co_review/1`."
   @spec open_co_review(String.t()) :: {:ok, Session.t()} | {:error, String.t() | Exception.t()}
   defdelegate open_co_review(url), to: PullRequests
 
-  @doc "Repins a Pull Request Session and reanchors its Threads. See `Akshually.Reviewing.PullRequests.reload_pull_request/2`."
+  @doc "Repins a Pull Request Session and reanchors Threads. See `Akshually.Reviewing.PullRequests.reload_pull_request/2`."
   @spec reload_pull_request(Session.t(), :human | :agent) :: :ok | {:error, String.t()}
   defdelegate reload_pull_request(session, by), to: PullRequests
 
@@ -192,42 +189,42 @@ defmodule Akshually.Reviewing do
           | {:error, String.t()}
   defdelegate check_pull_request(session, etag), to: PullRequests
 
-  @doc "How `session` is named: branch for local work, `owner/repo #N` or `group/project !N` for a Pull Request."
+  @doc "Session display name: branch for local work, `owner/repo #N` or `group/project !N` for a Pull Request."
   @spec name(Session.t()) :: String.t()
   defdelegate name(session), to: PullRequests
 
-  @doc "The Threads on the Forge for `session`. See `Akshually.Reviewing.PullRequests.remote_threads/1`."
+  @doc "Remote Threads on the Forge for `session`. See `Akshually.Reviewing.PullRequests.remote_threads/1`."
   @spec remote_threads(Session.t()) :: {:ok, [Forge.RemoteThread.t()]} | {:error, String.t()}
   defdelegate remote_threads(session), to: PullRequests
 
-  @doc "What Publish would do on the Pull Request of `session` now. See `Akshually.Reviewing.Publish.plan/1`."
+  @doc "Publish plan for `session`. See `Akshually.Reviewing.Publish.plan/1`."
   @spec publish_plan(Session.t()) :: {:ok, Publish.Plan.t()} | {:error, String.t()}
   defdelegate publish_plan(session), to: Publish, as: :plan
 
-  @doc "The human Publishes the kept Drafts of `session`. See `Akshually.Reviewing.Publish.run/3`."
+  @doc "Publishes kept Drafts of `session`. See `Akshually.Reviewing.Publish.run/3`."
   @spec publish(Session.t(), Forge.Review.verdict(), String.t()) ::
           {:ok, Session.t()} | {:error, String.t()}
   defdelegate publish(session, verdict, summary), to: Publish, as: :run
 
-  @doc "The Verdict and Forge page of a Published `session`, or `nil` when it wasn't."
+  @doc "Verdict and Forge URL of a Published `session`, or `nil`."
   @spec publication(Session.t()) :: %{verdict: Forge.Review.verdict(), url: String.t()} | nil
   defdelegate publication(session), to: PullRequests
 
   # --- Wire, Drafts and Turns ---
 
-  @doc "The ending of `session` as the agent's `review` call receives it. See `Akshually.Reviewing.Wire.ending/2`."
+  @doc "Ending payload for the agent's `review` call. See `Akshually.Reviewing.Wire.ending/2`."
   @spec wire_ending(Session.t(), outcome()) :: map()
   defdelegate wire_ending(session, outcome), to: Wire, as: :ending
 
-  @doc "`round` as the agent's `review` call receives it. See `Akshually.Reviewing.Wire.round/1`."
+  @doc "Round payload for the agent's `review` call. See `Akshually.Reviewing.Wire.round/1`."
   @spec wire(Round.t()) :: map()
   defdelegate wire(round), to: Wire, as: :round
 
-  @doc "Whether `comment` is a Draft: no Round carried it and no Publish sent it."
+  @doc "Whether `comment` is a Draft."
   @spec draft?(Comment.t()) :: boolean()
   defdelegate draft?(comment), to: ConversationRules
 
-  @doc "Whether `comment` is a co-Reviewer's Draft the human hasn't kept, edited or discarded yet."
+  @doc "Whether `comment` is an unkept co-Reviewer Draft."
   @spec agent_draft?(Comment.t()) :: boolean()
   defdelegate agent_draft?(comment), to: ConversationRules
 
@@ -235,56 +232,61 @@ defmodule Akshually.Reviewing do
   @spec anchor(Thread.t()) :: Anchor.t()
   defdelegate anchor(thread), to: Anchor, as: :of
 
-  @doc "Whether `thread`, whose Comments are loaded, is more than the human's Drafts."
+  @doc "Whether `thread` holds more than the human's Drafts."
   @spec sent?(Thread.t()) :: boolean()
   defdelegate sent?(thread), to: ConversationRules
 
-  @doc "Splits what the human wrote into the Comment's body and the code it suggests, if any."
+  @doc "Splits text into Comment body and optional suggestion."
   @spec read_suggestion(String.t()) :: {String.t(), String.t() | nil}
   defdelegate read_suggestion(text), to: SuggestionMarkdown, as: :read
 
-  @doc "The text the human edits for a Comment: its body, with its suggestion written in."
+  @doc "Formats Comment body and optional suggestion for editing."
   @spec write_suggestion(String.t(), String.t() | nil) :: String.t()
   defdelegate write_suggestion(body, suggestion), to: SuggestionMarkdown, as: :write
 
-  @doc "Whose move `session` waits on, as of when it was read."
+  @doc "Current Turn of `session`."
   @spec turn(Session.t()) :: :human | :agent
   def turn(%Session{turn: turn}), do: turn
 
-  @doc "Whose Turn each of `sessions` is, keyed by Session id."
+  @doc "Turns of `sessions`, keyed by Session id."
   @spec turns_snapshot([Session.t()]) :: %{String.t() => :human | :agent}
   defdelegate turns_snapshot(sessions), to: Turns, as: :snapshot
 
-  @doc "The open Sessions of `sessions` whose Turn is the human's now and wasn't in `previous`."
+  @doc "Open Sessions whose Turn flipped to `:human` since `previous`."
   @spec flipped_to_human([Session.t()], %{String.t() => :human | :agent}) :: [Session.t()]
   defdelegate flipped_to_human(sessions, previous), to: Turns
 
   # --- Threads, Comments and Rounds ---
 
-  @doc "How the agent and the Window name `thread`: `T1`, `T2`, …"
+  @doc "Display name of `thread` (`T1`, `T2`, …)."
   @spec thread_id(Thread.t()) :: String.t()
   def thread_id(%Thread{number: number}), do: "T#{number}"
 
-  @doc "The human starts a Thread on `session` at `anchor`. See `Akshually.Reviewing.Conversations.start_thread/4`."
+  @doc "Starts a Thread on `session`. See `Akshually.Reviewing.Conversations.start_thread/4`."
   @spec start_thread(Session.t(), Anchor.t(), String.t(), String.t() | nil) ::
           {:ok, Thread.t()} | {:error, Exception.t()}
   defdelegate start_thread(session, anchor, body, suggestion \\ nil), to: Conversations
 
-  @doc "Adds a co-Reviewer Draft on the Pull Request at `url`. See `Akshually.Reviewing.Conversations.agent_draft/4`."
+  @doc "Asks for a Walkthrough on `session`. See `Akshually.Reviewing.Walkthroughs.request_walkthrough/3`."
+  @spec request_walkthrough(Session.t(), Anchor.t(), String.t()) ::
+          {:ok, Thread.t()} | {:error, String.t() | Exception.t()}
+  defdelegate request_walkthrough(session, anchor, note \\ ""), to: Walkthroughs
+
+  @doc "Adds a co-Reviewer Draft on `url`. See `Akshually.Reviewing.Conversations.agent_draft/4`."
   @spec agent_draft(String.t(), Anchor.t(), String.t(), String.t() | nil) ::
           {:ok, Thread.t()} | {:error, String.t() | Exception.t()}
   defdelegate agent_draft(url, anchor, body, suggestion \\ nil), to: Conversations
 
-  @doc "Adds a co-Reviewer Draft on the local branch of `cwd`. See `Akshually.Reviewing.Conversations.agent_draft_local/4`."
+  @doc "Adds a co-Reviewer Draft on `cwd`. See `Akshually.Reviewing.Conversations.agent_draft_local/4`."
   @spec agent_draft_local(Path.t(), Anchor.t(), String.t(), String.t() | nil) ::
           {:ok, Thread.t()} | {:error, term()}
   defdelegate agent_draft_local(cwd, anchor, body, suggestion \\ nil), to: Conversations
 
-  @doc "The agent joins `session` in `role`."
+  @doc "Joins `session` in `role`."
   @spec join(Session.t(), :author | :co_reviewer) :: {:ok, Session.t()} | {:error, Exception.t()}
   defdelegate join(session, role), to: Conversations
 
-  @doc "Writes a reply Draft in a Forge Thread `remote`. See `Akshually.Reviewing.Conversations.reply_in_forge_thread/4`."
+  @doc "Writes a reply Draft in Forge Thread `remote`. See `Akshually.Reviewing.Conversations.reply_in_forge_thread/4`."
   @spec reply_in_forge_thread(
           Session.t(),
           Forge.RemoteThread.t(),
@@ -293,29 +295,29 @@ defmodule Akshually.Reviewing do
         ) :: {:ok, Thread.t()} | {:error, Exception.t()}
   defdelegate reply_in_forge_thread(session, remote, body, suggestion \\ nil), to: Conversations
 
-  @doc "Records the desired Resolved state on `remote`. See `Akshually.Reviewing.Conversations.set_forge_resolution/3`."
+  @doc "Records desired Resolved state on `remote`. See `Akshually.Reviewing.Conversations.set_forge_resolution/3`."
   @spec set_forge_resolution(Session.t(), Forge.RemoteThread.t(), boolean()) ::
           {:ok, Thread.t() | nil} | {:error, Exception.t()}
   defdelegate set_forge_resolution(session, remote, resolved?), to: Conversations
 
-  @doc "Every Thread of `session`, by number, with its Comments and Session flags loaded."
+  @doc "Every Thread of `session`, by number, with Comments and flags loaded."
   @spec threads(Session.t()) :: [Thread.t()]
   defdelegate threads(session), to: Conversations
 
-  @doc "The Comments of `thread`, oldest first."
+  @doc "Comments of `thread`, oldest first."
   @spec comments(Thread.t()) :: [Comment.t()]
   defdelegate comments(thread), to: Conversations
 
-  @doc "The human keeps a co-Reviewer's Draft `comment`."
+  @doc "Keeps co-Reviewer Draft `comment`."
   @spec keep_draft(Comment.t()) :: {:ok, Comment.t()} | {:error, Exception.t()}
   defdelegate keep_draft(comment), to: Conversations
 
-  @doc "The human rewrites their own or a co-Reviewer's Draft `comment`."
+  @doc "Edits Draft `comment`."
   @spec edit_draft(Comment.t(), String.t(), String.t() | nil) ::
           {:ok, Comment.t()} | {:error, Exception.t()}
   defdelegate edit_draft(comment, body, suggestion), to: Conversations
 
-  @doc "The human discards their own Draft `comment`; the one that opened a Thread removes it."
+  @doc "Discards Draft `comment`."
   @spec discard_draft(Comment.t()) :: :ok | {:error, Exception.t()}
   defdelegate discard_draft(comment), to: Conversations
 
@@ -324,74 +326,74 @@ defmodule Akshually.Reviewing do
           {:ok, Round.t()} | {:error, Exception.t()}
   defdelegate hand_over_round(session, tree \\ nil), to: Conversations
 
-  @doc "Takes the Turn back, withdrawing unacknowledged Rounds. See `Akshually.Reviewing.Conversations.take_turn_back/1`."
+  @doc "Takes the Turn back. See `Akshually.Reviewing.Conversations.take_turn_back/1`."
   @spec take_turn_back(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
   defdelegate take_turn_back(session), to: Conversations
 
-  @doc "How many Drafts and reopened Threads in `threads` the next Round would carry."
+  @doc "Count of Drafts and reopened Threads the next Round would carry."
   @spec to_hand_over([Thread.t()]) :: non_neg_integer()
   defdelegate to_hand_over(threads), to: Conversations
 
-  @doc "The human replies in `thread`. See `Akshually.Reviewing.Conversations.reply_in_thread/3`."
+  @doc "Human replies in `thread`. See `Akshually.Reviewing.Conversations.reply_in_thread/3`."
   @spec reply_in_thread(Thread.t(), String.t(), String.t() | nil) ::
           {:ok, Comment.t()} | {:error, Exception.t()}
   defdelegate reply_in_thread(thread, body, suggestion \\ nil), to: Conversations
 
-  @doc "The human marks `thread` Resolved."
+  @doc "Human marks `thread` Resolved."
   @spec resolve_thread(Thread.t()) :: {:ok, Thread.t()} | {:error, Exception.t()}
   defdelegate resolve_thread(thread), to: Conversations
 
-  @doc "The human reopens a Resolved `thread`, whoever resolved it."
+  @doc "Human reopens Resolved `thread`."
   @spec reopen_thread(Thread.t()) :: {:ok, Thread.t()} | {:error, Exception.t()}
   defdelegate reopen_thread(thread), to: Conversations
 
-  @doc "The agent replies to Thread `name` in the local Session of `cwd`."
+  @doc "Agent replies to Thread `name` in local Session of `cwd`."
   @spec agent_reply(Path.t(), String.t(), String.t()) ::
           {:ok, Comment.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_reply(cwd, name, body), to: Conversations
 
-  @doc "The agent marks Thread `name` Resolved in the local Session of `cwd`."
+  @doc "Agent resolves Thread `name` in local Session of `cwd`."
   @spec agent_resolve(Path.t(), String.t()) ::
           {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_resolve(cwd, name), to: Conversations
 
-  @doc "The co-Reviewer agent replies to Thread `name` of the Pull Request at `url`."
+  @doc "Co-Reviewer replies to Thread `name` on Pull Request `url`."
   @spec agent_reply_in_pull_request(String.t(), String.t(), String.t()) ::
           {:ok, Comment.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_reply_in_pull_request(url, name, body), to: Conversations
 
-  @doc "The co-Reviewer agent marks Thread `name` Resolved on the Pull Request at `url`."
+  @doc "Co-Reviewer resolves Thread `name` on Pull Request `url`."
   @spec agent_resolve_in_pull_request(String.t(), String.t()) ::
           {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_resolve_in_pull_request(url, name), to: Conversations
 
-  @doc "The agent replies to Thread `name` in the Session with `session_id`."
+  @doc "Agent replies to Thread `name` in Session `session_id`."
   @spec agent_reply_in_session(String.t(), String.t(), String.t()) ::
           {:ok, Comment.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_reply_in_session(session_id, name, body), to: Conversations
 
-  @doc "The agent marks Thread `name` Resolved in the Session with `session_id`."
+  @doc "Agent resolves Thread `name` in Session `session_id`."
   @spec agent_resolve_in_session(String.t(), String.t()) ::
           {:ok, Thread.t()} | {:error, agent_error() | String.t() | Exception.t()}
   defdelegate agent_resolve_in_session(session_id, name), to: Conversations
 
-  @doc "The agent asks for review again: the Turn becomes the human's."
+  @doc "Passes the Turn to the human."
   @spec give_turn_to_human(Session.t()) :: {:ok, Session.t()} | {:error, Exception.t()}
   defdelegate give_turn_to_human(session), to: Conversations
 
-  @doc "Reanchors a local `session` and passes the Turn when ready. See `Akshually.Reviewing.Conversations.agent_asks_for_review/1`."
+  @doc "Reanchors a local `session` and passes the Turn. See `Akshually.Reviewing.Conversations.agent_asks_for_review/1`."
   @spec agent_asks_for_review(Session.t()) :: :ok
   defdelegate agent_asks_for_review(session), to: Conversations
 
-  @doc "The oldest Round of `session` the agent hasn't acknowledged, or `nil`."
+  @doc "Oldest unacknowledged Round of `session`, or `nil`."
   @spec pending_round(Session.t()) :: Round.t() | nil
   defdelegate pending_round(session), to: Conversations
 
-  @doc "The agent got `round`: it is not given again."
+  @doc "Acknowledges `round`."
   @spec acknowledge_round(Round.t()) :: {:ok, Round.t()} | {:error, Exception.t()}
   defdelegate acknowledge_round(round), to: Conversations
 
-  @doc "The Threads `round` carries, by number, each with the Comments it carries."
+  @doc "Threads `round` carries, by number, with carried Comments."
   @spec round_threads(Round.t()) :: [{Thread.t(), [Comment.t()]}]
   defdelegate round_threads(round), to: Conversations
 
@@ -406,25 +408,25 @@ defmodule Akshually.Reviewing do
           {:ok, {Session.t(), Walkthrough.t()}} | {:error, String.t() | Exception.t()}
   defdelegate open_walkthrough(cwd, doc), to: Walkthroughs
 
-  @doc "Attaches or updates a Walkthrough on a local or Pull Request Review Session. See `Akshually.Reviewing.Walkthroughs.attach_walkthrough/3`."
+  @doc "Attaches or updates a Walkthrough on a Review Session. See `Akshually.Reviewing.Walkthroughs.attach_walkthrough/3`."
   @spec attach_walkthrough(Path.t() | {:pr, String.t()}, map(), keyword()) ::
           {:ok, {Session.t(), Walkthrough.t()}} | {:error, :ended | String.t() | Exception.t()}
   defdelegate attach_walkthrough(target, doc, opts \\ []), to: Walkthroughs
 
-  @doc "Atomically revises the Walkthrough of `session`. See `Akshually.Reviewing.Walkthroughs.update_walkthrough/2`."
+  @doc "Revises the Walkthrough of `session`. See `Akshually.Reviewing.Walkthroughs.update_walkthrough/2`."
   @spec update_walkthrough(Session.t(), map()) ::
           {:ok, Walkthrough.t()} | {:error, :ended | String.t() | Exception.t()}
   defdelegate update_walkthrough(session, doc), to: Walkthroughs
 
-  @doc "Whether at least one Round has been handed over on `session`."
+  @doc "Whether `session` has any Rounds."
   @spec has_rounds?(Session.t()) :: boolean()
   defdelegate has_rounds?(session), to: Walkthroughs
 
-  @doc "The primary Walkthrough of `session`, with its Steps in order, or `nil`."
+  @doc "Primary Walkthrough of `session`, with Steps in order, or `nil`."
   @spec walkthrough(Session.t()) :: Walkthrough.t() | nil
   defdelegate walkthrough(session), to: Walkthroughs
 
-  @doc "Every Walkthrough of `session`, by number, with its Steps in order."
+  @doc "Every Walkthrough of `session`, by number, with Steps in order."
   @spec walkthroughs(Session.t()) :: [Walkthrough.t()]
   defdelegate walkthroughs(session), to: Walkthroughs
 
@@ -432,7 +434,7 @@ defmodule Akshually.Reviewing do
   @spec mark_step_visited(Step.t()) :: {:ok, Step.t()} | {:error, Exception.t()}
   defdelegate mark_step_visited(step), to: Walkthroughs
 
-  @doc "Resolves a Step's code `pointer` against `session`'s repository. See `Akshually.Reviewing.Walkthroughs.resolve_pointer/3`."
+  @doc "Resolves a Step's code `pointer`. See `Akshually.Reviewing.Walkthroughs.resolve_pointer/3`."
   @spec resolve_pointer(Session.t(), map(), keyword()) :: map()
   defdelegate resolve_pointer(session, pointer, opts \\ []), to: Walkthroughs
 end

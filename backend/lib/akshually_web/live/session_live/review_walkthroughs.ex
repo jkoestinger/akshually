@@ -13,6 +13,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   alias Akshually.Reviewing
   alias Akshually.Reviewing.Session
   alias AkshuallyWeb.SessionLive.FileViewer
+  alias AkshuallyWeb.SessionLive.Threads
   alias AkshuallyWeb.SessionLive.WalkthroughView
 
   @type socket :: Phoenix.LiveView.Socket.t()
@@ -119,6 +120,28 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
     |> push_event("scroll_to_diff", %{path: path, side: side, line: line})
   end
 
+  @doc "Switches to the Diff view, reveals the Thread's file if needed, and scrolls to `thread_id`."
+  @spec jump_to_thread(socket(), String.t()) :: socket()
+  def jump_to_thread(socket, thread_id) do
+    threads = socket.assigns[:threads] || []
+
+    case Enum.find(threads, &(&1.id == thread_id)) do
+      nil ->
+        assign(socket, :review_mode, :diff)
+
+      thread ->
+        socket
+        |> assign(:review_mode, :diff)
+        |> maybe_reveal_thread_file(thread)
+        |> push_event("visit_thread", %{id: Threads.dom_id(thread)})
+    end
+  end
+
+  defp maybe_reveal_thread_file(socket, %{kind: :lines, path: path}),
+    do: FileViewer.reveal(socket, path)
+
+  defp maybe_reveal_thread_file(socket, _other), do: socket
+
   @doc "Syncs the active Walkthrough's updated Step visited state back into `@walkthroughs`."
   @spec sync_active(socket()) :: socket()
   def sync_active(%{assigns: %{walkthrough: nil}} = socket), do: socket
@@ -143,6 +166,63 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   @spec active?(mode()) :: boolean()
   def active?({:walkthrough, _id}), do: true
   def active?(_mode), do: false
+
+  @doc "Groups attached Walkthroughs that were triggered by a Thread by `requested_by_thread_id`."
+  @spec by_thread([Reviewing.Walkthrough.t()]) :: %{String.t() => [Reviewing.Walkthrough.t()]}
+  def by_thread(walkthroughs) do
+    walkthroughs
+    |> Enum.filter(&(&1.requested_by_thread_id != nil))
+    |> Enum.group_by(& &1.requested_by_thread_id)
+  end
+
+  @doc "The Thread that triggered `walkthrough`, if any, looked up in `threads`."
+  @spec requested_by_thread(Reviewing.Walkthrough.t() | nil, [map()]) :: map() | nil
+  def requested_by_thread(%{requested_by_thread_id: id}, threads) when is_binary(id),
+    do: Enum.find(threads, &(&1.id == id))
+
+  def requested_by_thread(_walkthrough, _threads), do: nil
+
+  attr :walkthrough, Reviewing.Walkthrough, default: nil
+  attr :active_step_id, :string, default: nil
+  attr :resolved_pointers, :list, required: true
+  attr :session, Session, required: true
+  attr :wt_threads, :map, required: true
+  attr :requested_by_thread, :map, default: nil
+  attr :composer, :map, default: nil
+  attr :editing, :string, default: nil
+
+  @doc "The attached Walkthrough panel inside a Review Session: Outdated Threads, Walkthrough Threads, and Stepper."
+  @spec walkthrough_panel(map()) :: Phoenix.LiveView.Rendered.t()
+  def walkthrough_panel(assigns) do
+    ~H"""
+    <div class="space-y-4">
+      <AkshuallyWeb.SessionLive.Sections.outdated
+        threads={@wt_threads.outdated}
+        editing={@editing}
+        session={@session}
+      />
+
+      <AkshuallyWeb.SessionLive.WalkthroughThreads.walkthrough_threads
+        threads={@wt_threads.walkthrough}
+        walkthrough={@walkthrough}
+        requested_by_thread={@requested_by_thread}
+        composer={@composer}
+        editing={@editing}
+        session={@session}
+      />
+
+      <WalkthroughView.stepper
+        walkthrough={@walkthrough}
+        active_step_id={@active_step_id}
+        resolved_pointers={@resolved_pointers}
+        session={@session}
+        partitioned={@wt_threads}
+        composer={@composer}
+        editing={@editing}
+      />
+    </div>
+    """
+  end
 
   attr :walkthroughs, :list, required: true
   attr :review_mode, :any, required: true

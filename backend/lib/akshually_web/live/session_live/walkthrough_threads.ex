@@ -65,11 +65,12 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughThreads do
 
   attr :threads, :list, required: true
   attr :walkthrough, Walkthrough, default: nil
+  attr :requested_by_thread, :map, default: nil
   attr :composer, :map, default: nil
   attr :editing, :string, default: nil
   attr :session, Session, required: true
 
-  @doc "Walkthrough-level Threads section with its Composer and Comment on Walkthrough button."
+  @doc "Walkthrough-level Threads section with its Composer, Back-to-Thread link, and Comment on Walkthrough button."
   @spec walkthrough_threads(map()) :: Phoenix.LiveView.Rendered.t()
   def walkthrough_threads(assigns) do
     open? = Reviewing.outcome(assigns.session) == nil
@@ -79,8 +80,20 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughThreads do
 
     ~H"""
     <section :if={@walkthrough} id="walkthrough-threads" class="flex flex-col gap-1">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-base-content/70">Walkthrough</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-semibold text-base-content/70">Walkthrough</h2>
+          <button
+            :if={@requested_by_thread}
+            type="button"
+            data-back-to-thread={Reviewing.thread_id(@requested_by_thread)}
+            class="btn btn-ghost btn-xs"
+            phx-click="jump_to_thread"
+            phx-value-id={@requested_by_thread.id}
+          >
+            Back to {Reviewing.thread_id(@requested_by_thread)}
+          </button>
+        </div>
         <button
           :if={@open?}
           type="button"

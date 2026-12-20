@@ -71,8 +71,13 @@ fn round_markdown(round: &Round, pr: Option<&str>) -> String {
 fn thread_markdown(out: &mut String, thread: &Thread) {
     let outdated = if thread.outdated { " · Outdated" } else { "" };
     let reopened = if thread.reopened { " · Reopened" } else { "" };
+    let walkthrough_requested = if thread.walkthrough_requested { " · Walkthrough requested" } else { "" };
     let pull_request = thread.pull_request.as_ref().map(|m| format!("{} · ", m.pull_request_name)).unwrap_or_default();
-    let _ = writeln!(out, "\n## {} · {pull_request}{}{outdated}{reopened}", thread.id, thread.anchor);
+    let _ = writeln!(
+        out,
+        "\n## {} · {pull_request}{}{outdated}{reopened}{walkthrough_requested}",
+        thread.id, thread.anchor
+    );
     if thread.reopened {
         out.push_str("\nThe human reopened this Thread: it isn't dealt with yet.\n");
     }
@@ -98,7 +103,10 @@ fn thread_markdown(out: &mut String, thread: &Thread) {
         _ => {}
     }
     for comment in &thread.comments {
-        let _ = writeln!(out, "\n{}", comment.body.trim_end());
+        let body = comment.body.trim_end();
+        if !body.is_empty() {
+            let _ = writeln!(out, "\n{body}");
+        }
         if let (Some(code), Anchor::Lines { .. }) = (&comment.suggestion, &thread.anchor) {
             let _ = writeln!(out, "\nSuggested change to {}:\n", thread.anchor);
             code_block(out, code);

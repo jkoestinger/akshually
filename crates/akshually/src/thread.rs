@@ -146,6 +146,9 @@ pub struct Thread {
     /// without a new Comment.
     #[serde(default)]
     pub reopened: bool,
+    /// The human asked for a Walkthrough at this Anchor via "Ask for walkthrough".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walkthrough_requested: bool,
     /// Which Pull Request of a Stack it is on, in a Round handed to the agent.
     #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<PullRequestMark>,

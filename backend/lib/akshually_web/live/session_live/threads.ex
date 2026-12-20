@@ -218,6 +218,10 @@ defmodule AkshuallyWeb.SessionLive.Threads do
 
   defp join_remote(_loading_or_failed, _replies, _replying, _session), do: []
 
+  defp partition_thread(%{kind: kind}, _view, acc)
+       when kind in [:walkthrough, :step, :step_lines],
+       do: acc
+
   defp partition_thread(%{outdated: true} = thread, _view, acc),
     do: %{acc | outdated: [thread | acc.outdated]}
 

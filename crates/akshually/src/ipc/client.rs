@@ -102,6 +102,7 @@ impl Connection {
             review: None,
             pr: None,
             id: None,
+            thread: None,
             walkthrough,
         };
         self.wait(request, deliver)
@@ -114,6 +115,7 @@ impl Connection {
         cwd: &Path,
         pr: Option<&str>,
         id: Option<&str>,
+        thread: Option<&str>,
         walkthrough: serde_json::Value,
     ) -> Result<String, ClientError> {
         #[derive(serde::Deserialize)]
@@ -126,6 +128,7 @@ impl Connection {
             review: Some(true),
             pr: pr.map(Into::into),
             id: id.map(Into::into),
+            thread: thread.map(Into::into),
             walkthrough: Some(walkthrough),
         };
         self.call::<Attached>(request).map(|a| a.walkthrough)

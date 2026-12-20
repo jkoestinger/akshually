@@ -289,3 +289,39 @@ fn reply_resolve_and_walkthrough_support_session_flag() {
     assert_eq!(requests[1], request("resolve", json!({ "cwd": cwd, "session": "sess-77", "thread": "T1" })));
     assert_eq!(requests[2], request("walkthrough", json!({ "cwd": cwd, "session": "sess-77", "walkthrough": doc })));
 }
+
+#[test]
+fn walkthrough_review_supports_thread_flag_and_rejects_thread_with_id() {
+    let app = FakeApp::answering(vec![("walkthrough", Answer::Ok(json!({ "walkthrough": "W1" })))]);
+    let (_dir, cwd) = working_dir();
+    let doc = valid_doc();
+    let file = cwd.join("targeted.json");
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+
+    let out = app.run(&cwd, &["walkthrough", "--review", "--thread", "T3", file.to_str().unwrap()]);
+    assert_eq!(stdout_of(&out), "W1\n");
+
+    let out = finish_with_stdin(
+        app.akshually(&cwd, &["walkthrough", "--review", "--pr", PR_URL, "--thread", "T4", "-"]),
+        serde_json::to_string(&doc).unwrap().as_bytes(),
+    );
+    assert_eq!(stdout_of(&out), "W1\n");
+
+    // Combining --thread and --id is a usage error (exit 2) without calling the app.
+    let bad = app
+        .akshually(&cwd, &["walkthrough", "--review", "--thread", "T1", "--id", "W1", file.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(EXIT_USAGE));
+
+    app.wait_for_connections(2);
+    let requests = app.requests();
+    assert_eq!(
+        requests[0],
+        request("walkthrough", json!({ "cwd": cwd, "review": true, "thread": "T3", "walkthrough": doc }))
+    );
+    assert_eq!(
+        requests[1],
+        request("walkthrough", json!({ "cwd": cwd, "review": true, "pr": PR_URL, "thread": "T4", "walkthrough": doc }))
+    );
+}

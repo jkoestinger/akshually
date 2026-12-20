@@ -114,6 +114,17 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
     end
   end
 
+  @doc "Expands surrounding context lines above or below the code pointer at string `index`."
+  @spec expand_pointer_param(socket(), String.t(), String.t()) :: socket()
+  def expand_pointer_param(socket, index, direction) do
+    dir = if direction == "above", do: :above, else: :below
+
+    case Integer.parse(index) do
+      {idx, ""} when idx >= 0 -> expand_pointer(socket, idx, dir)
+      _invalid -> socket
+    end
+  end
+
   @doc "Expands surrounding context lines above or below the code pointer at `index`."
   @spec expand_pointer(socket(), non_neg_integer(), :above | :below) :: socket()
   def expand_pointer(socket, index, direction) when direction in [:above, :below] do

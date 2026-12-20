@@ -371,10 +371,17 @@ defmodule Akshually.Socket.Connection do
     do: {:error, :bad_request, "`walkthrough --review` needs a `cwd` or a `pr`"}
 
   defp walkthrough_review_opts(request) do
-    case request["id"] do
+    with {:ok, id_opt} <- optional_string_opt(request, "id", :id),
+         {:ok, thread_opt} <- optional_string_opt(request, "thread", :thread) do
+      {:ok, id_opt ++ thread_opt}
+    end
+  end
+
+  defp optional_string_opt(request, key, opt_key) do
+    case request[key] do
       nil -> {:ok, []}
-      id when is_binary(id) -> {:ok, [id: id]}
-      _other -> {:error, :bad_request, "`id` must be a string"}
+      val when is_binary(val) -> {:ok, [{opt_key, val}]}
+      _other -> {:error, :bad_request, "`#{key}` must be a string"}
     end
   end
 

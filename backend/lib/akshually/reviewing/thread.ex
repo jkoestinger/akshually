@@ -27,7 +27,7 @@ defmodule Akshually.Reviewing.Thread do
     table "threads"
     repo Akshually.Repo
     # So the migration can add the columns to a table that already holds Threads.
-    migration_defaults outdated: "false", reopened: "false"
+    migration_defaults outdated: "false", reopened: "false", walkthrough_requested: "false"
   end
 
   actions do
@@ -121,6 +121,7 @@ defmodule Akshually.Reviewing.Thread do
 
       # Who writes the opening Comment: the agent's is a co-Reviewer's Draft for the human to keep.
       argument :by, :atom, default: :human, constraints: [one_of: [:human, :agent]]
+      argument :walkthrough_requested, :boolean, default: false
       change Changes.StartThread
     end
   end
@@ -168,6 +169,9 @@ defmodule Akshually.Reviewing.Thread do
     # Whether its Anchor no longer exists in the Changeset: it keeps its last Anchor and its
     # excerpt. Set by `reanchor`.
     attribute :outdated, :boolean, allow_nil?: false, default: false, public?: true
+
+    # The human started this Thread via "Ask for walkthrough" to request a Walkthrough from the agent.
+    attribute :walkthrough_requested, :boolean, allow_nil?: false, default: false, public?: true
 
     # The Forge's id of the Thread this one replies in, on a Pull Request: such a Thread holds
     # only the human's reply Drafts, and the Forge's own Comments are shown from the Forge.

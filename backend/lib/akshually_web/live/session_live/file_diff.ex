@@ -38,6 +38,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
      |> assign_new(:viewed?, fn -> false end)
      |> assign_new(:generation, fn -> nil end)
      |> assign_new(:view, fn -> :full end)
+     |> assign_new(:walkthroughs_by_thread, fn -> %{} end)
      |> assign(assigns)
      |> start_folded()}
   end
@@ -91,8 +92,13 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         thread={thread}
         editing={@editing}
         open?={@open?}
+        linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
       />
-      <.composer :if={file_composer?(@composer)} anchor={@composer.anchor} />
+      <.composer
+        :if={file_composer?(@composer)}
+        anchor={@composer.anchor}
+        walkthrough_request?={Map.get(@composer, :walkthrough_request?, false)}
+      />
       <div :if={!@folded} class="contents">
         <p :if={@file.binary?} class="px-3 py-2 text-sm text-base-content/70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
@@ -101,6 +107,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
           thread={thread}
           editing={@editing}
           open?={@open?}
+          linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
         />
         <div
           :if={state(@file, @coloured, @rendered) == "waiting"}
@@ -127,6 +134,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
               numbers={{line.old, line.new}}
               editing={@editing}
               open?={@open?}
+              walkthroughs_by_thread={@walkthroughs_by_thread}
             />
           <% end %>
         </div>
@@ -149,6 +157,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
               numbers={{row_old(row), row_new(row)}}
               editing={@editing}
               open?={@open?}
+              walkthroughs_by_thread={@walkthroughs_by_thread}
               sbs?
             />
           <% end %>
@@ -240,6 +249,17 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         >
           Comment on file
         </button>
+        <button
+          :if={@open?}
+          type="button"
+          class="btn btn-ghost btn-xs"
+          phx-click="ask_walkthrough_on_file"
+          phx-value-path={@file.path}
+          data-file-walkthrough={@file.path}
+          data-snap-header
+        >
+          Ask for walkthrough
+        </button>
         <.labelled_control
           type="checkbox"
           class="gap-1 text-xs"
@@ -280,6 +300,7 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :numbers, :any, required: true, doc: "the old and new line numbers it follows"
   attr :editing, :string, default: nil
   attr :open?, :boolean, default: true
+  attr :walkthroughs_by_thread, :map, default: %{}
   attr :sbs?, :boolean, default: false, doc: "side by side: a Thread is under its own side"
 
   defp annotations(%{sbs?: true} = assigns) do
@@ -288,10 +309,18 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
     ~H"""
     <div :if={@threads != [] or @composer_here?} data-annotations class="viewer-row">
       <div :for={thread <- @threads} class={"annot-#{thread.side}"}>
-        <.thread thread={thread} editing={@editing} open?={@open?} />
+        <.thread
+          thread={thread}
+          editing={@editing}
+          open?={@open?}
+          linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
+        />
       </div>
       <div :if={@composer_here?} class={"annot-#{@composer.anchor.side}"}>
-        <.composer anchor={@composer.anchor} />
+        <.composer
+          anchor={@composer.anchor}
+          walkthrough_request?={Map.get(@composer, :walkthrough_request?, false)}
+        />
       </div>
     </div>
     """
@@ -299,8 +328,18 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
 
   defp annotations(assigns) do
     ~H"""
-    <.thread :for={thread <- @threads} thread={thread} editing={@editing} open?={@open?} />
-    <.composer :if={composer_after?(@composer, @numbers)} anchor={@composer.anchor} />
+    <.thread
+      :for={thread <- @threads}
+      thread={thread}
+      editing={@editing}
+      open?={@open?}
+      linked_walkthroughs={Map.get(@walkthroughs_by_thread, Map.get(thread, :id), [])}
+    />
+    <.composer
+      :if={composer_after?(@composer, @numbers)}
+      anchor={@composer.anchor}
+      walkthrough_request?={Map.get(@composer, :walkthrough_request?, false)}
+    />
     """
   end
 

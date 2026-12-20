@@ -215,4 +215,78 @@ defmodule Akshually.E2E.CliWalkthroughTest do
     {:ok, _} = Reviewing.abandon(Reviewing.get_session!(session.id))
     assert Task.await(round2_cli, 10_000) == {"Closed.\n", 0}
   end
+
+  test "Ask for walkthrough flows through review Round, links via --review --thread T1, and handles Review Walkthrough Threads",
+       %{dir: dir, repo: repo} do
+    env = E2E.no_launch_env(dir)
+    TestRepo.commit!(repo, "Initial")
+    TestRepo.git!(repo, ["checkout", "-q", "-b", "feature"])
+    TestRepo.write!(repo, "lib/auth.ex", "defmodule Auth do\n  def ok, do: :changed\nend\n")
+
+    # Round 1: human asks for a walkthrough on lib/auth.ex and hands over.
+    review1 = Task.async(fn -> E2E.cli(repo, ["review"], env) end)
+
+    session =
+      Poll.until("human Turn on local Review Session", fn ->
+        case Reviewing.list_sessions!() do
+          [%{turn: :human} = s] -> s
+          _ -> nil
+        end
+      end)
+
+    {:ok, t1} =
+      Reviewing.request_walkthrough(
+        session,
+        %{kind: :file, path: "lib/auth.ex"},
+        "Explain ok/0 change"
+      )
+
+    {:ok, _round1} = Reviewing.hand_over_round(session)
+
+    assert {out, 0} = Task.await(review1, 10_000)
+    assert out =~ "## T1 · lib/auth.ex, whole file · Walkthrough requested"
+    assert out =~ "Explain ok/0 change"
+
+    # Agent attaches a targeted Walkthrough linked to T1 and replies to T1.
+    wt_path = write_doc(repo, "targeted.json", sample_doc())
+
+    assert {"W1\n", 0} =
+             E2E.cli(repo, ["walkthrough", "--review", "--thread", "T1", wt_path], env)
+
+    assert [%{requested_by_thread_id: thread_id}] = Reviewing.walkthroughs(session)
+    assert thread_id == t1.id
+
+    assert {"", 0} = E2E.cli(repo, ["reply", "T1", "Attached W1 for you."], env)
+    assert {"", 0} = E2E.cli(repo, ["resolve", "T1"], env)
+
+    # Round 2: agent waits via review --format json, human asks a Walkthrough Thread, agent resolves it.
+    review2 = Task.async(fn -> E2E.cli(repo, ["review", "--format", "json"], env) end)
+
+    Poll.until("human Turn for Round 2", fn ->
+      Reviewing.turn(Reviewing.get_session!(session.id)) == :human
+    end)
+
+    {:ok, _t2} =
+      Reviewing.start_thread(
+        session,
+        %{kind: :step, walkthrough: "W1", step: "entry"},
+        "Clarify entry"
+      )
+
+    {:ok, _round2} = Reviewing.hand_over_round(session)
+
+    assert {json_out, 0} = Task.await(review2, 10_000)
+    decoded = Jason.decode!(json_out)
+    assert decoded["outcome"] == "round"
+    assert decoded["number"] == 2
+
+    assert [
+             %{
+               "id" => "T2",
+               "anchor" => %{"kind" => "step", "walkthrough" => "W1", "step" => "entry"}
+             }
+           ] = decoded["threads"]
+
+    assert {"", 0} = E2E.cli(repo, ["resolve", "T2"], env)
+  end
 end

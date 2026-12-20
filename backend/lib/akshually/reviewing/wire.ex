@@ -48,6 +48,7 @@ defmodule Akshually.Reviewing.Wire do
         |> put_if(:resolved, thread.resolved_by)
         |> put_if(:reopened, thread.reopened_round_id == round.id || nil)
         |> put_if(:outdated, thread.outdated || nil)
+        |> put_if(:walkthrough_requested, thread.walkthrough_requested || nil)
       end
 
     %{outcome: :round, number: number, threads: threads}

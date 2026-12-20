@@ -61,6 +61,8 @@ pub(crate) enum Request {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         walkthrough: Option<serde_json::Value>,
     },
     /// The co-Reviewer adds a Draft at `anchor` on the Pull Request `pr`, or without one on

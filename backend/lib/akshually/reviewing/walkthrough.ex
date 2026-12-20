@@ -14,10 +14,15 @@ defmodule Akshually.Reviewing.Walkthrough do
 
   alias Akshually.Reviewing.Session
   alias Akshually.Reviewing.Step
+  alias Akshually.Reviewing.Thread
 
   sqlite do
     table "walkthroughs"
     repo Akshually.Repo
+
+    references do
+      reference :requested_by_thread, on_delete: :nilify
+    end
   end
 
   actions do
@@ -25,7 +30,7 @@ defmodule Akshually.Reviewing.Walkthrough do
 
     create :create do
       description "Creates a Walkthrough attached to a Session."
-      accept [:session_id, :number, :title, :summary]
+      accept [:session_id, :number, :title, :summary, :requested_by_thread_id]
     end
 
     update :revise do
@@ -47,6 +52,7 @@ defmodule Akshually.Reviewing.Walkthrough do
 
   relationships do
     belongs_to :session, Session, allow_nil?: false, public?: true
+    belongs_to :requested_by_thread, Thread, allow_nil?: true, public?: true
     has_many :steps, Step, sort: [position: :asc]
   end
 
