@@ -78,6 +78,45 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.LayoutTest do
     end
   end
 
+  describe "line_counts/1" do
+    test "counts added and removed lines and ignores other line kinds" do
+      file = %FileDiff{
+        path: "a.ex",
+        lines: [
+          line(:hunk, "@@ -1,3 +1,4 @@"),
+          line(:context, "keep", 1, 1),
+          line(:removed, "old", 2, nil),
+          line(:added, "new 1", nil, 2),
+          line(:added, "new 2", nil, 3),
+          line(:note, "\\ No newline at end of file"),
+          line(:expand, "")
+        ]
+      }
+
+      assert Layout.line_counts(file) == %{added: 2, removed: 1}
+    end
+
+    test "returns nil for binary files and files with no added or removed lines" do
+      assert Layout.line_counts(%FileDiff{path: "img.png", binary?: true, lines: [line(:added)]}) ==
+               nil
+
+      assert Layout.line_counts(%FileDiff{path: "empty.txt", lines: []}) == nil
+
+      assert Layout.line_counts(%FileDiff{
+               path: "renamed.ex",
+               lines: [line(:context, "same", 1, 1)]
+             }) == nil
+    end
+
+    test "returns counts when only one side changed" do
+      added_only = %FileDiff{path: "new.ex", status: :added, lines: [line(:added), line(:added)]}
+      removed_only = %FileDiff{path: "old.ex", status: :deleted, lines: [line(:removed)]}
+
+      assert Layout.line_counts(added_only) == %{added: 2, removed: 0}
+      assert Layout.line_counts(removed_only) == %{added: 0, removed: 1}
+    end
+  end
+
   describe "marked/2" do
     test "attaches each line's 0-based Search mark or nil" do
       lines = [line(:context, "a", 1, 1), line(:added, "b", nil, 2), line(:removed, "c", 2, nil)]

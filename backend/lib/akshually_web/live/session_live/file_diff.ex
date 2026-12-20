@@ -235,6 +235,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   attr :target, :any, required: true, doc: "the File, which folds itself"
 
   defp file_header(assigns) do
+    assigns = assign(assigns, :counts, line_counts(assigns.file))
+
     ~H"""
     <h2
       data-file-header
@@ -258,8 +260,12 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
       {@file.path}
       <span :if={@file.status != :modified} class="badge badge-sm">{@file.status}</span>
       <span :if={@file.generated?} class="badge badge-sm badge-outline">Generated file</span>
-      <span :if={large?(@file) and not @file.generated?} class="badge badge-sm badge-outline">
+      <span :if={not @file.generated? and large?(@file)} class="badge badge-sm badge-outline">
         Large file
+      </span>
+      <span :if={@counts} data-line-counts class="flex items-center gap-1 font-mono">
+        <span :if={@counts.added > 0} class="text-success">+{@counts.added}</span>
+        <span :if={@counts.removed > 0} class="text-error">-{@counts.removed}</span>
       </span>
       <span class="ml-auto flex items-center gap-2 font-sans">
         <button

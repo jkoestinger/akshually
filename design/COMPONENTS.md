@@ -57,7 +57,7 @@ Seen on [`renders/molecules.png`](renders/molecules.png).
 | Labelled control | A Checkbox or Radio with its label: Viewed on a file, a Verdict in the Publish dialog. | call `AkshuallyWeb.CoreComponents.labelled_control/1` (Viewed, and the Verdicts in `AkshuallyWeb.SessionLive.PublishDialog`) |
 | Sidebar row | A Session in the Sidebar: its name, repository or title, and Badges for whose Turn it is or how it ended. | private `AkshuallyWeb.SessionLive.Sidebar.sidebar_row/1` |
 | Flash | A message in the Window's corner: an Alert with an icon, the message, an optional title and a close button. | call `AkshuallyWeb.CoreComponents.flash/1` |
-| File header | The sticky header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, Rendered or Diff, Comment on file, Viewed. | private `AkshuallyWeb.SessionLive.FileDiff.file_header/1` |
+| File header | The sticky header of a file in the Changeset: fold button, path, status and Generated or Large file Badges, per-file `+N` / `-M` line counts, Rendered or Diff, Comment on file, Viewed. | private `AkshuallyWeb.SessionLive.FileDiff.file_header/1` |
 | Draft card | A Draft in the Publish dialog: a `base-200` Card with where the Draft is, its Markdown body and its `base-100` suggestion Code excerpt (with `bg-base-100` markdown `<pre>` blocks). | private `AkshuallyWeb.SessionLive.PublishDialog.draft_card/1` |
 | Shortcut row | A Kbd and what it does, in the Shortcuts dialog. | private `AkshuallyWeb.SessionLive.ReadingAids.shortcut_row/1` |
 | Diff line | One line of a file in the stacked layout: Gutter, Line buttons and Code text; context, added, removed, hunk header and note. | private `AkshuallyWeb.SessionLive.FileDiff.diff_line/1` |
