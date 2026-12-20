@@ -106,53 +106,84 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.LayoutTest do
     end
   end
 
-  describe "hits/2 and hit?/2" do
-    test "restricts old-side hits in :since_last_round view and disables both when closed" do
+  describe "hits/2" do
+    test "is false when the Session is closed" do
       assert Layout.hits(false, :full) == false
       assert Layout.hits(false, :since_last_round) == false
-      assert Layout.hits(true, :since_last_round) == :new_only
-      assert Layout.hits(true, :full) == true
+    end
 
+    test "is :new_only when open in :since_last_round view" do
+      assert Layout.hits(true, :since_last_round) == :new_only
+    end
+
+    test "is true when open in :full view" do
+      assert Layout.hits(true, :full) == true
+    end
+  end
+
+  describe "hit?/2" do
+    test "is false for both sides when hits are disabled" do
       refute Layout.hit?(false, "old")
       refute Layout.hit?(false, "new")
+    end
+
+    test "allows only the new side when hits are :new_only" do
       refute Layout.hit?(:new_only, "old")
       assert Layout.hit?(:new_only, "new")
+    end
+
+    test "allows both sides when hits are enabled" do
       assert Layout.hit?(true, "old")
       assert Layout.hit?(true, "new")
     end
   end
 
-  describe "side/1 and number/1" do
-    test "maps removed lines to old, added and context to new, and hunks or notes to nil" do
-      removed = line(:removed, "a", 12, nil)
-      added = line(:added, "b", nil, 15)
-      context = line(:context, "c", 13, 16)
-      hunk = line(:hunk, "@@ -12,1 +15,1 @@")
-      note = line(:note, "\\ No newline at end of file")
+  describe "side/1" do
+    test "maps removed lines to old" do
+      assert Layout.side(line(:removed, "a", 12, nil)) == "old"
+    end
 
-      assert Layout.side(removed) == "old"
-      assert Layout.number(removed) == 12
+    test "maps added and context lines to new" do
+      assert Layout.side(line(:added, "b", nil, 15)) == "new"
+      assert Layout.side(line(:context, "c", 13, 16)) == "new"
+    end
 
-      assert Layout.side(added) == "new"
-      assert Layout.number(added) == 15
-
-      assert Layout.side(context) == "new"
-      assert Layout.number(context) == 16
-
-      assert Layout.side(hunk) == nil
-      assert Layout.number(hunk) == nil
-      assert Layout.side(note) == nil
-      assert Layout.number(note) == nil
+    test "returns nil for hunks and notes" do
+      assert Layout.side(line(:hunk, "@@ -12,1 +15,1 @@")) == nil
+      assert Layout.side(line(:note, "\\ No newline at end of file")) == nil
     end
   end
 
-  describe "gutter/1 and cell_gutter/2" do
-    test "formats 4-character padded line numbers and markers, and empty string for hunks" do
+  describe "number/1" do
+    test "returns the old line number for removed lines" do
+      assert Layout.number(line(:removed, "a", 12, nil)) == 12
+    end
+
+    test "returns the new line number for added and context lines" do
+      assert Layout.number(line(:added, "b", nil, 15)) == 15
+      assert Layout.number(line(:context, "c", 13, 16)) == 16
+    end
+
+    test "returns nil for hunks and notes" do
+      assert Layout.number(line(:hunk, "@@ -12,1 +15,1 @@")) == nil
+      assert Layout.number(line(:note, "\\ No newline at end of file")) == nil
+    end
+  end
+
+  describe "gutter/1" do
+    test "formats 4-character padded line numbers and markers for diff lines" do
       assert Layout.gutter(line(:added, "a", nil, 7)) == "        7 +"
       assert Layout.gutter(line(:removed, "a", 42, nil)) == "  42      -"
       assert Layout.gutter(line(:context, "a", 100, 105)) == " 100  105  "
-      assert Layout.gutter(line(:hunk, "@@")) == ""
+    end
 
+    test "returns an empty string for hunk lines" do
+      assert Layout.gutter(line(:hunk, "@@")) == ""
+    end
+  end
+
+  describe "cell_gutter/2" do
+    test "formats the single-side line number and marker for a side-by-side cell" do
       assert Layout.cell_gutter(line(:removed, "a", 42, nil), "old") == "  42 -"
       assert Layout.cell_gutter(line(:added, "a", nil, 7), "new") == "   7 +"
       assert Layout.cell_gutter(line(:context, "a", 100, 105), "old") == " 100  "
@@ -160,18 +191,34 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.LayoutTest do
     end
   end
 
-  describe "row_old/1 and row_new/1" do
-    test "extracts side-by-side row line numbers and returns nil for full rows or empty cells" do
+  describe "row_old/1" do
+    test "returns the left cell's old line number" do
       left = line(:removed, "a", 4, nil)
       right = line(:added, "b", nil, 9)
 
-      assert Layout.row_old({:full, line(:hunk, "@@")}) == nil
-      assert Layout.row_new({:full, line(:hunk, "@@")}) == nil
-
       assert Layout.row_old({left, right}) == 4
-      assert Layout.row_new({left, right}) == 9
+    end
 
+    test "returns nil for full rows or an empty left cell" do
+      right = line(:added, "b", nil, 9)
+
+      assert Layout.row_old({:full, line(:hunk, "@@")}) == nil
       assert Layout.row_old({nil, right}) == nil
+    end
+  end
+
+  describe "row_new/1" do
+    test "returns the right cell's new line number" do
+      left = line(:removed, "a", 4, nil)
+      right = line(:added, "b", nil, 9)
+
+      assert Layout.row_new({left, right}) == 9
+    end
+
+    test "returns nil for full rows or an empty right cell" do
+      left = line(:removed, "a", 4, nil)
+
+      assert Layout.row_new({:full, line(:hunk, "@@")}) == nil
       assert Layout.row_new({left, nil}) == nil
     end
   end
@@ -259,8 +306,8 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.LayoutTest do
     end
   end
 
-  describe "selected?/4 and line_selected?/3" do
-    test "matches multi-line composer ranges only on the matching path and side" do
+  describe "selected?/4" do
+    test "is true for lines inside the composer's inclusive range on the matching path and side" do
       composer = %{anchor: %{path: "a.ex", side: :new, start: 10, end: 12}}
 
       refute Layout.selected?(composer, "a.ex", "new", 9)
@@ -268,13 +315,28 @@ defmodule AkshuallyWeb.SessionLive.FileDiff.LayoutTest do
       assert Layout.selected?(composer, "a.ex", "new", 11)
       assert Layout.selected?(composer, "a.ex", "new", 12)
       refute Layout.selected?(composer, "a.ex", "new", 13)
+    end
+
+    test "is false for a different side, different path, nil line number, or nil composer" do
+      composer = %{anchor: %{path: "a.ex", side: :new, start: 10, end: 12}}
 
       refute Layout.selected?(composer, "a.ex", "old", 11)
       refute Layout.selected?(composer, "other.ex", "new", 11)
       refute Layout.selected?(composer, "a.ex", "new", nil)
       refute Layout.selected?(nil, "a.ex", "new", 11)
+    end
+  end
+
+  describe "line_selected?/3" do
+    test "matches a diff line whose side and number fall within the composer's range" do
+      composer = %{anchor: %{path: "a.ex", side: :new, start: 10, end: 12}}
 
       assert Layout.line_selected?(composer, "a.ex", line(:context, "x", 5, 11))
+    end
+
+    test "rejects a diff line on the wrong side or wrong path" do
+      composer = %{anchor: %{path: "a.ex", side: :new, start: 10, end: 12}}
+
       refute Layout.line_selected?(composer, "a.ex", line(:removed, "x", 11, nil))
       refute Layout.line_selected?(composer, "other.ex", line(:added, "x", nil, 11))
     end

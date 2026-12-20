@@ -45,7 +45,7 @@ defmodule AkshuallyWeb.SessionLive.ThreadsTest do
   end
 
   describe "visitable/2" do
-    test "includes unresolved file Threads before line Threads of the same file" do
+    test "orders unresolved file Threads before line Threads of the same file" do
       cs = changeset(["a.ex", "b.ex"])
 
       threads = [
@@ -69,7 +69,7 @@ defmodule AkshuallyWeb.SessionLive.ThreadsTest do
              ]
     end
 
-    test "excludes review Threads, resolved or outdated file Threads, and files absent from the Changeset" do
+    test "excludes review Threads, resolved or outdated Threads, and files absent from the Changeset" do
       cs = changeset(["a.ex"])
 
       threads = [
@@ -87,54 +87,113 @@ defmodule AkshuallyWeb.SessionLive.ThreadsTest do
   end
 
   describe "dom_id/1" do
-    test "formats local and remote Thread DOM ids" do
+    test "formats a local Thread DOM id" do
       assert Threads.dom_id(%{id: "abc"}) == "thread-abc"
+    end
+
+    test "formats a remote Thread DOM id" do
       assert Threads.dom_id(%RemoteThread{id: "PRT_1"}) == "remote-thread-PRT_1"
     end
   end
 
   describe "thread_to_visit/4" do
-    test "advances, wraps, and steps backward across local and remote Threads" do
+    test "returns nil when there are no Threads" do
+      assert Threads.thread_to_visit([], :next, nil, nil) == nil
+    end
+
+    test "visits the first Thread when moving forward with no starting point" do
       first = file_thread("local-1", "a.ex")
       second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
-      threads = [first, second]
 
-      assert Threads.thread_to_visit([], :next, nil, nil) == nil
-      assert Threads.thread_to_visit(threads, :next, nil, nil) == first
-      assert Threads.thread_to_visit(threads, :next, "thread-local-1", nil) == first
-      assert Threads.thread_to_visit(threads, :next, "thread-local-1", "thread-local-1") == second
+      result = Threads.thread_to_visit([first, second], :next, nil, nil)
 
-      assert Threads.thread_to_visit(threads, :next, "remote-thread-PRT_2", "remote-thread-PRT_2") ==
-               first
-
-      assert Threads.thread_to_visit(threads, :previous, nil, nil) == second
-      assert Threads.thread_to_visit(threads, :previous, "thread-local-1", nil) == second
-      assert Threads.thread_to_visit(threads, :previous, "remote-thread-PRT_2", nil) == first
+      assert result == first
     end
-  end
 
-  describe "placed/2" do
-    test "keeps all Threads in :full view and drops old-side Threads in other views" do
-      old_line = line_thread("old", "a.ex", 3, side: :old)
-      new_line = line_thread("new", "a.ex", 4, side: :new)
-      whole_file = file_thread("file", "a.ex", side: nil)
-      threads = [old_line, new_line, whole_file]
+    test "visits the starting Thread when moving forward and not already visiting it" do
+      first = file_thread("local-1", "a.ex")
+      second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
 
-      assert Enum.map(Threads.placed(threads, :full), & &1.id) == ["old", "new", "file"]
+      result = Threads.thread_to_visit([first, second], :next, "thread-local-1", nil)
 
-      assert Enum.map(Threads.placed(threads, :since_last_round), & &1.id) == ["new", "file"]
-      assert Enum.map(Threads.placed(threads, :whole_branch), & &1.id) == ["new", "file"]
+      assert result == first
+    end
+
+    test "advances to the next Thread when already visiting the starting Thread" do
+      first = file_thread("local-1", "a.ex")
+      second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
+
+      result = Threads.thread_to_visit([first, second], :next, "thread-local-1", "thread-local-1")
+
+      assert result == second
+    end
+
+    test "wraps to the first Thread when advancing past the last" do
+      first = file_thread("local-1", "a.ex")
+      second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
+
+      result =
+        Threads.thread_to_visit(
+          [first, second],
+          :next,
+          "remote-thread-PRT_2",
+          "remote-thread-PRT_2"
+        )
+
+      assert result == first
+    end
+
+    test "visits the last Thread when moving backward with no starting point" do
+      first = file_thread("local-1", "a.ex")
+      second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
+
+      result = Threads.thread_to_visit([first, second], :previous, nil, nil)
+
+      assert result == second
+    end
+
+    test "wraps to the last Thread when moving backward from the first" do
+      first = file_thread("local-1", "a.ex")
+      second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
+
+      result = Threads.thread_to_visit([first, second], :previous, "thread-local-1", nil)
+
+      assert result == second
+    end
+
+    test "steps to the preceding Thread when moving backward" do
+      first = file_thread("local-1", "a.ex")
+      second = %RemoteThread{id: "PRT_2", kind: :file, path: "b.ex"}
+
+      result = Threads.thread_to_visit([first, second], :previous, "remote-thread-PRT_2", nil)
+
+      assert result == first
     end
   end
 
   describe "editing_in/2" do
-    test "returns the editing Comment id when present in local comments or remote drafts" do
+    test "returns nil when no Comment is being edited" do
+      local = Map.put(file_thread("t1", "a.ex"), :comments, [%{id: "c1"}])
+
+      assert Threads.editing_in(nil, [local]) == nil
+    end
+
+    test "returns the editing id when present in a local Thread's Comments" do
+      local = Map.put(file_thread("t1", "a.ex"), :comments, [%{id: "c1"}])
+
+      assert Threads.editing_in("c1", [local]) == "c1"
+    end
+
+    test "returns the editing id when present in a remote Thread's Drafts" do
+      remote = %RemoteThread{id: "PRT_1", kind: :file, path: "a.ex", drafts: [%{id: "d1"}]}
+
+      assert Threads.editing_in("d1", [remote]) == "d1"
+    end
+
+    test "returns nil when the editing id is absent from the Threads" do
       local = Map.put(file_thread("t1", "a.ex"), :comments, [%{id: "c1"}])
       remote = %RemoteThread{id: "PRT_1", kind: :file, path: "a.ex", drafts: [%{id: "d1"}]}
 
-      assert Threads.editing_in(nil, [local, remote]) == nil
-      assert Threads.editing_in("c1", [local, remote]) == "c1"
-      assert Threads.editing_in("d1", [local, remote]) == "d1"
       assert Threads.editing_in("other", [local, remote]) == nil
     end
   end
@@ -187,16 +246,36 @@ defmodule AkshuallyWeb.SessionLive.ThreadsTest do
       assert joined_remote.resolution == :resolve
     end
 
-    test "applies view placement to diff Threads while keeping old-side Outdated Threads" do
+    test "keeps old-side diff Threads in :full view" do
       session = %Session{source: :local, ending: nil}
       old_active = line_thread("old-active", "a.ex", 3, side: :old)
       new_active = line_thread("new-active", "a.ex", 4, side: :new)
+      whole_file = file_thread("file", "a.ex", side: nil)
+
+      projected =
+        Threads.project(%{
+          threads: [old_active, new_active, whole_file],
+          remote_threads: AsyncResult.loading(),
+          replies: [],
+          replying: nil,
+          session: session,
+          view: :full
+        })
+
+      assert Enum.map(projected.by_file["a.ex"], & &1.id) == ["old-active", "new-active", "file"]
+    end
+
+    test "drops old-side diff Threads in :since_last_round view while keeping Outdated Threads" do
+      session = %Session{source: :local, ending: nil}
+      old_active = line_thread("old-active", "a.ex", 3, side: :old)
+      new_active = line_thread("new-active", "a.ex", 4, side: :new)
+      whole_file = file_thread("file", "a.ex", side: nil)
       old_outdated = line_thread("old-outdated", "a.ex", 2, side: :old, outdated: true)
       general = %{id: "g1", kind: :review, path: nil, side: nil, outdated: false}
 
       projected =
         Threads.project(%{
-          threads: [old_active, new_active, old_outdated, general],
+          threads: [old_active, new_active, whole_file, old_outdated, general],
           remote_threads: AsyncResult.loading(),
           replies: [],
           replying: nil,
@@ -206,7 +285,26 @@ defmodule AkshuallyWeb.SessionLive.ThreadsTest do
 
       assert Enum.map(projected.general, & &1.id) == ["g1"]
       assert Enum.map(projected.outdated, & &1.id) == ["old-outdated"]
-      assert Enum.map(projected.by_file["a.ex"], & &1.id) == ["new-active"]
+      assert Enum.map(projected.by_file["a.ex"], & &1.id) == ["new-active", "file"]
+    end
+
+    test "drops old-side diff Threads in :whole_branch view while keeping new-side and file Threads" do
+      session = %Session{source: :local, ending: nil}
+      old_active = line_thread("old-active", "a.ex", 3, side: :old)
+      new_active = line_thread("new-active", "a.ex", 4, side: :new)
+      whole_file = file_thread("file", "a.ex", side: nil)
+
+      projected =
+        Threads.project(%{
+          threads: [old_active, new_active, whole_file],
+          remote_threads: AsyncResult.loading(),
+          replies: [],
+          replying: nil,
+          session: session,
+          view: :whole_branch
+        })
+
+      assert Enum.map(projected.by_file["a.ex"], & &1.id) == ["new-active", "file"]
     end
 
     test "marks remote Threads not repliable when the Session has ended" do

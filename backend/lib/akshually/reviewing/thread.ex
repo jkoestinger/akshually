@@ -20,7 +20,6 @@ defmodule Akshually.Reviewing.Thread do
 
   alias Akshually.Reviewing.Changes
   alias Akshually.Reviewing.Comment
-  alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.Session
 
   sqlite do
@@ -102,16 +101,7 @@ defmodule Akshually.Reviewing.Thread do
       description "What Publish does to this Forge Thread's Resolved state: nothing (`nil`) when the human wants what the Forge has."
       require_atomic? false
       argument :resolution, :atom, constraints: [one_of: [:resolve, :reopen]]
-
-      change fn changeset, _context ->
-        Ash.Changeset.before_action(changeset, fn changeset ->
-          case ConversationRules.check_open(changeset.data.session_id) do
-            :ok -> changeset
-            {:error, message} -> Ash.Changeset.add_error(changeset, message)
-          end
-        end)
-      end
-
+      change Changes.CheckSessionOpen
       change set_attribute(:forge_resolution, arg(:resolution))
     end
 

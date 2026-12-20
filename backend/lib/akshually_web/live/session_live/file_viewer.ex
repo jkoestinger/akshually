@@ -87,6 +87,14 @@ defmodule AkshuallyWeb.SessionLive.FileViewer do
     socket
   end
 
+  def coloured(
+        %{assigns: %{generation: current}} = socket,
+        _path,
+        {:ok, {generation, {:error, _reason}}}
+      )
+      when generation != current,
+      do: socket
+
   def coloured(socket, path, _failed) do
     socket
     |> assign(:requested, MapSet.delete(socket.assigns.requested, path))
@@ -133,6 +141,14 @@ defmodule AkshuallyWeb.SessionLive.FileViewer do
       socket
     end
   end
+
+  def rendered(
+        %{assigns: %{generation: current}} = socket,
+        _path,
+        {:ok, {generation, {:error, _reason}}}
+      )
+      when generation != current,
+      do: socket
 
   def rendered(socket, path, _failed) do
     put_flash(socket, :error, "can't render #{path}")

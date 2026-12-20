@@ -19,6 +19,7 @@ defmodule Akshually.Reviewing.Publish do
   alias Akshually.Reviewing.ConversationRules
   alias Akshually.Reviewing.PullRequests
   alias Akshually.Reviewing.Session
+  alias Akshually.Reviewing.Sessions
   alias Akshually.Reviewing.Thread
 
   defmodule Plan do
@@ -156,9 +157,7 @@ defmodule Akshually.Reviewing.Publish do
       # The Forge has the review: failing here would make a retry send it twice, so the
       # failure is logged with the review's page and the Publish counts as done.
       {:error, error} ->
-        Logger.error(
-          "published to #{url} but can't record it: #{PullRequests.error_message(error)}"
-        )
+        Logger.error("published to #{url} but can't record it: #{Sessions.error_message(error)}")
 
         {:ok, session}
     end
@@ -264,7 +263,7 @@ defmodule Akshually.Reviewing.Publish do
   defp sort_thread(thread, drafts, _on_forge) do
     [opening | _] = thread.comments
 
-    if ConversationRules.draft?(opening) and opening.author == :human and not thread.outdated,
+    if ConversationRules.draft?(opening) and not thread.outdated,
       do: {:kept, {thread, [opening]}},
       else: {:discarded, {thread, drafts}}
   end
@@ -272,8 +271,8 @@ defmodule Akshually.Reviewing.Publish do
   defp review(verdict, summary, kept, resolutions) do
     initial = %Review{
       verdict: verdict,
-      resolve: Enum.map(Map.get(resolutions, :resolve, []), & &1.forge_id),
-      reopen: Enum.map(Map.get(resolutions, :reopen, []), & &1.forge_id)
+      resolve: Enum.map(resolutions.resolve, & &1.forge_id),
+      reopen: Enum.map(resolutions.reopen, & &1.forge_id)
     }
 
     {comments, replies, notes} = Enum.reduce(kept, {[], [], []}, &add/2)

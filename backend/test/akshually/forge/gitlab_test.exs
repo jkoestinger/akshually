@@ -299,6 +299,18 @@ defmodule Akshually.Forge.GitLabTest do
       assert message =~ "lib/b.rs"
     end
 
+    test "rejects a multi-page x-next-page cycle", ctx do
+      Mock.route(ctx.server, "GET", @mr <> "/diffs", fn %{query: query} ->
+        if query =~ "page=2",
+          do: {200, [{"x-next-page", "1"}], []},
+          else: {200, [{"x-next-page", "2"}], []}
+      end)
+
+      result = GitLab.changeset(ctx.host, ctx.pr)
+
+      assert {:error, {:unexpected, _host, "a page link loops"}} = result
+    end
+
     test "reads each side's whole text when asked: the merge-base for old, the head for new",
          ctx do
       raw = fn path, ref, text ->

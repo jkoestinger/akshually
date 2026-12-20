@@ -184,15 +184,6 @@ defmodule AkshuallyWeb.SessionLive.Threads do
   end
 
   @doc """
-  The Threads the view shows in the diff. Threads are anchored in the Changeset since the
-  Session base (or the whole of the work), so only their new-side lines are the same in the
-  changes since the last Round and in the whole branch, whose old side is not the same code.
-  """
-  @spec placed([map()], view()) :: [map()]
-  def placed(threads, :full), do: threads
-  def placed(threads, view), do: Enum.filter(threads, &placed?(&1, view))
-
-  @doc """
   Returns `editing` when one of `threads` holds the Comment being edited, or `nil` otherwise,
   so editing one Comment does not redraw every file.
   """

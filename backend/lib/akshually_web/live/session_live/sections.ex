@@ -208,21 +208,25 @@ defmodule AkshuallyWeb.SessionLive.Sections do
         There are no changes to review.
       </p>
       <.live_component
-        :for={file <- changeset.files}
+        :for={{file, file_threads} <- file_entries(changeset.files, @threads_by_file)}
         module={FileDiff}
         id={FileViewer.component_id(file.path)}
         file={file}
         layout={@diff_layout}
         generation={@generation}
         view={@view}
-        threads={Map.get(@threads_by_file, file.path, [])}
+        threads={file_threads}
         composer={composer_in(@composer, file.path)}
-        editing={Threads.editing_in(@editing, Map.get(@threads_by_file, file.path, []))}
+        editing={Threads.editing_in(@editing, file_threads)}
         open?={reviewable?(@session)}
         viewed?={FileViewer.viewed?(@viewed, file.path)}
       />
     </.async_result>
     """
+  end
+
+  defp file_entries(files, threads_by_file) do
+    Enum.map(files, &{&1, Map.get(threads_by_file, &1.path, [])})
   end
 
   # Whether the Session passes the Turn to an agent: local work always, a Pull Request once a

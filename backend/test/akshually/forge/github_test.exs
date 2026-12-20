@@ -253,6 +253,21 @@ defmodule Akshually.Forge.GitHubTest do
                GitHub.changeset(ctx.host, ctx.pr)
     end
 
+    test "rejects a multi-page link cycle", ctx do
+      page_1 = "#{ctx.server.url}/repos/acme/web/pulls/482/files?per_page=100"
+      page_2 = "#{ctx.server.url}/repos/acme/web/pulls/482/files?per_page=100&page=2"
+
+      Mock.route(ctx.server, "GET", "/repos/acme/web/pulls/482/files", fn %{query: query} ->
+        if query =~ "page=2",
+          do: {200, [{"link", ~s(<#{page_1}>; rel="next")}], []},
+          else: {200, [{"link", ~s(<#{page_2}>; rel="next")}], []}
+      end)
+
+      result = GitHub.changeset(ctx.host, ctx.pr)
+
+      assert {:error, {:unexpected, _host, "a page link loops"}} = result
+    end
+
     test "says a file it can't download is an error, and doesn't raise", ctx do
       Mock.route(ctx.server, "GET", "/repos/acme/web/contents/lib.rs", {404, [], %{}})
       {:ok, changeset} = GitHub.changeset(ctx.host, ctx.pr)

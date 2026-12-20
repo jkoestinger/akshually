@@ -192,7 +192,8 @@ defmodule Akshually.Forge.Http do
           PullRequest.t(),
           (response(), String.t() -> next_page())
         ) :: {:ok, [term()]} | {:error, Forge.reason()}
-  def paginate(ctx, url, pr, next_page), do: do_paginate(ctx, url, pr, next_page, [])
+  def paginate(ctx, url, pr, next_page),
+    do: do_paginate(ctx, url, pr, next_page, MapSet.new([url]), [])
 
   @doc """
   Downloads the raw text of `path` on `pr` from `url` with optional extra `headers`. Returns
@@ -250,21 +251,29 @@ defmodule Akshually.Forge.Http do
   def host_pr(%Host{} = host),
     do: %PullRequest{host: host.host, repo: "user", number: 0}
 
-  defp do_paginate(ctx, url, pr, next_page, acc) do
+  defp do_paginate(ctx, url, pr, next_page, seen, acc) do
     with {:ok, response} <- request(ctx, :get, url),
          {:ok, page} when is_list(page) <- decode(ctx, response, not_found(ctx, pr)) do
-      acc = [page | acc]
-
-      case next_page.(response, url) do
-        {:next, next_url} -> do_paginate(ctx, next_url, pr, next_page, acc)
-        :done -> {:ok, acc |> Enum.reverse() |> Enum.concat()}
-        {:error, _reason} = error -> error
-      end
+      continue_paginate(next_page.(response, url), ctx, pr, next_page, seen, [page | acc])
     else
       {:ok, _not_a_list} -> {:error, {:unexpected, ctx.host, "a page that is not a list"}}
       {:error, _reason} = error -> error
     end
   end
+
+  defp continue_paginate({:next, next_url}, ctx, pr, next_page, seen, acc) do
+    if MapSet.member?(seen, next_url) do
+      {:error, {:unexpected, ctx.host, "a page link loops"}}
+    else
+      do_paginate(ctx, next_url, pr, next_page, MapSet.put(seen, next_url), acc)
+    end
+  end
+
+  defp continue_paginate(:done, _ctx, _pr, _next_page, _seen, acc),
+    do: {:ok, acc |> Enum.reverse() |> Enum.concat()}
+
+  defp continue_paginate({:error, _reason} = error, _ctx, _pr, _next_page, _seen, _acc),
+    do: error
 
   defp api_base(%Host{api_base: base}, _default) when is_binary(base),
     do: String.trim_trailing(base, "/")
