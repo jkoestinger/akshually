@@ -82,8 +82,10 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughThreads do
     ~H"""
     <section :if={@walkthrough} id="walkthrough-threads" class="flex flex-col gap-1">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <h2 class="text-sm font-semibold text-base-content/70">Walkthrough</h2>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 class="min-w-0 break-words text-sm font-semibold text-base-content/70">
+            {@walkthrough.title}
+          </h2>
           <button
             :if={@requested_by_thread}
             type="button"

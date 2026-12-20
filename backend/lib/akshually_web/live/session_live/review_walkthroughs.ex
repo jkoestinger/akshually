@@ -1,7 +1,7 @@
 defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   @moduledoc """
   Attached Walkthrough coordination for Review Sessions in `AkshuallyWeb.SessionLive.Show`:
-  the sidebar view switcher between Diff and each attached Walkthrough (`W1`, `W2`, …),
+  the horizontal view switcher between Diff and each attached Walkthrough (`W1`, `W2`, …),
   Round 1 overview Walkthrough default landing vs. Round 2+ stay-put, and "View in diff"
   jump navigation.
   """
@@ -239,17 +239,16 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
   attr :walkthroughs, :list, required: true
   attr :review_mode, :any, required: true
 
-  @doc "The Review Session sidebar view switcher between Diff and each attached Walkthrough."
+  @doc "The Review Session horizontal view switcher between Diff and each attached Walkthrough."
   @spec mode_switcher(map()) :: Phoenix.LiveView.Rendered.t()
   def mode_switcher(assigns) do
     ~H"""
-    <aside
+    <nav
       id="review-mode-switcher"
       aria-label="Review views"
-      class="rounded-box border border-base-300 bg-base-100 p-3 self-start"
+      class="rounded-box border border-base-300 bg-base-100 p-3"
     >
-      <h2 class="mb-2 text-sm font-semibold text-base-content/70">Views</h2>
-      <ul class="menu w-full gap-1 p-0">
+      <ul class="flex flex-wrap items-center gap-2">
         <li>
           <button
             type="button"
@@ -257,27 +256,32 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
             aria-current={if @review_mode == :diff, do: "page"}
             phx-click="select_review_view"
             phx-value-view="diff"
-            class={@review_mode == :diff && "menu-active"}
+            class={[
+              "btn btn-sm",
+              if(@review_mode == :diff, do: "btn-active", else: "btn-ghost")
+            ]}
           >
             Diff
           </button>
         </li>
-        <li :for={wt <- @walkthroughs}>
+        <li :for={wt <- @walkthroughs} class="min-w-0 max-w-full">
           <% label = Reviewing.walkthrough_id(wt) %>
           <% visited = Enum.count(wt.steps, & &1.visited) %>
           <% total = length(wt.steps) %>
+          <% active? = @review_mode == {:walkthrough, wt.id} %>
           <button
             type="button"
             data-review-view={label}
-            aria-current={if @review_mode == {:walkthrough, wt.id}, do: "page"}
+            aria-current={if active?, do: "page"}
+            title={wt.title}
             phx-click="select_review_view"
             phx-value-view={label}
             class={[
-              "flex items-center gap-2",
-              @review_mode == {:walkthrough, wt.id} && "menu-active"
+              "btn btn-sm max-w-xs justify-start gap-2",
+              if(active?, do: "btn-active", else: "btn-ghost")
             ]}
           >
-            <span class="font-mono text-xs text-base-content/70">{label}</span>
+            <span class="shrink-0 font-mono text-xs text-base-content/70">{label}</span>
             <span class="min-w-0 truncate">{wt.title}</span>
             <span data-walkthrough-progress class="badge badge-outline badge-xs shrink-0">
               {visited}/{total}
@@ -285,7 +289,7 @@ defmodule AkshuallyWeb.SessionLive.ReviewWalkthroughs do
           </button>
         </li>
       </ul>
-    </aside>
+    </nav>
     """
   end
 

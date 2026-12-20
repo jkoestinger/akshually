@@ -206,12 +206,12 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
       :if={@walkthrough && @active}
       id="walkthrough-stepper"
       phx-hook=".WalkthroughKeys"
-      class="grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]"
+      class="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]"
     >
       <aside
         id="walkthrough-steps"
         aria-label="Walkthrough steps"
-        class="rounded-box border border-base-300 bg-base-100 p-3 self-start"
+        class="min-w-0 rounded-box border border-base-300 bg-base-100 p-3 self-start lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto"
       >
         <div class="mb-2 flex items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-base-content/70">Steps</h2>
@@ -219,8 +219,8 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
             {@visited_count} of {@total_steps}
           </span>
         </div>
-        <ul class="menu w-full gap-1 p-0">
-          <li :for={step <- @steps}>
+        <ul class="flex flex-col gap-1">
+          <li :for={step <- @steps} class="min-w-0">
             <button
               type="button"
               data-step-item={step.step_id}
@@ -229,8 +229,11 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
               phx-click="select_step"
               phx-value-step={step.step_id}
               class={[
-                "flex items-center gap-2 text-left",
-                step.step_id == @active.step_id && "menu-active"
+                "flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-field px-3 py-1.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                if(step.step_id == @active.step_id,
+                  do: "bg-neutral text-neutral-content",
+                  else: "hover:bg-base-content/10"
+                )
               ]}
             >
               <span class="flex size-5 shrink-0 items-center justify-center text-xs font-mono">
@@ -240,7 +243,7 @@ defmodule AkshuallyWeb.SessionLive.WalkthroughView do
                   {step.position}
                 <% end %>
               </span>
-              <span class="min-w-0 truncate">{step.title}</span>
+              <span class="min-w-0 flex-1 whitespace-normal break-words">{step.title}</span>
             </button>
           </li>
         </ul>

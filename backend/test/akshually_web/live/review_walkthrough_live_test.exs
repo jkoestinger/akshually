@@ -113,6 +113,7 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
              "#review-mode-switcher [data-review-view='W1'][aria-current='page']"
            )
 
+    assert has_element?(view, "#walkthrough-threads h2", "Changeset overview")
     assert has_element?(view, "#walkthrough-step h2", "Mental model")
     refute has_element?(view, "#diffs")
 
@@ -134,6 +135,7 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
              "#review-mode-switcher [data-review-view='W2'][aria-current='page']"
            )
 
+    assert has_element?(view, "#walkthrough-threads h2", "Caller deep dive")
     assert has_element?(view, "#walkthrough-step h2", "Caller entry")
 
     # Switch back to W1 and use "View in diff" jump link.
@@ -325,5 +327,65 @@ defmodule AkshuallyWeb.ReviewWalkthroughLiveTest do
 
     # Thread renders once (only under old line 3, not duplicated under new line 3).
     assert length(Regex.scan(~r/id="thread-#{thread.id}"/, html)) == 1
+  end
+
+  test "renders #review-mode-switcher as a horizontal wrapping bar with tooltips and progress, and hides it when no Walkthroughs are attached",
+       %{conn: conn, repo: repo} do
+    {:ok, session} = Reviewing.request_review(repo)
+    :ok = Reviewing.agent_asks_for_review(session)
+
+    # Without attached Walkthroughs, the switcher is omitted and Diff renders normally.
+    {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+    _ = render_async(view)
+    refute has_element?(view, "#review-mode-switcher")
+    assert has_element?(view, "#diffs")
+
+    long_title =
+      "End-to-end authentication token verification and caller propagation across all modules"
+
+    {:ok, {_, _w1}} =
+      Reviewing.attach_walkthrough(repo, %{overview_doc() | "title" => long_title})
+
+    {:ok, {_, _w2}} = Reviewing.attach_walkthrough(repo, deep_dive_doc())
+    _ = render(view)
+
+    # Switcher is a horizontal wrapping bar above the content (not a left sidebar grid).
+    assert has_element?(view, "nav#review-mode-switcher ul.flex-wrap")
+    refute has_element?(view, ".grid #review-mode-switcher")
+
+    # Each Walkthrough tab caps width at max-w-xs, truncates its title, carries full title on hover,
+    # and shows its ID and progress badge.
+    assert has_element?(
+             view,
+             "#review-mode-switcher button.max-w-xs[data-review-view='W1'][title='#{long_title}'] .truncate",
+             long_title
+           )
+
+    assert has_element?(
+             view,
+             "#review-mode-switcher [data-review-view='W1'] [data-walkthrough-progress]",
+             "1/2"
+           )
+
+    assert has_element?(
+             view,
+             "#review-mode-switcher button.max-w-xs[data-review-view='W2'][title='Caller deep dive'] .truncate",
+             "Caller deep dive"
+           )
+
+    assert has_element?(
+             view,
+             "#review-mode-switcher [data-review-view='W2'] [data-walkthrough-progress]",
+             "0/1"
+           )
+
+    # Visiting the second Step updates W1's progress badge in the bar.
+    view |> element("[data-step-nav='next']") |> render_click()
+
+    assert has_element?(
+             view,
+             "#review-mode-switcher [data-review-view='W1'] [data-walkthrough-progress]",
+             "2/2"
+           )
   end
 end
