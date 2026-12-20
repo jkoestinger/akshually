@@ -212,8 +212,8 @@
       "importPath": "",
       "name": "FileDiff.diff_line",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.diff_line/1\nkind is the line's `kind`; hovered and selected come from the pointer and `composer`; search match is `line.mark`.",
-      "template": "<.diff_line line={line} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />"
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.diff_line/1\nkind is the line's `kind`; hovered and selected come from the pointer and `composer`; search match is `line.mark`; expandable hunk and trailing rows delegate to `FileDiff.ExpandRow` with `target`.",
+      "template": "<.diff_line line={line} path={@file.path} open?={hits(@open?, @view)} comment_outside_hunks?={@comment_outside_hunks?} composer={@composer} target={@myself} />"
     },
     {
       "component": "Draft card",
@@ -237,7 +237,7 @@
       "name": "FileDiff",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
       "notes": "LiveComponent: AkshuallyWeb.SessionLive.FileDiff\nThe view variant is state held by the component: folded, rendered, waiting (until the file is near the viewport), binary; the layout is `layout` (stacked or side by side).",
-      "template": "<.live_component\n  module={FileDiff}\n  id={\"file-\" <> file.path}\n  file={file}\n  layout={@diff_layout}\n  generation={@generation}\n  view={@view}\n  threads={file_threads(assigns, file.path)}\n  composer={composer_in(@composer, file.path)}\n  editing={editing_in(@editing, file_threads(assigns, file.path))}\n  open?={reviewable?(@session)}\n  viewed?={Viewing.viewed?(@viewed, file.path)}\n/>"
+      "template": "<.live_component\n  module={FileDiff}\n  id={\"file-\" <> file.path}\n  file={file}\n  layout={@diff_layout}\n  generation={@generation}\n  view={@view}\n  threads={file_threads(assigns, file.path)}\n  composer={composer_in(@composer, file.path)}\n  editing={editing_in(@editing, file_threads(assigns, file.path))}\n  open?={reviewable?(@session)}\n  viewed?={Viewing.viewed?(@viewed, file.path)}\n  comment_outside_hunks?={@comment_outside_hunks?}\n/>"
     },
     {
       "component": "File header",
@@ -487,8 +487,8 @@
       "importPath": "",
       "name": "FileDiff.line_button",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.line_button/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover and focus are that rule's, mapped to nothing.",
-      "template": "<.line_button path={@path} side=\"new\" number={@line.new} />"
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.line_button/1\nIt is a button of the class line-hit (backend/assets/css/app.css); hover and focus are that rule's, mapped to nothing. `expanded?` marks buttons on expanded context lines.",
+      "template": "<.line_button path={@path} side=\"new\" number={@line.new} expanded?={@expanded?} />"
     },
     {
       "component": "Link",
@@ -719,8 +719,8 @@
       "importPath": "",
       "name": "FileDiff.side_by_side_row",
       "source": "backend/lib/akshually_web/live/session_live/file_diff.ex",
-      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1\nDraws each side with the private AkshuallyWeb.SessionLive.FileDiff.cell/1; a hunk header or note across both is a diff_line.",
-      "template": "<.side_by_side_row row={row} path={@file.path} open?={hits(@open?, @view)} composer={@composer} />"
+      "notes": "private: AkshuallyWeb.SessionLive.FileDiff.side_by_side_row/1\nDraws each side with the private AkshuallyWeb.SessionLive.FileDiff.cell/1; a hunk header, trailing expand row, or note across both is a diff_line.",
+      "template": "<.side_by_side_row row={row} path={@file.path} open?={hits(@open?, @view)} comment_outside_hunks?={@comment_outside_hunks?} composer={@composer} target={@myself} />"
     },
     {
       "component": "Sidebar",

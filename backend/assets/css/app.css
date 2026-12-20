@@ -249,14 +249,18 @@
 /* The Thread button stays on the line number, the first visual line, not the whole tall cell (#146). */
 .viewer-sbs .line-hit[data-hit] { bottom: auto; height: var(--viewer-line-h); }
 .viewer-sbs .viewer-row > .viewer-line[data-kind=hunk],
-.viewer-sbs .viewer-row > .viewer-line[data-kind=note] { grid-column: 1 / -1; }
+.viewer-sbs .viewer-row > .viewer-line[data-kind=note],
+.viewer-sbs .viewer-row > .viewer-line[data-kind=expand] { grid-column: 1 / -1; }
 .viewer-sbs .viewer-line[data-kind=empty] { align-self: stretch; background: var(--diff-empty); }
 /* A press on one side selects only that side, so a copy has one side's lines. */
 [data-selecting=old] .viewer-sbs [data-side=new],
 [data-selecting=new] .viewer-sbs [data-side=old] { user-select: none; -webkit-user-select: none; }
 .viewer .viewer-line[data-kind=added] { background: var(--diff-added); }
 .viewer .viewer-line[data-kind=removed] { background: var(--diff-removed); }
-.viewer .viewer-line[data-kind=hunk] { background: var(--diff-hunk); color: var(--diff-gutter); }
+.viewer .viewer-line[data-kind=hunk],
+.viewer .viewer-line[data-kind=expand] { background: var(--diff-hunk); color: var(--diff-gutter); }
+.viewer .viewer-line[data-expandable] { display: flex; align-items: center; }
+.viewer .viewer-line[data-expandable]::before { flex-shrink: 0; }
 .viewer .viewer-line[data-target=true] { background: var(--diff-hunk); }
 
 .viewer [class^="l-keyword"], .viewer [class^="l-tag"], .viewer [class^="l-conditional"],

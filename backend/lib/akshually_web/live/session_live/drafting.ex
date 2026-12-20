@@ -29,11 +29,16 @@ defmodule AkshuallyWeb.SessionLive.Drafting do
   def select_line(%{assigns: %{view: :whole_branch}} = socket, _params),
     do: put_flash(socket, :info, "Show the changes since the Session base to comment on a line")
 
+  # GitHub rejects line comments outside diff hunks, so ignore expanded-line clicks there.
+  def select_line(%{assigns: %{comment_outside_hunks?: false}} = socket, %{"expanded" => "true"}),
+    do: socket
+
   def select_line(socket, params) do
     %{"path" => path, "side" => side, "line" => line} = params
     side = String.to_existing_atom(side)
     line = String.to_integer(line)
     shift? = params["shiftKey"] == true
+    expanded? = params["expanded"] == "true"
 
     pivot =
       case socket.assigns.composer do
@@ -49,7 +54,14 @@ defmodule AkshuallyWeb.SessionLive.Drafting do
       end: max(pivot, line)
     }
 
-    assign(socket, composer: %{anchor: anchor, pivot: pivot}, editing: nil)
+    composer = %{
+      anchor: anchor,
+      pivot: pivot,
+      expanded?: expanded?,
+      generation: socket.assigns[:generation]
+    }
+
+    assign(socket, composer: composer, editing: nil)
   end
 
   @doc "What the human wants of a Thread already on the Forge, which Publish does there."
