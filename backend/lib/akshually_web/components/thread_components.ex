@@ -53,6 +53,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <article
       id={"thread-#{@thread.id}"}
       data-thread={Reviewing.thread_id(@thread)}
+      data-anchor-kind={@thread.kind}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
       <header class="mb-1 flex flex-wrap items-center gap-2 text-xs">
@@ -283,6 +284,7 @@ defmodule AkshuallyWeb.ThreadComponents do
     <article
       id={"remote-thread-#{@thread.id}"}
       data-remote-thread={@thread.id}
+      data-anchor-kind={@thread.kind}
       data-state={state(@thread)}
       class="my-1 min-w-0 break-words rounded-box border border-base-300 bg-base-100 p-3 font-sans text-sm"
     >
