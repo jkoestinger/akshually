@@ -570,9 +570,10 @@ defmodule AkshuallyWeb.PublishLiveTest do
       refute html =~ "<u>"
       refute html =~ "&lt;u&gt;"
       refute html =~ "<script>"
+      refute html =~ "&lt;script&gt;"
     end
 
-    test "spaces multiple Draft comments in the same Thread inside one Draft card", %{view: view} do
+    test "spaces multiple Draft Comments in the same Thread inside one Draft card", %{view: view} do
       view |> element(~s([data-remote-thread="PRT_1"] button), "Reply") |> render_click()
       view |> element(~s(form[id="reply-PRT_1"])) |> render_submit(%{body: "Second **note**."})
 
@@ -586,8 +587,13 @@ defmodule AkshuallyWeb.PublishLiveTest do
 
       assert Enum.count(cards) == 2
 
-      assert has_element?(view, "#publish [data-sent] > div.mt-2 .markdown", "Agreed.")
-      assert has_element?(view, "#publish [data-sent] > div.mt-2 .markdown strong", "note")
+      reply_card = Enum.find(cards, &(LazyHTML.text(&1) =~ "Agreed."))
+      assert reply_card
+      assert reply_card |> LazyHTML.query("[data-sent] > div.mt-2 .markdown") |> Enum.count() == 2
+
+      assert reply_card
+             |> LazyHTML.query("[data-sent] > div.mt-2 .markdown strong")
+             |> LazyHTML.text() == "note"
     end
 
     test "sends the Drafts, the summary and the Verdict as one review and ends the Session as Published",

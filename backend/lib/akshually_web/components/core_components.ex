@@ -136,7 +136,7 @@ defmodule AkshuallyWeb.CoreComponents do
   attr :surface, :string,
     values: ~w(bg-base-200 bg-base-100),
     default: "bg-base-200",
-    doc: "the fill class; `bg-base-100` inside a `bg-base-200` Draft card"
+    doc: "the fill class; `bg-base-100` inside a `bg-base-200` card"
 
   attr :class, :any, default: nil, doc: "its margin or text colour"
 

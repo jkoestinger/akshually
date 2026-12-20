@@ -217,25 +217,26 @@ defmodule AkshuallyWeb.CoReviewLiveTest do
     assert has_element?(view, excerpt, "fn named() {}")
   end
 
-  test "a Draft card's suggestion is a bg-base-100 Code excerpt with no margin of its own", %{
-    view: view
-  } do
+  test "a left-out Draft card's suggestion is a muted bg-base-100 Code excerpt with no margin of its own",
+       %{view: view} do
     view |> element("button", "Publish…") |> render_click()
     render_async(view)
 
-    left_out_excerpt =
+    excerpt =
       ~s(#publish [data-left-out] pre[class="#{@draft_code_excerpt} text-base-content/70"])
 
-    assert has_element?(view, left_out_excerpt, "fn named() {}")
+    assert has_element?(view, excerpt, "fn named() {}")
+  end
 
-    view |> element("#publish button", "Cancel") |> render_click()
+  test "a sent Draft card's suggestion is a full-colour bg-base-100 Code excerpt with no margin of its own",
+       %{view: view} do
     view |> element("[data-thread=T1] button", "Keep") |> render_click()
+
     view |> element("button", "Publish…") |> render_click()
     render_async(view)
 
-    sent_excerpt = ~s(#publish [data-sent] pre[class="#{@draft_code_excerpt}"])
-
-    assert has_element?(view, sent_excerpt, "fn named() {}")
+    excerpt = ~s(#publish [data-sent] pre[class="#{@draft_code_excerpt}"])
+    assert has_element?(view, excerpt, "fn named() {}")
   end
 
   test "Draft cards use bg-base-200 while Thread cards keep bg-base-100", %{view: view} do
