@@ -123,6 +123,7 @@ main() {
 
     if [[ -n $old ]]; then
         say "replaced $old with $new"
+        say "refresh your agent skill with \`akshually agent-help\`"
     else
         say "installed $new"
     fi
