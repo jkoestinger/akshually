@@ -134,3 +134,97 @@ fn walkthrough_validates_schema_upfront_and_exits_2_without_calling_app() {
 
     assert!(app.requests().is_empty(), "invalid walkthroughs must never contact the app");
 }
+
+#[test]
+fn walkthrough_prints_round_markdown_and_json_with_session_and_walkthrough_anchors() {
+    let round_payload = json!({
+        "outcome": "round",
+        "number": 1,
+        "session": "sess-99",
+        "threads": [
+            {
+                "id": "T1",
+                "anchor": { "kind": "walkthrough", "walkthrough": "W1" },
+                "excerpt": "",
+                "comments": [{ "author": "human", "body": "Add an overview", "round": 1 }]
+            },
+            {
+                "id": "T2",
+                "anchor": { "kind": "step", "walkthrough": "W1", "step": "entry" },
+                "excerpt": "Entry point",
+                "comments": [{ "author": "human", "body": "Clarify entry", "round": 1 }]
+            },
+            {
+                "id": "T3",
+                "anchor": {
+                    "kind": "step_lines",
+                    "walkthrough": "W1",
+                    "step": "entry",
+                    "path": "lib/auth.ex",
+                    "start": 2,
+                    "end": 3
+                },
+                "excerpt": "  def ok, do: :ok\n",
+                "comments": [{ "author": "human", "body": "Why ok?", "round": 1 }]
+            }
+        ]
+    });
+
+    let app = FakeApp::answering(vec![
+        ("walkthrough", Answer::Ok(round_payload.clone())),
+        ("walkthrough", Answer::Ok(round_payload.clone())),
+    ]);
+    let (_dir, cwd) = working_dir();
+    let file = cwd.join("walkthrough.json");
+    std::fs::write(&file, serde_json::to_string(&valid_doc()).unwrap()).unwrap();
+
+    let md = app.run(&cwd, &["walkthrough", file.to_str().unwrap()]);
+    let md_out = stdout_of(&md);
+    assert!(md_out.starts_with("# Round 1\n"), "markdown started with: {md_out}");
+    assert!(md_out.contains("Session: sess-99"), "missing Session ID: {md_out}");
+    assert!(md_out.contains("--session sess-99"), "missing --session hint: {md_out}");
+    assert!(md_out.contains("## T1 · Walkthrough W1"), "missing T1 heading: {md_out}");
+    assert!(md_out.contains("## T2 · Walkthrough W1, Step entry"), "missing T2 heading: {md_out}");
+    assert!(
+        md_out.contains("## T3 · Walkthrough W1, Step entry, lib/auth.ex lines 2-3"),
+        "missing T3 heading: {md_out}"
+    );
+    assert!(md_out.contains("def ok, do: :ok"), "missing T3 excerpt: {md_out}");
+
+    let js = app.run(&cwd, &["walkthrough", "--session", "sess-99", "--format", "json"]);
+    let printed: Value = serde_json::from_str(&stdout_of(&js)).expect("stdout is JSON");
+    assert_eq!(printed["outcome"], "round");
+    assert_eq!(printed["session"], "sess-99");
+    assert_eq!(printed["threads"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn reply_resolve_and_walkthrough_support_session_flag() {
+    let app = FakeApp::answering(vec![
+        ("reply", Answer::Ok(json!({}))),
+        ("resolve", Answer::Ok(json!({}))),
+        ("walkthrough", closed_walkthrough("sess-77")),
+    ]);
+    let (_dir, cwd) = working_dir();
+    let file = cwd.join("revised.json");
+    let doc = valid_doc();
+    std::fs::write(&file, serde_json::to_string(&doc).unwrap()).unwrap();
+
+    let out = app.run(&cwd, &["reply", "--session", "sess-77", "T1", "Updated!"]);
+    assert!(out.status.success(), "reply failed: {}", stderr_of(&out));
+
+    let out = app.run(&cwd, &["resolve", "--session", "sess-77", "T1"]);
+    assert!(out.status.success(), "resolve failed: {}", stderr_of(&out));
+
+    let out = app.run(&cwd, &["walkthrough", "--session", "sess-77", file.to_str().unwrap()]);
+    assert_eq!(stdout_of(&out), "Closed.\n");
+
+    app.wait_for_connections(3);
+    let requests = app.requests();
+    assert_eq!(
+        requests[0],
+        request("reply", json!({ "cwd": cwd, "session": "sess-77", "thread": "T1", "body": "Updated!" }))
+    );
+    assert_eq!(requests[1], request("resolve", json!({ "cwd": cwd, "session": "sess-77", "thread": "T1" })));
+    assert_eq!(requests[2], request("walkthrough", json!({ "cwd": cwd, "session": "sess-77", "walkthrough": doc })));
+}

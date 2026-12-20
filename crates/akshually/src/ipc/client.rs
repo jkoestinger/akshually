@@ -138,18 +138,32 @@ impl Connection {
         self.call::<IgnoredAny>(Request::Start { cwd: cwd.to_owned() }).map(drop)
     }
 
-    /// Replies to `thread` in the Session of the Pull Request `pr`, or without one of `cwd`,
+    /// Replies to `thread` in the Session of `session`, `pr`, or without either of `cwd`,
     /// as the agent.
-    pub fn reply(self, cwd: &Path, pr: Option<&str>, thread: &ThreadId, body: &str) -> Result<(), ClientError> {
-        let (cwd, pr, thread, body) = (cwd.to_owned(), pr.map(Into::into), thread.clone(), body.to_owned());
-        self.call::<IgnoredAny>(Request::Reply { cwd, pr, thread, body }).map(drop)
+    pub fn reply(
+        self,
+        cwd: &Path,
+        pr: Option<&str>,
+        session: Option<&str>,
+        thread: &ThreadId,
+        body: &str,
+    ) -> Result<(), ClientError> {
+        let (cwd, pr, session, thread, body) =
+            (cwd.to_owned(), pr.map(Into::into), session.map(Into::into), thread.clone(), body.to_owned());
+        self.call::<IgnoredAny>(Request::Reply { cwd, pr, session, thread, body }).map(drop)
     }
 
-    /// Resolves `thread` in the Session of the Pull Request `pr`, or without one of `cwd`, as
+    /// Resolves `thread` in the Session of `session`, `pr`, or without either of `cwd`, as
     /// the agent.
-    pub fn resolve(self, cwd: &Path, pr: Option<&str>, thread: &ThreadId) -> Result<(), ClientError> {
-        let (cwd, pr, thread) = (cwd.to_owned(), pr.map(Into::into), thread.clone());
-        self.call::<IgnoredAny>(Request::Resolve { cwd, pr, thread }).map(drop)
+    pub fn resolve(
+        self,
+        cwd: &Path,
+        pr: Option<&str>,
+        session: Option<&str>,
+        thread: &ThreadId,
+    ) -> Result<(), ClientError> {
+        let (cwd, pr, session, thread) = (cwd.to_owned(), pr.map(Into::into), session.map(Into::into), thread.clone());
+        self.call::<IgnoredAny>(Request::Resolve { cwd, pr, session, thread }).map(drop)
     }
 
     /// Brings the running app's window up, activated with `activation_token` if given.

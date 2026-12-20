@@ -107,4 +107,120 @@ defmodule Akshually.SocketWalkthroughTest do
     session_id = session.id
     assert %{"ok" => %{"outcome" => "closed", "session" => ^session_id}} = read(again)
   end
+
+  test "delivers Round with session ID and Walkthrough/Step Anchors, supports reply/resolve by session, and revises Steps on reconnect",
+       %{runtime_dir: dir, repo: repo} do
+    sock = open_walkthrough(dir, repo)
+    session = await_walkthrough_session()
+    session_id = session.id
+
+    {:ok, _wt_thread} =
+      Reviewing.start_thread(session, %{kind: :walkthrough, walkthrough: "W1"}, "General note")
+
+    {:ok, _step_thread} =
+      Reviewing.start_thread(
+        session,
+        %{kind: :step, walkthrough: "W1", step: "intro"},
+        "Step question"
+      )
+
+    {:ok, _round} = Reviewing.hand_over_round(session)
+
+    assert %{
+             "v" => @version,
+             "ok" => %{
+               "outcome" => "round",
+               "number" => 1,
+               "session" => ^session_id,
+               "threads" => [
+                 %{"id" => "T1", "anchor" => %{"kind" => "walkthrough", "walkthrough" => "W1"}},
+                 %{
+                   "id" => "T2",
+                   "anchor" => %{"kind" => "step", "walkthrough" => "W1", "step" => "intro"}
+                 }
+               ]
+             }
+           } = read(sock)
+
+    :ok = send_line(sock, %{v: @version, op: "ack"})
+    assert %{"ok" => %{}} = read(sock)
+    :gen_tcp.close(sock)
+
+    # Agent replies to T1 and resolves T2 using session ID
+    reply_sock = connect(dir)
+
+    :ok =
+      send_line(reply_sock, %{
+        v: @version,
+        op: "reply",
+        session: session_id,
+        thread: "T1",
+        body: "Good point!"
+      })
+
+    assert %{"ok" => %{}} = read(reply_sock)
+
+    resolve_sock = connect(dir)
+
+    :ok =
+      send_line(resolve_sock, %{
+        v: @version,
+        op: "resolve",
+        session: session_id,
+        thread: "T2"
+      })
+
+    assert %{"ok" => %{}} = read(resolve_sock)
+
+    # Reconnect with revised Steps: passes Turn back to human and blocks for Closed
+    revised = %{
+      "title" => "Auth flow v2",
+      "steps" => [
+        %{
+          "id" => "intro",
+          "title" => "Entry point (updated)",
+          "body" => "Clarified prose.",
+          "pointers" => [
+            %{"kind" => "file", "path" => "lib/auth.ex", "start_line" => 1, "end_line" => 3}
+          ]
+        }
+      ]
+    }
+
+    reconnect = connect(dir)
+
+    :ok =
+      send_line(reconnect, %{
+        v: @version,
+        op: "walkthrough",
+        cwd: repo,
+        session: session_id,
+        walkthrough: revised
+      })
+
+    Poll.until("human's Turn after walkthrough reconnect", fn ->
+      Reviewing.turn(Reviewing.get_session!(session_id)) == :human
+    end)
+
+    assert Reviewing.walkthrough(Reviewing.get_session!(session_id)).title == "Auth flow v2"
+    assert {:error, :timeout} = :gen_tcp.recv(reconnect, 0, @silence)
+
+    {:ok, _} = Reviewing.abandon(Reviewing.get_session!(session_id))
+    assert %{"ok" => %{"outcome" => "closed", "session" => ^session_id}} = read(reconnect)
+  end
+
+  test "reply and resolve by unknown session return no_session", %{runtime_dir: dir} do
+    sock = connect(dir)
+
+    :ok =
+      send_line(sock, %{
+        v: @version,
+        op: "reply",
+        session: "00000000-0000-0000-0000-000000000000",
+        thread: "T1",
+        body: "hi"
+      })
+
+    assert %{"err" => %{"code" => "no_session"}} = read(sock)
+  end
 end

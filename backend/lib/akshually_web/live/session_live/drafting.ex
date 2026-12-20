@@ -70,9 +70,48 @@ defmodule AkshuallyWeb.SessionLive.Drafting do
     end
   end
 
-  @doc "The human starts a Comment on the whole Review or a whole file."
-  @spec comment_on(socket(), %{kind: :review} | %{kind: :file, path: String.t()}) :: socket()
+  @doc "The human starts a Comment on a Review, file, Walkthrough, or Step Anchor."
+  @spec comment_on(socket(), Reviewing.Anchor.t()) :: socket()
   def comment_on(socket, anchor), do: assign(socket, composer: %{anchor: anchor, pivot: nil})
+
+  @doc "The human picked a line inside a Walkthrough Step's code pointer (Shift extends the range)."
+  @spec select_step_line(socket(), map()) :: socket()
+  def select_step_line(
+        socket,
+        %{
+          "walkthrough" => wt,
+          "step" => step_id,
+          "path" => path,
+          "line" => line
+        } = params
+      ) do
+    line = String.to_integer(line)
+    shift? = params["shiftKey"] == true
+
+    pivot =
+      case socket.assigns.composer do
+        %{
+          anchor: %{kind: :step_lines, walkthrough: ^wt, step: ^step_id, path: ^path},
+          pivot: pivot
+        }
+        when shift? ->
+          pivot
+
+        _other ->
+          line
+      end
+
+    anchor = %{
+      kind: :step_lines,
+      walkthrough: wt,
+      step: step_id,
+      path: path,
+      start: min(pivot, line),
+      end: max(pivot, line)
+    }
+
+    assign(socket, composer: %{anchor: anchor, pivot: pivot}, editing: nil)
+  end
 
   @doc "The human gave up the Comment being written."
   @spec cancel_composer(socket()) :: socket()

@@ -32,6 +32,15 @@ defmodule Akshually.Reviewing.Step do
       accept []
       change set_attribute(:visited, true)
     end
+
+    update :revise do
+      description "Updates a Step's position, title, prose, and code pointers while keeping its stable `step_id` and `visited` state."
+      accept [:position, :title, :body, :pointers]
+    end
+
+    destroy :remove do
+      description "Removes a Step omitted from a Walkthrough revision."
+    end
   end
 
   attributes do

@@ -236,6 +236,8 @@ defmodule Akshually.Reviewing.Publish do
   defp sort(threads, on_forge) do
     sorted =
       for thread <- threads,
+          # Walkthrough Threads stay strictly private between human and agent (ADR 0006).
+          thread.kind not in [:walkthrough, :step, :step_lines],
           drafts =
             Enum.filter(
               thread.comments,

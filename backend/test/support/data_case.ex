@@ -21,10 +21,10 @@ defmodule Akshually.DataCase do
     Enum.each(
       [
         "viewed_files",
-        "steps",
-        "walkthroughs",
         "comments",
         "threads",
+        "steps",
+        "walkthroughs",
         "rounds",
         "reviews",
         "sessions",

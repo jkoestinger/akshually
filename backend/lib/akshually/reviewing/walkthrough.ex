@@ -27,6 +27,11 @@ defmodule Akshually.Reviewing.Walkthrough do
       description "Creates a Walkthrough attached to a Session."
       accept [:session_id, :number, :title, :summary]
     end
+
+    update :revise do
+      description "Updates a Walkthrough's title and summary during a Step revision."
+      accept [:title, :summary]
+    end
   end
 
   attributes do

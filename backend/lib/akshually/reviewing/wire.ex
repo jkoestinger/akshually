@@ -31,7 +31,9 @@ defmodule Akshually.Reviewing.Wire do
   Threads, in the shape the CLI reads (`Outcome::Round`).
   """
   @spec round(Round.t()) :: map()
-  def round(%Round{number: number} = round) do
+  def round(%Round{number: number, session_id: session_id} = round) do
+    session = Reviewing.get_session!(session_id)
+
     threads =
       for {thread, comments} <- Reviewing.round_threads(round) do
         base = %{
@@ -49,6 +51,7 @@ defmodule Akshually.Reviewing.Wire do
       end
 
     %{outcome: :round, number: number, threads: threads}
+    |> put_if(:session, if(session.source == :walkthrough, do: session.id))
   end
 
   defp comment(%Comment{} = comment, round) do
