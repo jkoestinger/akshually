@@ -20,6 +20,13 @@ defmodule AkshuallyWeb.SidebarTest do
   defp row(session), do: ~s(#sidebar a[data-session="#{session.id}"])
   defp marked(session), do: row(session) <> ~s([data-attention="true"])
 
+  defp row_ids(html) do
+    html
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#sidebar a[data-session]")
+    |> LazyHTML.attribute("data-session")
+  end
+
   # The pages hear of a change a moment after it is made.
   defp eventually(view, what, fun), do: Poll.until(what, fn -> fun.(render(view)) end)
 
@@ -77,6 +84,34 @@ defmodule AkshuallyWeb.SidebarTest do
       assert has_element?(view, ~s(#{row(one)}.menu-active span.opacity-70), one.repo)
       refute has_element?(view, ~s(#{row(one)} [class~="text-base-content/70"]))
     end
+
+    test "list newly opened Sessions above older ones", %{conn: conn} do
+      one = open_session!()
+      two = open_session!()
+      three = open_session!()
+
+      {:ok, _view, html} = live(conn, ~p"/sessions/#{one.id}")
+
+      assert row_ids(html) == [three.id, two.id, one.id]
+    end
+
+    test "keep their order when a Round is handed over or a Turn changes", %{conn: conn} do
+      one = open_session!()
+      two = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{two.id}")
+
+      agent_turn!(one)
+
+      eventually(view, "the agent's Turn", fn _html ->
+        has_element?(view, row(one), "Agent's Turn")
+      end)
+
+      assert row_ids(render(view)) == [two.id, one.id]
+
+      {:ok, _} = Reviewing.give_turn_to_human(one)
+      eventually(view, "the attention mark", &(&1 =~ ~s(data-attention="true")))
+      assert row_ids(render(view)) == [two.id, one.id]
+    end
   end
 
   describe "attention" do
@@ -109,14 +144,14 @@ defmodule AkshuallyWeb.SidebarTest do
   end
 
   describe "Sessions coming and going" do
-    test "a new Session appears without a reload", %{conn: conn} do
+    test "a new Session appears at the top without a reload", %{conn: conn} do
       one = open_session!()
       {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
 
       two = open_session!()
 
       eventually(view, "the new row", &(&1 =~ two.id))
-      assert has_element?(view, row(two))
+      assert row_ids(render(view)) == [two.id, one.id]
     end
 
     test "a Session whose end the agent got leaves the sidebar", %{conn: conn} do
@@ -131,15 +166,44 @@ defmodule AkshuallyWeb.SidebarTest do
       eventually(view, "the row to go", &(not (&1 =~ two.id)))
     end
 
-    test "the Session shown going gives way to another", %{conn: conn} do
+    test "the Session shown going gives way to the newest remaining ready Session", %{conn: conn} do
       one = open_session!()
       two = open_session!()
-      {:ok, view, _html} = live(conn, ~p"/sessions/#{one.id}")
-      {:ok, ended} = Reviewing.approve(one)
+      {:ok, _, _} = live(conn, ~p"/sessions/#{one.id}")
+      {:ok, _, _} = live(conn, ~p"/sessions/#{two.id}")
+      three = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{three.id}")
+      refute has_element?(view, marked(one))
+      refute has_element?(view, marked(two))
 
+      {:ok, ended} = Reviewing.approve(three)
       {:ok, _} = Reviewing.acknowledge(ended)
 
       assert_redirect(view, ~p"/sessions/#{two.id}")
+    end
+
+    test "the Session shown going prefers the newest remaining Session needing attention",
+         %{conn: conn} do
+      first_marked = agent_turn!(open_session!())
+      second_marked = agent_turn!(open_session!())
+      unmarked_newest = open_session!()
+      {:ok, _viewed, _html} = live(conn, ~p"/sessions/#{unmarked_newest.id}")
+      shown = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{shown.id}")
+
+      {:ok, _} = Reviewing.give_turn_to_human(first_marked)
+      {:ok, _} = Reviewing.give_turn_to_human(second_marked)
+
+      eventually(view, "both attention marks", fn _html ->
+        has_element?(view, marked(first_marked)) and has_element?(view, marked(second_marked))
+      end)
+
+      refute has_element?(view, marked(unmarked_newest))
+
+      {:ok, ended} = Reviewing.approve(shown)
+      {:ok, _} = Reviewing.acknowledge(ended)
+
+      assert_redirect(view, ~p"/sessions/#{second_marked.id}")
     end
 
     test "the last Session shown going gives way to the empty Window", %{conn: conn} do
@@ -176,11 +240,33 @@ defmodule AkshuallyWeb.SidebarTest do
       assert_redirect(view, ~p"/sessions/#{session.id}")
     end
 
-    test "shows a Session at once when there is one", %{conn: conn} do
-      session = open_session!()
+    test "shows the newest ready Session at once when several are open", %{conn: conn} do
+      older = open_session!()
+      newer = open_session!()
+      {:ok, _, _} = live(conn, ~p"/sessions/#{older.id}")
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{newer.id}")
+      refute has_element?(view, marked(older))
+      refute has_element?(view, marked(newer))
 
       assert {:error, {:live_redirect, %{to: to}}} = live(conn, ~p"/")
-      assert to == ~p"/sessions/#{session.id}"
+      assert to == ~p"/sessions/#{newer.id}"
+    end
+
+    test "shows the newest Session needing attention when several are open", %{conn: conn} do
+      first_marked = agent_turn!(open_session!())
+      second_marked = agent_turn!(open_session!())
+      unmarked_newest = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{unmarked_newest.id}")
+
+      {:ok, _} = Reviewing.give_turn_to_human(first_marked)
+      {:ok, _} = Reviewing.give_turn_to_human(second_marked)
+
+      eventually(view, "both attention marks", fn _html ->
+        has_element?(view, marked(first_marked)) and has_element?(view, marked(second_marked))
+      end)
+
+      assert {:error, {:live_redirect, %{to: to}}} = live(conn, ~p"/")
+      assert to == ~p"/sessions/#{second_marked.id}"
     end
   end
 

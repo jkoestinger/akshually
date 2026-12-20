@@ -72,7 +72,7 @@ defmodule Akshually.Reviewing.Session do
     read :listed do
       description "The Sessions the Window lists: every one the agent hasn't acknowledged the end of."
       filter expr(is_nil(acknowledged_at))
-      prepare build(sort: [inserted_at: :asc, id: :asc])
+      prepare build(sort: [inserted_at: :desc, id: :desc])
     end
 
     create :open do
