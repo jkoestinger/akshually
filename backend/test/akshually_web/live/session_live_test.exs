@@ -295,19 +295,86 @@ defmodule AkshuallyWeb.SessionLiveTest do
       assert has_element?(view, ~s([data-thread="T1"]), "README.md, old line 1")
     end
 
-    test "on a file or on the Review shows together above the diff", %{view: view} do
+    test "on the Review shows in General, while on a file opens its composer and shows under that file's header",
+         %{view: view} do
       view |> element("button", "Comment on the Review") |> render_click()
+      assert has_element?(view, "#general #composer")
+      refute has_element?(view, "#diffs #composer")
       comment(view, "Add a changelog entry.")
+
       view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+      assert has_element?(view, ~s([data-file="lib.rs"] > h2 + form#composer))
+      refute has_element?(view, "#general #composer")
       comment(view, "Split this file.")
 
-      html = render(view)
-      [general, diff] = String.split(html, ~s(id="diffs"), parts: 2)
+      assert has_element?(view, ~s(#general [data-thread="T1"]), "Add a changelog entry.")
+      refute has_element?(view, ~s(#diffs [data-thread="T1"]))
 
-      assert general =~ "Add a changelog entry."
-      assert general =~ "Split this file."
-      refute diff =~ "Add a changelog entry."
-      refute diff =~ "Split this file."
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] > h2 + article[data-thread="T2"]),
+               "Split this file."
+             )
+
+      refute has_element?(view, ~s(#general [data-thread="T2"]))
+    end
+
+    test "puts existing file Threads above an open file composer and above the diff body", %{
+      view: view
+    } do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+      comment(view, "First file note.")
+
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] > h2 + article[data-thread="T1"] + form#composer)
+             )
+
+      section_html = view |> element(~s([data-file="lib.rs"])) |> render()
+      {thread_at, _} = :binary.match(section_html, "First file note.")
+      {composer_at, _} = :binary.match(section_html, ~s(id="composer"))
+      {viewer_at, _} = :binary.match(section_html, ~s(class="viewer))
+      assert thread_at < composer_at and composer_at < viewer_at
+    end
+
+    test "edits a Draft inside a file Thread under its file header", %{view: view} do
+      view |> element(~s(button[data-file-comment="lib.rs"])) |> render_click()
+      comment(view, "Original note.")
+
+      view
+      |> element(~s([data-file="lib.rs"] [data-thread="T1"] button), "Edit")
+      |> render_click()
+
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] [data-thread="T1"] form[id^="edit-"])
+             )
+
+      view |> element(~s(form[id^="edit-"])) |> render_submit(%{body: "Updated note."})
+
+      assert has_element?(view, ~s([data-file="lib.rs"] [data-thread="T1"]), "Updated note.")
+    end
+
+    test "renders a file Thread and composer above the Binary file notice", %{
+      conn: conn,
+      repo: repo
+    } do
+      File.write!(Path.join(repo, "logo.bin"), <<0, 1, 2, 255, 0, 0>>)
+      {:ok, session} = Reviewing.request_review(repo)
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
+      render_async(view)
+
+      view |> element(~s(button[data-file-comment="logo.bin"])) |> render_click()
+      comment(view, "Too large.")
+      view |> element(~s(button[data-file-comment="logo.bin"])) |> render_click()
+
+      section_html = view |> element(~s([data-file="logo.bin"])) |> render()
+      {thread_at, _} = :binary.match(section_html, "Too large.")
+      {composer_at, _} = :binary.match(section_html, ~s(id="composer"))
+      {binary_at, _} = :binary.match(section_html, "Binary file")
+      assert thread_at < composer_at and composer_at < binary_at
     end
 
     test "an empty Comment is refused and the composer stays", %{view: view} do

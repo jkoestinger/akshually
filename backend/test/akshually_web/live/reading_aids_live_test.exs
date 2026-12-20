@@ -285,6 +285,27 @@ defmodule AkshuallyWeb.ReadingAidsLiveTest do
       assert has_element?(view, ~s([data-viewed-toggle="Cargo.lock"][checked]))
     end
 
+    test "visits a file Thread before the file's line Threads without unfolding a folded file",
+         %{conn: conn, session: session, threads: t} do
+      {:ok, file_thread} =
+        Reviewing.start_thread(session, %{kind: :file, path: "Cargo.lock"}, "Whole lockfile.")
+
+      view = open_all(conn, session)
+      assert folded?(view, "Cargo.lock")
+
+      visit(view, "next")
+
+      file_id = dom_id(file_thread)
+      assert_push_event(view, "visit_thread", %{id: ^file_id})
+      assert folded?(view, "Cargo.lock")
+
+      visit(view, "next", file_id)
+
+      line_id = dom_id(t.lock)
+      assert_push_event(view, "visit_thread", %{id: ^line_id})
+      refute folded?(view, "Cargo.lock")
+    end
+
     test "does nothing when no Thread is unresolved", %{conn: conn, session: session, threads: t} do
       for thread <- Map.values(t), do: {:ok, _} = Reviewing.resolve_thread(thread)
       view = open_all(conn, session)

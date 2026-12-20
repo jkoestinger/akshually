@@ -92,6 +92,13 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
         viewed?={@viewed?}
         target={@myself}
       />
+      <.thread
+        :for={thread <- whole_file_threads(@threads)}
+        thread={thread}
+        editing={@editing}
+        open?={@open?}
+      />
+      <.composer :if={file_composer?(@composer)} anchor={@composer.anchor} />
       <div :if={!@folded} class="contents">
         <p :if={@file.binary?} class="px-3 py-2 text-sm text-base-content/70">Binary file</p>
         <%!-- Until the lines are shown, there is no line to put a Thread after. --%>
@@ -480,14 +487,24 @@ defmodule AkshuallyWeb.SessionLive.FileDiff do
   defp row_new({:full, _line}), do: nil
   defp row_new({_left, right}), do: right && right.new
 
+  defp whole_file_threads(threads), do: Enum.filter(threads, &(&1.kind == :file))
+
+  defp file_composer?(%{anchor: %{kind: :file}}), do: true
+  defp file_composer?(_composer), do: false
+
   defp after_numbers(threads, old, new) do
-    Enum.filter(threads, &(&1.end_line == number_on(%{old: old, new: new}, &1.side)))
+    Enum.filter(
+      threads,
+      &(&1.kind == :lines and &1.end_line == number_on(%{old: old, new: new}, &1.side))
+    )
   end
 
-  # A Rendered view has no lines to put a Thread after, and is not drawn with Threads.
+  # A Rendered view has no lines to put a line Thread after, so line Threads are not shown in it.
   defp shown_above(_threads, _coloured, rendered) when rendered != nil, do: []
-  defp shown_above(threads, nil, _rendered), do: threads
-  defp shown_above(threads, coloured, _rendered), do: unplaced(threads, coloured)
+  defp shown_above(threads, nil, _rendered), do: Enum.filter(threads, &(&1.kind == :lines))
+
+  defp shown_above(threads, coloured, _rendered),
+    do: threads |> Enum.filter(&(&1.kind == :lines)) |> unplaced(coloured)
 
   # Threads whose last line isn't in the diff (outside its hunks) show above the lines.
   defp unplaced(threads, coloured) do

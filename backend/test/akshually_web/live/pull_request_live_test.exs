@@ -159,11 +159,20 @@ defmodule AkshuallyWeb.PullRequestLiveTest do
       refute has_element?(view, ~s([data-remote-thread="PRT_1"] details))
     end
 
-    test "shows a Thread on a whole file among the General ones", %{conn: conn, session: session} do
+    test "shows a Thread on a whole file under its file header, not in General", %{
+      conn: conn,
+      session: session
+    } do
       {:ok, view, _html} = live(conn, ~p"/sessions/#{session.id}")
       render_async(view)
 
-      assert has_element?(view, ~s(#general [data-remote-thread="PRT_4"]), "Split this file")
+      assert has_element?(
+               view,
+               ~s([data-file="lib.rs"] > h2 + article[data-remote-thread="PRT_4"]),
+               "Split this file"
+             )
+
+      refute has_element?(view, ~s(#general [data-remote-thread="PRT_4"]))
     end
 
     test "shows an Outdated Thread in Outdated, not in General or the diff", %{

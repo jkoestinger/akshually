@@ -137,6 +137,31 @@ defmodule AkshuallyWeb.FileLiveTest do
                  ~s( .viewer > .viewer-line > button.line-hit[data-hit="new"][aria-label="Comment on new line 1"])
              )
     end
+
+    test "keeps a folded file folded when Comment on file is clicked, showing file Threads and the composer under its header",
+         %{conn: conn, session: session} do
+      view = open(conn, session)
+      view |> element(fold_button("doc.md")) |> render_click()
+      assert has_element?(view, file("doc.md") <> ~s([data-folded="true"]))
+
+      view |> element(~s(button[data-file-comment="doc.md"])) |> render_click()
+
+      assert has_element?(view, file("doc.md") <> ~s([data-folded="true"]))
+      assert has_element?(view, file("doc.md") <> " > h2 + form#composer")
+      refute has_element?(view, "#general #composer")
+
+      view |> element("#composer") |> render_submit(%{body: "Reviewing whole doc."})
+
+      assert has_element?(view, file("doc.md") <> ~s([data-folded="true"]))
+
+      assert has_element?(
+               view,
+               file("doc.md") <> ~s( > h2 + article[data-thread="T1"]),
+               "Reviewing whole doc."
+             )
+
+      refute has_element?(view, file("doc.md") <> " .viewer")
+    end
   end
 
   describe "a Rendered view" do
@@ -155,6 +180,40 @@ defmodule AkshuallyWeb.FileLiveTest do
                  " .rendered[data-rendered] > .rendered-block[data-block][data-changed] p",
                "New text needle"
              )
+    end
+
+    test "keeps Comment on file available and shows file Threads and the composer above the rendered content",
+         %{conn: conn, session: session} do
+      {:ok, _} =
+        Reviewing.start_thread(
+          session,
+          %{kind: :lines, path: "doc.md", side: :new, start: 3, end: 3},
+          "Line note."
+        )
+
+      {:ok, _} =
+        Reviewing.start_thread(session, %{kind: :file, path: "doc.md"}, "Whole doc note.")
+
+      view = open(conn, session)
+
+      view |> rendered_switch() |> render_click()
+      render_async(view)
+
+      assert has_element?(view, file("doc.md") <> ~s( button[data-file-comment="doc.md"]))
+      view |> element(~s(button[data-file-comment="doc.md"])) |> render_click()
+
+      assert has_element?(
+               view,
+               file("doc.md") <> ~s( > h2 + article[data-thread="T2"] + form#composer)
+             )
+
+      refute has_element?(view, file("doc.md") <> ~s( [data-thread="T1"]))
+
+      section_html = view |> element(file("doc.md")) |> render()
+      {thread_at, _} = :binary.match(section_html, "Whole doc note.")
+      {composer_at, _} = :binary.match(section_html, ~s(id="composer"))
+      {rendered_at, _} = :binary.match(section_html, "data-rendered")
+      assert thread_at < composer_at and composer_at < rendered_at
     end
   end
 end

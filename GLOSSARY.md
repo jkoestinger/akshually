@@ -17,7 +17,7 @@ How the Window shows every Changeset's old and new lines: stacked in one column,
 _Avoid_: Diff mode, view (a Changeset view is which Changeset is shown, not how)
 
 **Rendered view**:
-A markdown file of a Changeset shown as rendered text over the diff, its changed lines tinted. For reading only: it has no Threads.
+A markdown file of a Changeset shown as rendered text over the diff, its changed lines tinted. Line Threads are not shown in it; whole-file Threads still appear under the file header.
 _Avoid_: Preview
 
 **Search**:
@@ -117,7 +117,7 @@ Where a Thread is attached: a line range on the old or new side of a file, a who
 _Avoid_: Position, location
 
 **General Thread**:
-A Thread anchored to a whole file or to the Review as a whole, so it has no line in the diff; the Window shows them together above the diff.
+A Thread anchored to the Review as a whole, so it has no file or line in the diff; the Window shows them together above the diff.
 _Avoid_: Review-wide comment, global comment
 
 **Outdated**:
