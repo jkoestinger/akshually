@@ -82,7 +82,10 @@ fn update_replaces_the_install_and_tells_the_running_app_to_offer_restart() {
     assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        format!("updated akshually {RUNNING} → 99.0.0; restart the app to use it\n")
+        format!(
+            "updated akshually {RUNNING} → 99.0.0; restart the app to use it\n\
+             refresh your agent skill with `akshually agent-help`\n"
+        )
     );
     assert_eq!(fs::read_to_string(&exe).unwrap(), "new binary");
     assert_eq!(app.only_request(), json!({ "v": support::PROTOCOL, "op": "update_installed", "version": "99.0.0" }));
@@ -108,7 +111,13 @@ fn update_works_with_no_app_running_and_launches_none() {
     );
 
     assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("updated akshually {RUNNING} → 99.0.0\n"));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!(
+            "updated akshually {RUNNING} → 99.0.0\n\
+             refresh your agent skill with `akshually agent-help`\n"
+        )
+    );
     assert_eq!(fs::read_to_string(&exe).unwrap(), "new binary");
     assert!(!dir.runtime().join("akshually.sock").exists(), "an app was launched");
 }
@@ -125,6 +134,7 @@ fn update_refuses_a_hash_mismatch_and_leaves_the_install_untouched() {
     let out = update(&app, &exe, &github);
 
     assert_eq!(out.status.code(), Some(EXIT_ERROR));
+    assert!(out.stdout.is_empty(), "stdout: {}", String::from_utf8_lossy(&out.stdout));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("doesn't match its hash in SHA256SUMS"), "{stderr}");
     assert!(fs::read(&exe).unwrap() == before, "the install changed");

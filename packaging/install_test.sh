@@ -198,6 +198,28 @@ test_rerunning_reports_the_replaced_and_the_installed_version() {
     [[ $output == *"replaced akshually 1.2.3 with akshually 1.3.0"* ]] || fail "doesn't report both versions: $output"
 }
 
+test_rerunning_hints_at_refreshing_the_agent_skill() {
+    fake_platform Linux x86_64
+    publish v1.2.3
+    publish v1.3.0 latest
+    run_install AKSHUALLY_VERSION=v1.2.3
+
+    run_install
+
+    [[ $status -eq 0 ]] || fail "install exited $status: $output"
+    [[ $output == *"akshually agent-help"* ]] || fail "doesn't hint at refreshing the agent skill: $output"
+}
+
+test_fresh_install_does_not_print_the_agent_help_hint() {
+    fake_platform Linux x86_64
+    publish v1.2.3 latest
+
+    run_install
+
+    [[ $status -eq 0 ]] || fail "install exited $status: $output"
+    [[ $output != *"akshually agent-help"* ]] || fail "printed the agent-help hint on a fresh install: $output"
+}
+
 test_rerunning_on_linux_upgrades_the_install_in_place() {
     fake_platform Linux x86_64
     publish v1.2.3

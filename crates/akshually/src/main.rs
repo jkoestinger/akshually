@@ -336,5 +336,6 @@ fn update() -> Result<ExitCode> {
         }
         Err(_) => println!("updated akshually {running} → {version}"),
     }
+    println!("refresh your agent skill with `akshually agent-help`");
     Ok(ExitCode::SUCCESS)
 }

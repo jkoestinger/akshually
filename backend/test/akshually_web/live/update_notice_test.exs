@@ -125,6 +125,45 @@ defmodule AkshuallyWeb.UpdateNoticeTest do
     refute has_element?(view, "#{@notice} button", "Restart")
   end
 
+  test "an installed Update hints at refreshing the agent skill with akshually agent-help", %{
+    conn: conn
+  } do
+    :ok = Shell.attach(self())
+    :ok = Updates.installed("0.2.0")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#{@notice} kbd.kbd.kbd-sm", "akshually agent-help")
+  end
+
+  test "without a shell, an installed Update still hints at refreshing the agent skill", %{
+    conn: conn
+  } do
+    :ok = Updates.installed("0.2.0")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#{@notice} kbd.kbd.kbd-sm", "akshually agent-help")
+  end
+
+  test "available, installing and failed Update notices do not show the agent-help hint", %{
+    conn: conn
+  } do
+    :ok = Shell.attach(self())
+    :ok = Updates.available("0.2.0")
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    refute has_element?(view, @notice, "akshually agent-help")
+
+    view |> element("#{@notice} button", "Update") |> render_click()
+    assert has_element?(view, @notice, "Installing")
+    refute has_element?(view, @notice, "akshually agent-help")
+
+    :ok = Updates.failed("can't write to /opt/akshually")
+    eventually(view, "the failure", &(&1 =~ "/opt/akshually"))
+    refute has_element?(view, @notice, "akshually agent-help")
+  end
+
   test "dismissing hides the notice", %{conn: conn} do
     :ok = Updates.available("0.2.0")
     {:ok, view, _html} = live(conn, ~p"/")
