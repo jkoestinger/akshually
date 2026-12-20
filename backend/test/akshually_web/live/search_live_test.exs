@@ -56,6 +56,20 @@ defmodule AkshuallyWeb.SearchLiveTest do
              )
     end
 
+    test "sticks above file headers and measures its height for them", %{
+      conn: conn,
+      session: session
+    } do
+      view = open(conn, session)
+
+      render_click(view, "search_open", %{})
+
+      assert has_element?(
+               view,
+               ~s(#search-bar.sticky.top-0.z-20[phx-hook="AkshuallyWeb.SessionLive.SearchBar.SearchBarHeight"])
+             )
+    end
+
     test "has a search field that waits a moment after a keystroke", %{
       conn: conn,
       session: session

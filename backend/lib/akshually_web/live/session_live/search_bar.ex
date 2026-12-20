@@ -24,9 +24,10 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
     <form
       :if={@search}
       id="search-bar"
+      phx-hook=".SearchBarHeight"
       phx-change="search"
       phx-submit="search_step"
-      class="sticky top-0 z-10 flex items-center gap-2 bg-base-100 py-2"
+      class="sticky top-0 z-20 flex items-center gap-2 bg-base-100 py-2"
     >
       <input
         id="search-input"
@@ -87,6 +88,25 @@ defmodule AkshuallyWeb.SessionLive.SearchBar do
         },
         destroyed() {
           window.removeEventListener("keydown", this.onKey)
+        }
+      }
+    </script>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".SearchBarHeight">
+      // Measures the Search bar into `--search-bar-height` on the root so sticky file headers
+      // stack directly beneath it with no gap or overlap.
+      export default {
+        mounted() {
+          this.sync = () => {
+            const height = this.el.getBoundingClientRect().height
+            document.documentElement.style.setProperty("--search-bar-height", `${height}px`)
+          }
+          this.sync()
+          this.observer = new ResizeObserver(this.sync)
+          this.observer.observe(this.el)
+        },
+        destroyed() {
+          this.observer.disconnect()
+          document.documentElement.style.removeProperty("--search-bar-height")
         }
       }
     </script>

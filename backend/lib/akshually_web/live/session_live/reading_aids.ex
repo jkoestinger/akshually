@@ -149,9 +149,9 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
         // The keys of the diff, Thread to Thread and hunk to hunk and file to file. What they
         // do is the server's (Threads, viewed) or the page's (scrolling); they are ignored while a
         // field has the keys, and with Ctrl, Cmd or Alt held.
-        const TOP = 64 // where a jump puts the thing it went to: under the sticky search bar
-        const EDGE_SLOP = 4 // pixel tolerance around TOP for subpixel scroll alignment
+        const EDGE_SLOP = 4 // pixel tolerance around the sticky edge for subpixel scroll alignment
         const SETTLE_MS = 250 // how long after a jump to check that what drew above didn't move it
+        const SNAP_CONTROLS = "[data-file-header] [data-snap-header]"
 
         export default {
           mounted() {
@@ -160,6 +160,8 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             // Ctrl+C or Cmd+C with lines picked for a Comment and no text selected copies them.
             this.onCopy = (event) => this.copyPicked(event)
             window.addEventListener("keydown", this.onCopy)
+            this.onHeaderClick = (event) => this.snapHeaderControl(event)
+            document.addEventListener("click", this.onHeaderClick)
             this.el.addEventListener("click", (event) => {
               const button = event.target.closest("[data-visit]")
               if (button) this.visit(button.dataset.visit)
@@ -170,6 +172,7 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
           destroyed() {
             window.removeEventListener("keydown", this.onKey)
             window.removeEventListener("keydown", this.onCopy)
+            document.removeEventListener("click", this.onHeaderClick)
           },
           // In a Comment, Enter sends it, and Shift+Enter or Alt+Enter starts a new line.
           enter(event) {
@@ -204,10 +207,10 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             const jump = {
               n: () => this.visit("next"),
               p: () => this.visit("previous"),
-              j: () => this.hop("[data-kind=hunk]", 1),
-              k: () => this.hop("[data-kind=hunk]", -1),
-              "]": () => this.hop("[data-file]", 1),
-              "[": () => this.hop("[data-file]", -1),
+              j: () => this.hop("[data-kind=hunk]", 1, (el) => this.contentTopOffset(el)),
+              k: () => this.hop("[data-kind=hunk]", -1, (el) => this.contentTopOffset(el)),
+              "]": () => this.hop("[data-file]", 1, () => this.searchBarOffset()),
+              "[": () => this.hop("[data-file]", -1, () => this.searchBarOffset()),
               v: () => !event.repeat && this.toggleViewed(),
               "?": () => document.getElementById("shortcuts").showModal(),
             }[event.key]
@@ -223,11 +226,39 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
             if (field && target !== text) return
             this.pushEvent("cancel_composer", {})
           },
-          // The first Thread of the diff that is not above the top of the view, for the server
+          // Where a file's sticky header rests: 0 when Search is closed, or directly under #search-bar.
+          searchBarOffset() {
+            const bar = document.getElementById("search-bar")
+            return bar ? bar.getBoundingClientRect().height : 0
+          },
+          // Where content inside a file (hunks, Threads) is visible: below the Search bar and that
+          // file's sticky header.
+          contentTopOffset(el) {
+            const section = el && el.closest("[data-file]")
+            const header = section && section.querySelector("[data-file-header]")
+            return this.searchBarOffset() + (header ? header.getBoundingClientRect().height : 0)
+          },
+          // Clicking a control on a stuck header snaps the viewport back to the top of its file so
+          // folding, toggling Viewed, opening a file composer or switching Rendered/Diff stays in view.
+          // Unticking Viewed on a manually unfolded file keeps it open, so leave the scroll alone.
+          snapHeaderControl(event) {
+            const control = event.target && event.target.closest && event.target.closest(SNAP_CONTROLS)
+            if (!control) return
+            if (control.matches("[data-viewed-toggle]") && !control.checked) return
+            const section = control.closest("[data-file]")
+            if (section) this.snapIfStuck(section)
+          },
+          snapIfStuck(section) {
+            const topEdge = this.searchBarOffset()
+            if (section.getBoundingClientRect().top < topEdge - EDGE_SLOP) {
+              this.scrollToTop(section, topEdge)
+            }
+          },
+          // The first Thread of the diff that is not above the sticky bars, for the server
           // to go on from.
           firstInView() {
             const threads = this.unresolved()
-            const found = threads.find((el) => el.getBoundingClientRect().top >= TOP - EDGE_SLOP)
+            const found = threads.find((el) => el.getBoundingClientRect().top >= this.contentTopOffset(el) - EDGE_SLOP)
             return found ? found.id : null
           },
           unresolved() {
@@ -249,42 +280,48 @@ defmodule AkshuallyWeb.SessionLive.ReadingAids do
               return
             }
             el.tabIndex = -1
-            this.scrollToTop(el)
+            this.scrollToTop(el, this.contentTopOffset(el))
             el.focus({preventScroll: true})
             setTimeout(() => {
-              if (Math.abs(el.getBoundingClientRect().top - TOP) > EDGE_SLOP) el.scrollIntoView({block: "start"})
+              const offset = this.contentTopOffset(el)
+              if (Math.abs(el.getBoundingClientRect().top - offset) > EDGE_SLOP) {
+                this.scrollToTop(el, offset)
+              }
             }, SETTLE_MS)
           },
-          scrollToTop(el) {
-            el.style.scrollMarginTop = TOP + "px"
+          scrollToTop(el, offset) {
+            el.style.scrollMarginTop = `${offset}px`
             el.scrollIntoView({block: "start"})
+            el.style.removeProperty("scroll-margin-top")
           },
-          // The next (or previous) element of `selector` that starts below (above) the top of
-          // the view, scrolled to.
-          hop(selector, direction) {
+          // The next (or previous) element of `selector` that starts below (above) its sticky edge,
+          // scrolled to.
+          hop(selector, direction, offsetFor) {
             const all = [...document.querySelectorAll(selector)]
-            const top = (el) => el.getBoundingClientRect().top
             const found = direction > 0
-              ? all.find((el) => top(el) > TOP + EDGE_SLOP)
-              : all.reverse().find((el) => top(el) < TOP - EDGE_SLOP)
+              ? all.find((el) => el.getBoundingClientRect().top > offsetFor(el) + EDGE_SLOP)
+              : all.reverse().find((el) => el.getBoundingClientRect().top < offsetFor(el) - EDGE_SLOP)
             if (!found) return
-            this.scrollToTop(found)
+            this.scrollToTop(found, offsetFor(found))
           },
           currentFile() {
+            const topEdge = this.searchBarOffset()
             const files = [...document.querySelectorAll("[data-file]")]
             return files.find((el) => {
               const {top, bottom} = el.getBoundingClientRect()
-              return top <= TOP + EDGE_SLOP && bottom > TOP
+              return top <= topEdge + EDGE_SLOP && bottom > topEdge
             }) || files.find((el) => {
               const {top} = el.getBoundingClientRect()
-              return top >= TOP + EDGE_SLOP && top < window.innerHeight
+              return top >= topEdge + EDGE_SLOP && top < window.innerHeight
             })
           },
           toggleViewed() {
             const file = this.currentFile()
             if (!file) return
-            // Align the header to TOP before folding so a second `v` undoes it and `]` advances.
-            if (file.getBoundingClientRect().top < TOP) this.scrollToTop(file)
+            // Align the header to its sticky resting position before folding so a second `v` undoes it and `]` advances.
+            // Unticking Viewed on a manually unfolded file keeps it open, so leave the scroll alone.
+            const box = file.querySelector("[data-viewed-toggle]")
+            if (!(box && box.checked)) this.snapIfStuck(file)
             this.pushEvent("toggle_viewed", {path: file.dataset.file})
           },
         }
