@@ -68,6 +68,16 @@ defmodule Akshually.ReviewingTest do
     end
   end
 
+  describe "listing Sessions" do
+    test "returns newly opened Sessions before older ones" do
+      {:ok, first} = Reviewing.request_review(TestRepo.init!())
+      {:ok, second} = Reviewing.request_review(TestRepo.init!())
+      {:ok, third} = Reviewing.request_review(TestRepo.init!())
+
+      assert Enum.map(Reviewing.list_sessions!(), & &1.id) == [third.id, second.id, first.id]
+    end
+  end
+
   describe "approving" do
     test "gives the Review its Verdict and ends the Session as Approved", %{repo: repo} do
       {:ok, session} = Reviewing.request_review(repo)
