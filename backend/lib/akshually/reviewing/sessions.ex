@@ -65,7 +65,7 @@ defmodule Akshually.Reviewing.Sessions do
   def settings do
     case Config.load_settings() do
       {:ok, settings} -> {:ok, settings}
-      {:error, error} -> {:error, Reviewing.message(error)}
+      {:error, error} -> {:error, PullRequests.error_message(error)}
     end
   end
 
