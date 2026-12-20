@@ -178,6 +178,9 @@
 .viewer .line-hit[data-hit=old] { left: 0.5rem; }
 .viewer .line-hit[data-hit=new] { left: calc(0.5rem + 5ch); }
 .viewer-sbs .line-hit[data-hit] { left: 0.5rem; }
+/* Walkthrough Step code pointers show a single 4-character line number with no +/- marker. */
+.viewer-pointer .viewer-line::before { min-width: 4ch; }
+.viewer-pointer .line-hit { left: 0.5rem; }
 /* Hovering a commentable line reveals the primary `+` badge on the default side (`new` when both
    sides exist) unless a button on that line is already hovered or focused; direct `:hover` or
    `:focus-visible` reveals that button's badge. */
