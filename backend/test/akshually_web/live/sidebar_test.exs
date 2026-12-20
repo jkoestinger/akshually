@@ -95,7 +95,7 @@ defmodule AkshuallyWeb.SidebarTest do
       assert row_ids(html) == [three.id, two.id, one.id]
     end
 
-    test "keep their order when a Round is handed over or a Turn changes", %{conn: conn} do
+    test "keep their order when a Round is handed over", %{conn: conn} do
       one = open_session!()
       two = open_session!()
       {:ok, view, _html} = live(conn, ~p"/sessions/#{two.id}")
@@ -107,8 +107,15 @@ defmodule AkshuallyWeb.SidebarTest do
       end)
 
       assert row_ids(render(view)) == [two.id, one.id]
+    end
+
+    test "keep their order when a Session's Turn returns to the human", %{conn: conn} do
+      one = agent_turn!(open_session!())
+      two = open_session!()
+      {:ok, view, _html} = live(conn, ~p"/sessions/#{two.id}")
 
       {:ok, _} = Reviewing.give_turn_to_human(one)
+
       eventually(view, "the attention mark", &(&1 =~ ~s(data-attention="true")))
       assert row_ids(render(view)) == [two.id, one.id]
     end
